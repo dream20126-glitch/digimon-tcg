@@ -14814,6 +14814,8 @@ function _fireSidedReactionTriggers(reactSide, recipeKey, bs, ctxBase, done, ste
       const ev = steps.map(pickEventCard).find(Boolean);
       if (ev) reaction.eventSourceCard = ev;
     }
+    // 呼び出し側が「そのデジモン」を決める（進化元を破棄されたデジモン等。opts.eventSourceFor）
+    if (typeof opts.eventSourceFor === 'function') { const o = opts.eventSourceFor(steps); if (o) reaction.eventSourceCard = o; }
     reactions.push(reaction);
   };
   cards.forEach(card => {
@@ -16737,7 +16739,12 @@ export function fireWhenEvoDiscardTriggers(discardedSide, bs, ctxBase, done, con
   };
   // 一番下/一番上の指定があるステップは、その位置のカードを trigger_conditions の判定対象にする
   // （ここでは単純化して、破棄されたカード全体を判定対象として渡す）
-  const opts = (info && Array.isArray(info.cards) && info.cards.length > 0) ? { eventCards: info.cards } : undefined;
+  // 「（特徴〜を持つ）自分のデジモンの進化元が破棄されたとき」（own_evo_stack 等。クローズ P-169）の「そのデジモン」と条件の判定は、
+  // 破棄されたカードではなく進化元を破棄されたデジモン（container）。以前は破棄されたカード（トラッシュ）を指し、発揮されなかった
+  const _stackSubj = (steps) => (Array.isArray(steps) ? steps : []).some((st) => st && _resolveStepSubjectList(st, 'when_evo_discard').some((x) => /_stack(_top|_bottom)?$/.test(String(x || ''))));
+  const opts = (info && Array.isArray(info.cards) && info.cards.length > 0)
+    ? { eventCards: container ? info.cards.concat([container]) : info.cards, eventSourceFor: (steps) => (container && _stackSubj(steps) ? container : null) }
+    : (container ? { eventSourceFor: (steps) => (_stackSubj(steps) ? container : null) } : undefined);
   // 「進化元にあるこのカードが破棄されたとき」（self_evo_card。パルモン P-032 の進化元効果）: 破棄されたカードは
   // もうトラッシュにあるので場の走査では拾えない。破棄されたカードの evo_source を見て、破棄元のデジモン（container）の
   // 効果として発揮する（このデジモン＝container。原因の対象「このデジモン」も container と照合）
@@ -16765,9 +16772,29 @@ export function fireWhenEvoDiscardTriggers(discardedSide, bs, ctxBase, done, con
     };
     go();
   };
+  // 進化元にあるこのカード自身の効果（P-167）も、場のカードの反応（クローズ P-169）と同時に誘発した効果として一緒に並べ、
+  // 順番を選べるようにする（以前は場の反応のあとに別に発揮していて、選べなかった）
+  const _selfEvoReactions = () => {
+    const disc = (info && Array.isArray(info.cards)) ? info.cards.filter(Boolean) : [];
+    if (!container || containerType === 'tamer' || disc.length === 0) return [];
+    if (discardedSide === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) return [];
+    const out = [];
+    disc.forEach((d) => {
+      const r = _parseCardRecipe(d);
+      const es = r && r.evo_source ? (_lookupTriggerSteps(r.evo_source, 'when_evo_discard') || []) : [];
+      const steps = es.filter((st) => st && _resolveStepSubjectList(st, 'when_evo_discard').some((x) => String(x || '') === 'self_evo_card')
+        && _destroyCauseMatches(st, bs, discardedSide, container, 'when_evo_discard')
+        && _evalTriggerConditionsArray(st.trigger_conditions, st.trigger_conditions_op, d, bs, discardedSide, st.trigger_conditions_chain));
+      if (steps.length > 0) out.push({ card: container, sourceCard: d, recipe: steps, triggerCode: 'when_evo_discard', eventSourceCard: d });
+    });
+    return out;
+  };
+  const _extra = _selfEvoReactions();
+  const _optsFor = (sd) => (sd === discardedSide && _extra.length > 0) ? Object.assign({}, opts || {}, { extraReactions: _extra }) : opts;
+  void runSelfEvoCards;
   _fireSidedReactionTriggers('player', 'when_evo_discard', bs, ctxBase, () => {
-    _fireSidedReactionTriggers('ai', 'when_evo_discard', bs, ctxBase, () => runSelfEvoCards(finish), subjectMatches, opts);
-  }, subjectMatches, opts);
+    _fireSidedReactionTriggers('ai', 'when_evo_discard', bs, ctxBase, finish, subjectMatches, _optsFor('ai'));
+  }, subjectMatches, _optsFor('player'));
 }
 
 // 自分のメインフェイズ開始時 → ターンプレイヤー側が反応

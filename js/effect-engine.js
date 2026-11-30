@@ -8561,17 +8561,10 @@ function showDeckOpenUI(opened, step, ctx, callback) {
         // CPU: 候補のあるいちばん前の行き先にする
         _deckOpenOrGroupReplace(selections, selIdx, _og, _ok[0]);
       } else {
-        cardEls.forEach(e => { if (!e.removed) setCardNeutral(e); });
-        stepEl.innerText = 'どちらにしますか？';
-        clearButtons();
-        _ok.forEach((x) => {
-          const b = document.createElement('button');
-          b.innerText = _deckOpenDestLabel(x);
-          b.style.cssText = 'background:#00ff88;color:#002211;border:none;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;';
-          b.onclick = () => { clearButtons(); _deckOpenOrGroupReplace(selections, selIdx, _og, x); runSelectionPhase(); };
-          buttonArea.appendChild(b);
-        });
-        return;
+        // 先にカードを選び、選んだカードを置ける行き先が2つ以上ならそのあとでどちらにするかを選ぶ（P-167 台帳の指摘。以前は行き先が先だった）
+        const _strip = (x) => { const c = Object.assign({}, x); delete c.group; delete c.group_op; return c; };
+        const _syn = Object.assign(_strip(_ok[0]), { filter: { or: _ok.map(x => x.filter || {}) }, _descFilter: _ok[0].filter || {}, _orChoices: _ok.map(_strip) });
+        selections.splice(selIdx, _og.length, _syn);
       }
     }
     let sel = selections[selIdx];
@@ -8579,7 +8572,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     // 行き先が同じ選択が続く（「特徴『グローイングドーン』を持つカード1枚と特徴『ビートブレイク』を持つ紫のカード1枚を手札に加える」
     // キロプモン BT26-061）なら1つの選択にまとめ、選んだカードをそれぞれの条件に1枚ずつ当てはめる。以前は条件ごとに順に選び、
     // 両方の条件を満たすカードを先の条件で選ぶと、後の条件に当てはまるカードが無くなって残りをデッキに戻していた
-    const _grpable = (x) => x && !x.action && (x.destination || 'hand') !== 'play' && x.count !== 'all';
+    const _grpable = (x) => x && !x.action && !x._orChoices && (x.destination || 'hand') !== 'play' && x.count !== 'all';
     let _slots = null;
     if (_grpable(sel)) {
       const _d0 = sel.destination || 'hand';
@@ -8595,7 +8588,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     const filter = sel.filter || {};
     const maxCount = sel.count === 'all' ? 999 : (sel.count || 1);
     const isOptional = !!sel.optional;
-    const dest = sel.destination || 'hand';
+    let dest = sel.destination || 'hand';
     // destination:'play' は種別ごとの出し方（play_kinds）も満たすカードだけを候補にする
     // sel.action:'evolve'（このデジモンから進化）は、このデジモンを進化元とする進化条件も満たすカードだけ
     const _baseMatch = (c) => _slots
@@ -8624,7 +8617,8 @@ function showDeckOpenUI(opened, step, ctx, callback) {
 
     function refreshSelectUI() {
       stepEl.innerText = 'ステップ ' + selIdx + '/' + selections.length + ': '
-        + (_slots ? _slots.map(sl => describeFilter(sl.filter) + ' ' + sl.count + '枚').join(' と ') : describeFilter(filter)) + ' を ' + maxCount + '枚選択 (' + pickedCount + '/' + maxCount + ')';
+        + (_slots ? _slots.map(sl => describeFilter(sl.filter) + ' ' + sl.count + '枚').join(' と ') : describeFilter(sel._descFilter || filter)) + ' を ' + maxCount + '枚選択 (' + pickedCount + '/' + maxCount + ')'
+        + (sel._orChoices ? '（' + sel._orChoices.map(_deckOpenDestLabel).join(' か ') + '）' : '');
       cardEls.forEach(e => {
         if (e.removed) return;
         if (selMatch(e.card)) setCardActive(e);
@@ -8652,6 +8646,15 @@ function showDeckOpenUI(opened, step, ctx, callback) {
         if (!selMatch(entry.card)) { entry.wrap.onclick = () => { if (!entry.removed) _showOpenCardDetail(entry.card, null); }; entry.wrap.style.cursor = 'pointer'; return; }
         const _pick = () => {
           if (entry.removed) return;
+          // 行き先を選ぶグループ（_orChoices）: 選んだカードを置ける行き先が2つ以上ならどちらにするかを選ぶ
+          if (sel._orChoices) {
+            const _chs = sel._orChoices.filter(x => cardMatchesFilter(entry.card, x.filter || {}));
+            const _use = (x) => { if (!x) return; sel = Object.assign({}, x); dest = sel.destination || 'hand'; _pick(); };
+            if (_chs.length <= 1 || _cpu) { _use(_chs[0] || sel._orChoices[0]); return; }
+            showAltActionChoice(_chs.map(_deckOpenDestLabel).concat(['キャンセル']), (k) => { if (k == null || k >= _chs.length) { refreshSelectUI(); return; } _use(_chs[k]); },
+              '「' + (entry.card.name || '') + '」をどうしますか？');
+            return;
+          }
           // 進化選択（ジャガモン等「デッキオープンで選んだカードに進化」）
           if (sel.action === 'evolve') {
             const _base = ctx.card;
@@ -8789,7 +8792,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       }
       if (_act.length === 1 && pickedCount < maxCount && typeof _act[0]._pick === 'function') {
         const ob = document.createElement('button');
-        ob.innerText = dest === 'play' && sel.action !== 'evolve' ? '登場' : _deckOpenDestLabel(sel);
+        ob.innerText = sel._orChoices ? 'このカードを選ぶ' : dest === 'play' && sel.action !== 'evolve' ? '登場' : _deckOpenDestLabel(sel);
         ob.style.cssText = 'background:#00ff88;color:#002211;border:none;padding:8px 18px;border-radius:6px;font-size:13px;font-weight:bold;cursor:pointer;';
         ob.onclick = () => { if (!_act[0].removed) _act[0]._pick(); };
         buttonArea.insertBefore(ob, buttonArea.firstChild);
@@ -19377,6 +19380,16 @@ if (typeof window !== 'undefined') window._serializeSecurityCard = (c) => _seria
 
 function runRecipe(steps, ctx, callback) {
   const store = {}; // ステップ間データ受け渡し用
+  // 「選ぶ」（select・store）で選んだデジモンを、あとの手順で手札/デッキに戻す（コキュートスブレス ST2-16「相手のデジモン1体を手札に戻す」）
+  // なら、手札/デッキに戻らない効果を持つデジモンは選ぶ候補にしない（選べるデジモンがいなければ選ぶ画面を出さない）
+  if (Array.isArray(steps)) steps.forEach((st, i) => {
+    if (!st || st.action !== 'select' || !st.store || st._selectExcl) return;
+    const use = steps.slice(i + 1).find(x => x && x.card === st.store);
+    if (!use) return;
+    const ex = (use.action === 'bounce' || use.action === 'return_hand') ? 'cant_return_hand'
+      : (use.action === 'return_deck' || use.action === 'bounce_deck' || use.action === 'return_deck_bottom' || use.action === 'return_deck_top') ? 'cant_return_deck' : null;
+    if (ex) { try { Object.defineProperty(st, '_selectExcl', { value: ex, enumerable: false, configurable: true }); } catch (_) {} }
+  });
   // 各ステップの消滅演出をまとめて出す（_withDestroyFxBatch）。相手のセキュリティから離れたカードは持ち主に伝える
   const _execStep = (st, cb) => { ctx._destroyGrp = newDestroyGroup('step'); _withOppSecuritySync(ctx, (k1) => _withDestroyFxBatch((k) => executeRecipeStep(st, ctx, store, k), k1), cb); };
   let idx = 0;
@@ -21041,6 +21054,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (!c) continue;
           // 条件フィルタ（レシピエディタは "cond_dp_le:5000" 形式で出力するため、
           // 先頭の "cond_" は有無どちらでも受け付ける）
+          if (step._selectExcl && c.buffs && c.buffs.some(b => b && b.type === step._selectExcl)) continue;
           if (step.condition) {
             const [rawType, condVal] = step.condition.split(':');
             const condType = String(rawType || '').replace(/^cond_/, '');
@@ -28925,6 +28939,9 @@ export function runTurnEndDelayedEffects(bsArg, side, callback) {
   next();
 }
 
+// オンライン: 相手のターン終了は相手の端末で処理されるので、こちらが予約した「相手のターン終了時、〜」（シューシューモン P-165
+// 「相手のターン終了時、そのトークンを消滅させる」を相手のターンに登場して予約した等）は、相手のターン終了を受け取ったときに行う
+if (typeof window !== 'undefined') window._runTurnEndDelayedEffects = (bsArg, side, cb) => runTurnEndDelayedEffects(bsArg, side, cb);
 export function processBurstEvolvePendingDiscard(bsArg, side, callback) {
   // 「このターン終了時、〜する」の予約を先に実行する（プレイヤーのターン終了の各経路はここを通る）
   if (bsArg && Array.isArray(bsArg._turnEndDelayed) && bsArg._turnEndDelayed.some((e) => e && e.side === side)) {

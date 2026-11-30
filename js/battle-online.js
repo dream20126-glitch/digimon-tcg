@@ -984,7 +984,12 @@ function onRemoteCommand(cmd) {
       };
       renderAll();
       // 効果処理完了 → 「相手のターン終了」演出 → 自分のターン開始
-      fireOppTurnEnd(() => {
+      // 相手のターン終了時に行うと予約した、こちらの効果（P-165 のトークンの消滅等）も、期間を切る前に行う
+      const runOppTurnEndDelayed = (done) => {
+        if (typeof window._runTurnEndDelayedEffects !== 'function') { done(); return; }
+        try { window._runTurnEndDelayedEffects(bs, 'ai', () => { renderAll(); sendStateSync(); done(); }); } catch (e) { console.error('[oppTurnEndDelayed]', e); done(); }
+      };
+      fireOppTurnEnd(() => runOppTurnEndDelayed(() => {
         expireAiTurn();
         renderAll();
         if (m.showYourTurn) {
@@ -1002,7 +1007,7 @@ function onRemoteCommand(cmd) {
             });
           });
         }
-      });
+      }));
       break;
     }
     case 'phase': {

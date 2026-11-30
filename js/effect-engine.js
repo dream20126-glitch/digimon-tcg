@@ -19433,7 +19433,24 @@ function runRecipe(steps, ctx, callback) {
   const _prevEffectCtx = _curEffectCtx;
   _curEffectCtx = ctx;
   const _origCallback = callback;
-  callback = (...a) => { _curEffectCtx = _prevEffectCtx; _origCallback && _origCallback(...a); };
+  // 効果の途中で効果により進化したデジモンの【進化時】は、この効果の処理が全て終わってから発揮する（公式ルール 15-8-3-2。
+  // 雷霆の覚醒 BT26-097「〜に進化できる。さらに、〜を進化元の上に置ける」で、進化時が「さらに」より先に発揮されていた）。
+  // いちばん外側のレシピが終わったら、保留した【進化時】（bs._deferredEvoTriggers）を発揮する
+  // 印は効果の途中で ctx が複製されても共有されるよう、オブジェクトで持つ（いちばん外側のレシピが作って片付ける）
+  const _evoRootOwn = !ctx._evoRoot;
+  if (_evoRootOwn) ctx._evoRoot = { pending: false };
+  const _evoRoot = ctx._evoRoot;
+  callback = (...a) => {
+    _curEffectCtx = _prevEffectCtx;
+    if (_evoRootOwn) { if (ctx._evoRoot === _evoRoot) delete ctx._evoRoot; }
+    if (_evoRootOwn && _evoRoot.pending) {
+      _evoRoot.pending = false;
+      if (ctx.bs && Array.isArray(ctx.bs._deferredEvoTriggers) && ctx.bs._deferredEvoTriggers.length > 0 && typeof window !== 'undefined' && typeof window._flushDeferredEvoTriggers === 'function') {
+        try { window._flushDeferredEvoTriggers(() => { _origCallback && _origCallback(...a); }); return; } catch (e) { console.error('[runRecipe deferred evo]', e); }
+      }
+    }
+    _origCallback && _origCallback(...a);
+  };
   console.log('[runRecipe]', 'card=' + (ctx.card && ctx.card.name), 'steps.length=' + (steps && steps.length), 'isArray=' + Array.isArray(steps), 'first=', steps && steps[0]);
   // 効果の始めの時点で「枚数の条件を満たさず飛ばす」手順（最初のポップアップの文を決める _announceTextByMemoryGate と同じ時点）。
   // 後から判定し直すと、前の手順の結果で条件が変わったもの（デスモンACE LM-044: 手札5枚→破棄して4枚）まで
@@ -19464,6 +19481,7 @@ function runRecipe(steps, ctx, callback) {
     }
     if (idx >= steps.length) { console.log('[runRecipe] completed all steps'); _curStepConfirmed = false; ctx.renderAll(); callback && callback(); return; }
     const step = steps[idx++];
+    ctx._stepsLeft = steps.length - idx; // この効果の残りの手順の数（効果で進化したときの【進化時】を保留するかの判定用）
     // 次の手順（summon_from_trash が続くとき、選ぶのを先に済ませてまとめて登場させるのに使う）
     store._nextStep = steps[idx] || null;
     console.log('[runRecipe] executing step', idx, 'action=' + step.action, 'target=' + step.target);
@@ -22002,7 +22020,13 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _cost = _evoCostFor(chosen, slotIdx);
         if (step.cost_free) ctx.addLog && ctx.addLog('💾 コストを支払わずに進化');
         if (window.doEvolveFromEffect) {
-          window.doEvolveFromEffect(chosen, _hIdx, slotIdx, _cost, ctx.side, () => callback());
+          // この効果にまだ続きがある（「さらに〜」「その後〜」）なら、進化したデジモンの【進化時】は効果が全て終わってから
+          const _evoDefer = !!(ctx.bs && ctx._evoRoot && !_evoIsCost && (step._andHead || (ctx._stepsLeft || 0) > 0));
+          if (_evoDefer) { ctx.bs._deferEvoTriggerDepth = (ctx.bs._deferEvoTriggerDepth || 0) + 1; ctx._evoRoot.pending = true; }
+          window.doEvolveFromEffect(chosen, _hIdx, slotIdx, _cost, ctx.side, () => {
+            if (_evoDefer) ctx.bs._deferEvoTriggerDepth = Math.max(0, (ctx.bs._deferEvoTriggerDepth || 1) - 1);
+            callback();
+          });
         } else { callback(); }
       };
       // 進化先を選ぶ（CPUは先頭、プレイヤーはピッカー。候補1枚かつ必須なら自動）

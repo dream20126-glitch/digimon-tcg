@@ -223,6 +223,8 @@ function _entryStillValid(e, bs) {
 }
 function _reactionStillValid(r, bs, recipeKey) {
   if (!r || !bs || r.zone) return true; // ゾーン効果（トラッシュ等）は別途 _cardStillInZone で判定
+  // 「進化元にあるこのカードが破棄されたとき」（P-167）は、破棄されてトラッシュにあるカード自身の効果なので、場にいなくても発揮する
+  if (r._selfEvoDiscard) return true;
   if (_LEAVING_TRIGGER_CODES.has(recipeKey)) return true;
   if (r.sourceCard && r.sourceCard !== r.card) return _evoSourceOnField(bs, r.sourceCard);
   return _cardOnField(bs, r.card);
@@ -12977,6 +12979,8 @@ function showConfirmDialog(card, effectText, callback, evoSourceCard) {
     document.body.appendChild(overlay);
     overlay.style.display = 'flex';
     window._effectConfirmCallback = callback;
+    // 直前の画面（発動順の選択等）を押した指・クリックが、同じ位置に出た「はい」を押したことにならないよう、出した直後は受け付けない
+    window._effectConfirmShownAt = Date.now();
     if (window._isOnlineMode && window._isOnlineMode()) {
       window._onlineSendCommand({ type: 'fx_confirmShow', cardName: ownerName, effectText: (effectText||'').substring(0,200) });
     }
@@ -16785,7 +16789,7 @@ export function fireWhenEvoDiscardTriggers(discardedSide, bs, ctxBase, done, con
       const steps = es.filter((st) => st && _resolveStepSubjectList(st, 'when_evo_discard').some((x) => String(x || '') === 'self_evo_card')
         && _destroyCauseMatches(st, bs, discardedSide, container, 'when_evo_discard')
         && _evalTriggerConditionsArray(st.trigger_conditions, st.trigger_conditions_op, d, bs, discardedSide, st.trigger_conditions_chain));
-      if (steps.length > 0) out.push({ card: container, sourceCard: d, recipe: steps, triggerCode: 'when_evo_discard', eventSourceCard: d });
+      if (steps.length > 0) out.push({ card: container, sourceCard: d, recipe: steps, triggerCode: 'when_evo_discard', eventSourceCard: d, _selfEvoDiscard: true });
     });
     return out;
   };

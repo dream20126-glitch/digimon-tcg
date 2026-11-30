@@ -2615,7 +2615,7 @@ function onRemoteCommand(cmd) {
       break;
     }
 
-    case 'effect_confirm': window.confirmEffect(cmd.yes); break;
+    case 'effect_confirm': window._effectConfirmShownAt = 0; window.confirmEffect(cmd.yes); break;
 
     case 'fx_effectFailed': {
       const el = document.createElement('div');

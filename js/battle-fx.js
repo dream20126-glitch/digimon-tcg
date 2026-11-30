@@ -11,6 +11,8 @@ import { renderAll, updateMemGauge, cardImg, cardBackUrl, backFaceHtml, sideFrom
 
 // ===== 効果確認ダイアログのwindow公開 =====
 window.confirmEffect = function(yes) {
+  // 出した直後（0.4秒）の押下は受け付けない（直前の画面を押した指・クリックが同じ位置の「はい」を押したことになっていた）
+  if (window._effectConfirmShownAt && Date.now() - window._effectConfirmShownAt < 400) return;
   // 相手画面の効果オーバーレイも閉じる
   fxRemoteEffectClose();
 

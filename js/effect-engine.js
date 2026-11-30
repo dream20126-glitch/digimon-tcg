@@ -28998,7 +28998,10 @@ export function runTurnEndDelayedEffects(bsArg, side, callback) {
     }
     const ctx = Object.assign({}, e.ctx, { card: now || e.anchor, _forceTargetIdx: undefined });
     try { ctx.addLog && ctx.addLog('⏳ ターン終了時: 「' + (ctx.card ? ctx.card.name : '?') + '」の予約した効果'); } catch (_) {}
-    try { executeRecipeStep(e.step, ctx, {}, () => next()); } catch (err) { console.error('[turn_end_delayed]', err); next(); }
+    // 予約した効果の中で誘発した効果（消滅させたトークンの【消滅時】等。シューシューモン P-165 の「使い魔」）は、その場で発揮する
+    // （以前は保留のまま残り、次の自分のメインフェイズ開始時の効果と同時誘発になっていた）
+    const _after = () => { try { _drainAfterReaction(bsArg, ctx, () => next()); } catch (err) { console.error('[turn_end_delayed drain]', err); next(); } };
+    try { executeRecipeStep(e.step, ctx, {}, _after); } catch (err) { console.error('[turn_end_delayed]', err); next(); }
   };
   next();
 }

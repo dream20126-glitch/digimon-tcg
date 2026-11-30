@@ -987,7 +987,15 @@ function onRemoteCommand(cmd) {
       // 相手のターン終了時に行うと予約した、こちらの効果（P-165 のトークンの消滅等）も、期間を切る前に行う
       const runOppTurnEndDelayed = (done) => {
         if (typeof window._runTurnEndDelayedEffects !== 'function') { done(); return; }
-        try { window._runTurnEndDelayedEffects(bs, 'ai', () => { renderAll(); sendStateSync(); done(); }); } catch (e) { console.error('[oppTurnEndDelayed]', e); done(); }
+        const _had = Array.isArray(bs._turnEndDelayed) && bs._turnEndDelayed.some((e) => e && e.side === 'ai');
+        try {
+          window._runTurnEndDelayedEffects(bs, 'ai', () => {
+            // 予約の中で相手のデジモンに付けた「ターン終了まで」の効果（P-165 のトークンの【消滅時】DP-3000 等）は、相手の端末では
+            // 相手のターン終了の処理が済んだ後に届くので残ってしまう。相手の端末にも、終わったターンの期間切れをもう一度してもらう
+            if (_had) { try { sendCommand({ type: 'fx_expireEndedTurn' }); } catch (_) {} }
+            renderAll(); sendStateSync(); done();
+          });
+        } catch (e) { console.error('[oppTurnEndDelayed]', e); done(); }
       };
       fireOppTurnEnd(() => runOppTurnEndDelayed(() => {
         expireAiTurn();
@@ -1300,6 +1308,14 @@ function onRemoteCommand(cmd) {
     }
     // --- 「バトルエリアを離れるとき」の置換効果の委譲（相手が、こちらのデジモンを消滅等させようとしている） ---
     // こちら（持ち主）の端末で確認ダイアログ・コスト支払いを行い、離れなかったかどうかを返す
+    // 相手がこちらのターン終了を受け取ってから行った「相手のターン終了時」の予約で付いた「ターン終了まで」の効果を、終わった
+    // こちらのターンの期間切れとして外す（P-165 のトークンの【消滅時】DP-3000 が、相手のターンの間も残っていた）
+    case 'fx_expireEndedTurn': {
+      if (m.expireBuffs) { try { m.expireBuffs('dur_this_turn', null, 'player'); } catch (e) { console.error('[fx_expireEndedTurn]', e); } }
+      renderAll();
+      sendStateSync();
+      break;
+    }
     case 'fx_leaveBattleDelegate': {
       const card = bs.player.battleArea[cmd.slotIdx];
       const reply = (canceled) => {

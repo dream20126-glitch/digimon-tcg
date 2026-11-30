@@ -23359,6 +23359,9 @@ function executeRecipeStep(step, ctx, store, callback) {
       };
       // トークンの登場でも「（他の）デジモンが（効果で）登場したとき」（on_play の反応。ディアボロモンACE P-114）を誘発させる
       // （以前は when_summon だけで、P-114 の進化時で出したトークンに反応しなかった）。通常の登場（summon）と同じ流れ
+      // 続く「そのトークン」（same_target。シューシューモン P-165「相手のターン終了時、そのトークンを消滅させる」）は登場したトークン。
+      // 以前は覚えておらず、直前に選んだ別のカード（または何も無し）を指していて、ターン終了時に消滅しなかった
+      { const _cb0 = callback; callback = (...a) => { if (ctx.bs) { ctx.bs._lastPickedCard = token; ctx.bs._lastActionCards = [token]; ctx.bs._lastActionCount = 1; } _cb0 && _cb0(...a); }; }
       const _tokenOnPlay = () => {
         token._enteredByEffect = true; // トークンは効果でしか登場しない（cause:'effect' の判定）
         if (ctx.bs && ctx.bs._pendingNonTurnPlayerBattleTrigger) {
@@ -25292,7 +25295,9 @@ function executeRecipeStep(step, ctx, store, callback) {
           const n = Math.min(_pudWant, srcs.length);
           // 手札/トラッシュから置くときは、候補がちょうどの枚数でも選ぶ画面を出す（何を置くか確認できるように）
           const _pudFromHT = _pudFromZones.every(z => z === 'hand' || z === 'trash');
-          if (effectiveSide === 'ai' || (srcs.length === n && !_pudOptionalExt && !_pudFromHT && !_pudUpTo)) { _placeMany(digi, srcs.slice(0, n)); return; }
+          // 置き先が決まっている（「そのデジモン」＝_forceTargetIdx で effectiveSide が 'ai' になる）ときも、置くカードは持ち主が選ぶ
+          // （クローズ P-169「トラッシュから〜1枚をそのデジモンの進化元の下に置く」で、選ぶ画面が出ずに自動で置いていた）
+          if (ctx.side === 'ai' || (srcs.length === n && !_pudOptionalExt && !_pudFromHT && !_pudUpTo)) { _placeMany(digi, srcs.slice(0, n)); return; }
           const cards = srcs.map(s => s.card);
           // 枠ごとの条件があるとき（「〜」と「〜」1枚ずつ）は見出しにも出し、当てはまらない選び方ならもう一度選ぶ
           const _slotLbl = _slots ? '（' + _slots.map(sl => (sl.filter && sl.filter.name ? '「' + sl.filter.name + '」' : 'カード') + (sl.count > 1 ? sl.count + '枚' : '')).join('と') + 'を1枚ずつ）' : '';
@@ -28064,8 +28069,28 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
     return sources.filter((sc) => !isPicked(sc) && ((sc.zone === 'battle' && sc.card === holder) || (sc.zone === 'linked' && sc.holder === holder)));
   };
   const trashCands = () => sources.filter((sc) => !isPicked(sc) && (sc.zone === 'trash' || sc.zone === 'hand'));
+  // テイマーエリアのテイマー（「結城ダン」を含む自分のテイマー1体を〜の進化元の下に置く。雷霆の覚醒 BT26-097）もタップで選べる
+  const tamerSlotsAll = () => Array.from(document.querySelectorAll('#pl-tamer-row .tamer-slot'));
+  const tamerCands = (i) => { const t = (bs.player.tamerArea || [])[i]; return t ? sources.filter((sc) => !isPicked(sc) && sc.zone === 'tamer' && sc.card === t) : []; };
   const highlight = () => {
     clearMarks();
+    tamerSlotsAll().forEach((slot, i) => {
+      slot.style.border = ''; slot.style.boxShadow = '';
+      if (tamerCands(i).length > 0) {
+        slot.style.border = '2px solid #00ff88';
+        slot.style.boxShadow = '0 0 15px #00ff88';
+        slot.style.cursor = 'pointer';
+        slot.style.setProperty('pointer-events', 'auto', 'important');
+      }
+      const t = (bs.player.tamerArea || [])[i];
+      if (t && picked.some((sc) => sc.zone === 'tamer' && sc.card === t)) {
+        const m = document.createElement('div');
+        m.style.cssText = 'position:absolute;left:0;right:0;top:40%;text-align:center;z-index:9;pointer-events:none;';
+        m.innerHTML = '<span style="background:#00ff88;color:#002211;font-size:9px;font-weight:bold;padding:1px 4px;border-radius:3px;">✓ 選択</span>';
+        if (getComputedStyle(slot).position === 'static') slot.style.position = 'relative';
+        slot.appendChild(m); marks.push(m);
+      }
+    });
     slotsAll().forEach((slot, i) => {
       slot.style.border = ''; slot.style.boxShadow = '';
       const holder = bs.player.battleArea[i];
@@ -28089,7 +28114,7 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
   const renderPanel = () => {
     const tc = trashCands().length;
     panel.innerHTML = '<div>🎯 ' + title + '（' + picked.length + '/' + want + '）</div>'
-      + '<div style="color:#aaa;font-size:10px;font-weight:normal;margin:4px 0 8px;">バトルエリアのカードをタップ（リンクカードも選べます）／トラッシュは下のボタン</div>'
+      + '<div style="color:#aaa;font-size:10px;font-weight:normal;margin:4px 0 8px;">' + (sources.some((sc) => sc.zone === 'tamer') ? 'バトルエリア／テイマーエリアのカードをタップ' : 'バトルエリアのカードをタップ（リンクカードも選べます）') + '／トラッシュは下のボタン</div>'
       + '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">'
       + '<button type="button" data-act="trash" style="background:#333;color:#fff;border:1px solid #888;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;"' + (tc ? '' : ' disabled') + '>🗑 トラッシュから選ぶ（' + tc + '）</button>'
       + (picked.length ? '<button type="button" data-act="undo" style="background:#333;color:#fff;border:1px solid #888;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;">↩ 1枚戻す</button>' : '')
@@ -28157,12 +28182,20 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
         if (list.length) chooseFrom(list, '「' + bs.player.battleArea[i].name + '」から選んでください（本体かリンクカード）');
       }
     });
+    tamerSlotsAll().forEach((slot, i) => {
+      const r = slot.getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
+        const list = tamerCands(i);
+        if (list.length) addPick(list[0]);
+      }
+    });
   };
   const finish = (res) => {
     document.removeEventListener('click', onTap, true);
     _targetSelecting = false;
     clearMarks();
     slotsAll().forEach((slot) => { slot.style.border = ''; slot.style.boxShadow = ''; });
+    tamerSlotsAll().forEach((slot) => { slot.style.border = ''; slot.style.boxShadow = ''; });
     if (panel.parentNode) panel.parentNode.removeChild(panel);
     done(res);
   };

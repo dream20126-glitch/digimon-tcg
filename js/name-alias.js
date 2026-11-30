@@ -73,7 +73,8 @@ export function cardHasName(card, reqName, exact) {
   if (test(String(card.name || '')) || test(_noAce(card.name))) return true;
   // デュアルカード（「ユピテルモン＆ワイドプラズメント」）: デジモン側・オプション側それぞれの名称でも一致する
   // （公式ルール 4-6-5-2 / 4-6-6-2。雷霆の覚醒 BT26-097「手札/トラッシュの『ユピテルモン』に進化」でデュアルカードが候補にならなかった）
-  if (String(card.type || '') === 'デュアル' && String(card.name || '').includes('＆')) {
+  // 場に進化したデュアルカードは type がデジモンになり _noMainAbility が立つ（進化した後の「自分の『ユピテルモン』」でも一致させる）
+  if ((String(card.type || '') === 'デュアル' || card._noMainAbility) && String(card.name || '').includes('＆')) {
     if (String(card.name).split('＆').map(s => s.trim()).filter(Boolean).some(n => test(n) || test(_noAce(n)))) return true;
   }
   return cardAliasHasName(card, reqName, exact);

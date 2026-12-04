@@ -115,10 +115,22 @@ function _keywordColor(code) {
 // 耐性バフ（buff.type）→ バッジ用コード
 const _RESIST_BUFF_BADGE = { cant_dp_minus: 'no_dp_minus', cant_discard: 'no_discard', cant_return_hand: 'no_return_hand', cant_return_deck: 'no_return_deck', cant_redirect_attack: 'no_redirect' };
 
+// トークンが元から持つキーワード（レシピの passive。【ブロッカー】【守護】等）。トークンは印刷されたカードが無く、
+// カード詳細で確認できないので、バッジ・カード詳細の「付与中」にも出す（パイシュー TK_18 / イーランモン EX12-057）
+const _TOKEN_KW_SKIP = new Set(['Inherit', 'digixros', 'assembly']);
+function _tokenOwnKeywords(card) {
+  if (!card || !(card._isToken || /^TK[-_]/.test(String(card.cardNo || '')))) return [];
+  let r = card.recipe;
+  try { if (typeof r === 'string') r = JSON.parse(r.replace(/[\x00-\x1F\x7F]\s*/g, '')); } catch (_) { r = null; }
+  const ps = r && r.passive ? (Array.isArray(r.passive) ? r.passive : [r.passive]) : [];
+  return ps.map(p => p && (typeof p === 'string' ? p : p.flag)).filter(f => f && !_TOKEN_KW_SKIP.has(f));
+}
+
 // カードに「効果で付与された」キーワード一覧を抽出
 // 元から持っているキーワード（カードテキスト/進化元/recipe.passive）はカード詳細で確認できるためバッジ表示しない
+// （トークンは例外で、元から持つキーワードも出す。_tokenOwnKeywords）
 function _collectActiveKeywords(card) {
-  const set = new Set();
+  const set = new Set(_tokenOwnKeywords(card));
   if (Array.isArray(card.buffs)) {
     card.buffs.forEach(b => {
       if (b && b.type && typeof b.type === 'string' && b.type.indexOf('keyword_') === 0) {
@@ -183,7 +195,7 @@ function _buildGrantBadges(card) {
   const items = [];
   let dpMod = 0;
   let saMod = 0;
-  const kwSet = new Set();
+  const kwSet = new Set(_tokenOwnKeywords(card)); // トークンは元から持つキーワードも出す
   if (Array.isArray(card.buffs)) {
     card.buffs.forEach((b) => {
       if (!b || !b.type) return;

@@ -1610,7 +1610,10 @@ function onRemoteCommand(cmd) {
           _lastLog = Date.now();
           try { console.log('[fx_idleCheck] busy', { running, other, pending: window._diagPending && window._diagPending() }); } catch (_) {}
         }
-        if (!running && !other) {
+        // 自分のデジモンの【消滅時】がこれから始まる（相手の合図待ち・演出待ち）ときは、残りを流さない（【消滅時】の処理が
+        // 保留の効果とまとめて流す。先に流すと2か所で同時に流れていた）
+        const _ownDestroySoon = _ownDestroyStarting > 0 || !!_pendingOwnDestroyFire;
+        if (!running && !other && !_ownDestroySoon) {
           if (!_leftoverSince) _leftoverSince = Date.now();
           if (!_leftoverTried && Date.now() - _leftoverSince > 1000 && typeof window._resolveLeftoverPending === 'function') {
             _leftoverTried = true;

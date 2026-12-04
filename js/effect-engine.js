@@ -143,6 +143,35 @@ function _flushNonTurnDeferred(bs, cb) {
   _run(0);
 }
 // 消滅した複数のカードの【消滅時】のうち、どれから発揮するかを選ぶ（効果の順番選択と同じ画面）。cb(選んだ番号)
+// 何も処理していないときに残っている発揮待ち（保留の「〜したとき」・効果のキュー）を流す処理は、1本だけ動かす。
+// 2か所（ターン終了前の確認の「残っていた発揮待ち」と、相手に消滅させられたデジモンの【消滅時】をまとめる処理）から同時に
+// 流すと、同じ保留を並行して発揮して処理中の数え方が狂い、何も残っていないのに「処理中」のまま相手を待たせ続けていた
+// （カラクルモン EX12-063 の【消滅時】の後、相手の画面が「相手の効果処理を待っています」で止まり、タクトゥモンの効果に進めなかった）。
+// 流している間に呼ばれたら、今の処理が終わるのを待つ（終わる前に積まれた分も、同じ処理の中で流してから終える）
+let _leftoverDrainWaiters = null;
+function _runLeftoverDrain(cb) {
+  if (_leftoverDrainWaiters) { _leftoverDrainWaiters.push(cb); return; }
+  _leftoverDrainWaiters = [cb];
+  const b = typeof window !== 'undefined' ? window._lastBattleState : null;
+  const fin = () => {
+    const ws = _leftoverDrainWaiters || [];
+    _leftoverDrainWaiters = null;
+    ws.forEach((w) => { try { w && w(); } catch (e) { console.error('[leftoverDrain]', e); } });
+  };
+  if (!b) { fin(); return; }
+  const ctx = _buildBaseCtx(null, b);
+  let rounds = 0;
+  const round = () => {
+    const hasWaiting = _effectQueue.some(e => e && e.status === 'waiting');
+    const hasReact = Array.isArray(b._pendingReactions) && b._pendingReactions.length > 0;
+    if ((!hasWaiting && !hasReact && rounds > 0) || rounds > 20) { fin(); return; }
+    rounds++;
+    const afterQ = () => { try { checkPendingDestroys(ctx, round); } catch (e) { console.error('[leftoverDrain]', e); fin(); } };
+    if (hasWaiting) { try { processQueue(ctx, afterQ); } catch (e) { console.error('[leftoverDrain]', e); afterQ(); } return; }
+    afterQ();
+  };
+  round();
+}
 function _chooseDestroyedCard(cards, cb) {
   if (!Array.isArray(cards) || cards.length < 2 || typeof document === 'undefined') { cb(0); return; }
   const entries = cards.map(c => ({ card: c, block: { raw: c.effect || '', trigger: { code: 'on_destroy' }, actions: [], conditions: [] } }));
@@ -200,8 +229,7 @@ if (typeof window !== 'undefined') {
         try { fire(() => cb && cb()); } catch (e) { console.error('[mergeOwnDestroy]', e); cb && cb(); }
       }, [], { collectable: hasEff });
     });
-    const ctx = _buildBaseCtx(null, b);
-    try { checkPendingDestroys(ctx, () => done && done()); } catch (e) { console.error('[mergeOwnDestroy]', e); done && done(); }
+    _runLeftoverDrain(() => done && done());
     return true;
   };
   // battle-online.js: 相手に消滅させられた自分のデジモンの消滅時効果が、相手の合図（fx_ownDestroyReady）待ちの間の表示
@@ -28760,16 +28788,12 @@ if (typeof window !== 'undefined') {
       reactionKinds: (b && Array.isArray(b._pendingReactions)) ? b._pendingReactions.map(r => (r && r.fn && r.fn.name) || '(無名)') : [],
       collector: !!(b && b._reactionCollector),
       queue: _effectQueue.filter(e => e && (e.status === 'waiting' || e.status === 'processing')).map(e => (e.card && e.card.name) + ':' + e.status),
+      // 「処理中」の数え（どれが残って止まっているかの調査用）
+      depth: { proc: _effectProcessingDepth, qres: _queueResolveDepth, extra: _extraBusyDepth, react: _reactionRunDepth, order: _orderSelectOpen,
+        ui: _effectUiOpen, remote: _remoteWaitDepth, tsel: !!_targetSelecting, drain: !!_leftoverDrainWaiters },
     };
   };
-  window._resolveLeftoverPending = (cb) => {
-    const b = window._lastBattleState;
-    if (!b) { cb && cb(); return; }
-    const ctx = _buildBaseCtx(null, b);
-    const afterQ = () => { try { checkPendingDestroys(ctx, () => cb && cb()); } catch (e) { console.error('[resolveLeftoverPending]', e); cb && cb(); } };
-    if (_effectQueue.some(e => e && e.status === 'waiting')) { try { processQueue(ctx, afterQ); } catch (e) { console.error('[resolveLeftoverPending]', e); afterQ(); } return; }
-    afterQ();
-  };
+  window._resolveLeftoverPending = (cb) => _runLeftoverDrain(cb);
   window._hasOwnPendingEffectsShown = hasOwnPendingEffectsShown;
 }
 

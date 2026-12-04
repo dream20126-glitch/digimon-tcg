@@ -6425,8 +6425,11 @@ function _boardInPlacePick(candidates, opts) {
       + '@keyframes bpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 14px #ffcc00;}}';
     document.head.appendChild(st);
   }
+  // opts.prePicked: この画面で既に選んであるカード（一覧から戻ってきたとき）。opts.extraCount: 一覧で選んである枚数
+  // （合わせて wantCount 枚。「手札/トラッシュから2枚」等）
   const want = Math.max(1, opts.wantCount || 1);
-  const picked = [];
+  const extra = Math.max(0, opts.extraCount || 0);
+  const picked = (Array.isArray(opts.prePicked) ? opts.prePicked : []).filter(c => candidates.includes(c));
   const candSet = new Set(candidates);
   let done = false;
   const useTamer = !!tRowEl && candidates.some(c => zoneOf(c) === 'tamer');
@@ -6472,7 +6475,8 @@ function _boardInPlacePick(candidates, opts) {
     };
     handEls().forEach(mark); battleEls().forEach(mark); if (useTamer) tamerEls().forEach(mark);
     tEl.innerText = opts.title || '🎯 カードを選んでください';
-    sEl.innerText = (want > 1 || opts.upTo) ? ('選択中 ' + picked.length + '/' + want + '枚' + (opts.upTo ? '（' + want + '枚まで）' : '')) : '';
+    sEl.innerText = (want > 1 || opts.upTo) ? ('選択中 ' + (picked.length + extra) + '/' + want + '枚' + (opts.upTo ? '（' + want + '枚まで）' : '')
+      + (extra > 0 ? '（一覧から' + extra + '枚）' : '')) : '';
     sEl.style.display = sEl.innerText ? '' : 'none';
   };
   const layout = () => {
@@ -6503,11 +6507,11 @@ function _boardInPlacePick(candidates, opts) {
     if (!c || !candSet.has(c)) return;
     const pi = picked.indexOf(c);
     if (pi >= 0) { picked.splice(pi, 1); paint(); return; }
-    if (picked.length >= want) return;
+    if (picked.length + extra >= want) return;
     _showCardConfirmDialog(c, () => {
-      if (done || picked.includes(c) || picked.length >= want) return;
+      if (done || picked.includes(c) || picked.length + extra >= want) return;
       picked.push(c);
-      if (picked.length >= want) { finish(); opts.onPicked(picked.slice()); return; }
+      if (picked.length + extra >= want) { finish(); opts.onPicked(picked.slice()); return; }
       paint();
     });
   };
@@ -6554,8 +6558,9 @@ function _boardInPlacePick(candidates, opts) {
     bt.onclick = fn;
     btnRow.appendChild(bt);
   };
-  if (opts.upTo) mkBtn('✅ 選んだカードで決定', '#00aa66', () => { if (picked.length === 0) return; finish(); opts.onPicked(picked.slice()); });
-  if (opts.listButton && typeof opts.listButton.fn === 'function') mkBtn(opts.listButton.label || '📋 一覧から選ぶ', '#224466', () => { finish(); opts.listButton.fn(); });
+  if (opts.upTo) mkBtn('✅ 選んだカードで決定', '#00aa66', () => { if (picked.length + extra === 0) return; finish(); opts.onPicked(picked.slice()); });
+  // 一覧へ移るときは、この画面で選んだカードを渡す（戻ってきたら prePicked で選んだままにする）
+  if (opts.listButton && typeof opts.listButton.fn === 'function') mkBtn(opts.listButton.label || '📋 一覧から選ぶ', '#224466', () => { finish(); opts.listButton.fn(picked.slice()); });
   if (opts.onBack) mkBtn('↩ 戻る', '#224466', () => { finish(); opts.onBack(); });
   if (opts.optional) mkBtn(opts.skipLabel || '⏭ 使わない', '#555', () => { finish(); opts.onSkip(); });
   (Array.isArray(opts.extraButtons) ? opts.extraButtons : []).forEach((x) => {
@@ -7119,9 +7124,10 @@ export function showTrashCardPicker(candidates, wantCount, optional, title, call
     const _here = candidates.filter(c => _zn(c) !== 'other');
     const _rest = candidates.filter(c => _zn(c) === 'other');
     const _hasBoard = _here.some(c => _zn(c) === 'board');
-    // 2枚以上選ぶときは、その場で選ぶ分と一覧の分を合わせられないので、全部その場で選べるときだけ
-    if (_here.length > 0 && (_hasBoard || _rest.length > 0) && (_rest.length === 0 || wantCount === 1)) {
-      const _again = () => showTrashCardPicker(candidates, wantCount, optional, title, callback, fullTrash, opts);
+    // 手札・場の候補はその場で光らせて選び、トラッシュ等の候補は「〇〇から選ぶ」の一覧で選ぶ。2枚以上選ぶときは、
+    // その場で選んだ分と一覧で選んだ分を合わせて wantCount 枚（一覧から戻るとその場で選んだカードは選んだまま）
+    if (_here.length > 0 && (_hasBoard || _rest.length > 0)) {
+      const _upToAll = !!(opts && opts.upTo);
       const _restLabel = () => {
         const b = window._lastBattleState; const names = [];
         const has = (fn) => _rest.some(fn);
@@ -7130,15 +7136,28 @@ export function showTrashCardPicker(candidates, wantCount, optional, title, call
         if (has(c => ['player', 'ai'].some(sd => b[sd] && (b[sd].battleArea || []).concat(b[sd].tamerArea || []).some(d => d && (d.stack || []).includes(c))))) names.push('進化元');
         return '📋 ' + (names.length ? names.join('・') : 'その他') + 'から選ぶ（' + _rest.length + '枚）';
       };
-      const _ok = _boardInPlacePick(_here, {
-        title, wantCount: Math.min(wantCount, _here.length), optional, upTo: !!(opts && opts.upTo),
+      let _listPicked = [];
+      const _showHere = (herePicked) => _boardInPlacePick(_here, {
+        title, wantCount: _rest.length > 0 ? wantCount : Math.min(wantCount, _here.length), optional, upTo: _upToAll,
+        prePicked: herePicked, extraCount: _listPicked.length,
         skipLabel: opts && opts.skipLabel, onBack: opts && opts.onBack, extraButtons: opts && opts.extraButtons,
-        onSkip: () => callback([]), onPicked: (p) => callback(p),
-        listButton: _rest.length > 0 ? { label: _restLabel(), fn: () => showTrashCardPicker(_rest, Math.min(wantCount, _rest.length), true, title,
-          (sel) => { if (!sel || sel.length === 0) { _again(); return; } callback(sel); }, _rest,
-          Object.assign({}, opts || {}, { _noInPlace: true, _zoneSplitDone: true, onBack: _again })) } : null,
+        onSkip: () => callback([]), onPicked: (p) => callback(p.concat(_listPicked)),
+        listButton: _rest.length > 0 ? { label: _restLabel(), fn: (herePk) => {
+          const _left = Math.min(wantCount - herePk.length, _rest.length);
+          if (_left <= 0) { _showHere(herePk); return; }
+          const _back = () => { _showHere(herePk); };
+          // 一覧は開くたびに選び直す（前に一覧で選んだ分は外す）
+          _listPicked = [];
+          showTrashCardPicker(_rest, _left, true, title + (herePk.length > 0 ? '（その場で' + herePk.length + '枚選択中）' : ''),
+            (sel) => {
+              _listPicked = Array.isArray(sel) ? sel.slice() : [];
+              // そろった（またはN枚までで決めた）ら終わり。足りなければその場の選択に戻る
+              if (_listPicked.length > 0 && (herePk.length + _listPicked.length >= wantCount)) { callback(herePk.concat(_listPicked)); return; }
+              _showHere(herePk);
+            }, _rest, Object.assign({}, opts || {}, { _noInPlace: true, _zoneSplitDone: true, onBack: _back, upTo: _left > 1 }));
+        } } : null,
       });
-      if (_ok) return;
+      if (_showHere([])) return;
     }
   }
   if (!(opts && (opts._zoneSplitDone || opts.noZoneSplit || opts.onBack)) && Array.isArray(candidates) && candidates.length > 1 && wantCount >= 1

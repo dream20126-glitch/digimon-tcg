@@ -6376,6 +6376,10 @@ function _handInPlacePick(candidates, opts) {
   if (opts.upTo) mkBtn('✅ 選んだカードで決定', '#00aa66', () => { if (picked.length === 0) return; finish(); opts.onPicked(picked.slice()); });
   if (opts.onBack) mkBtn('↩ 戻る', '#224466', () => { finish(); opts.onBack(); });
   if (opts.optional) mkBtn(opts.skipLabel || '⏭ 使わない', '#555', () => { finish(); opts.onSkip(); });
+  // 呼び出し側の追加ボタン（[{ label, bg?, fn }]。デジクロスの「場から選ぶ」等）
+  (Array.isArray(opts.extraButtons) ? opts.extraButtons : []).forEach((x) => {
+    if (x && x.label && typeof x.fn === 'function') mkBtn(x.label, x.bg || '#224466', () => { finish(); x.fn(); });
+  });
   if (!bRow.children.length) bRow.style.display = 'none';
 
   layout(); paint();
@@ -6386,6 +6390,8 @@ function _handInPlacePick(candidates, opts) {
   }
   return true;
 }
+
+if (typeof window !== 'undefined') window._handInPlacePick = _handInPlacePick;
 
 // 手札からN枚選んで破棄する UI（cost_discard 用）
 // hand: プレイヤーの手札配列のスナップショット
@@ -23324,14 +23330,11 @@ function executeRecipeStep(step, ctx, store, callback) {
       // tokenNo / token / value のいずれかでトークンのカードNoを指定
       // （レシピエディタは「値」欄に入れるため step.value も受ける）
       const _tokNo = step.tokenNo || step.token || step.value || '';
-      // カードNoの書き方の揺れ（「TK-17」「TK_17」「TK_017」）は同じトークンとして引く（イーランモン EX12-034 の
-      // レシピ「TK_017」とカードDBの「TK_17」が一致せず、コウテンケンが登場しなかった）
-      const _tokKey = (v) => { const m = String(v || '').trim().toUpperCase().match(/^([A-Z]+)[-_ ]?0*(\d+)$/); return m ? m[1] + '-' + m[2] : String(v || '').trim(); };
+      // カードNoは完全一致だけで引く（書き方の違うレシピは見つからない＝レシピの間違いに気づけるように。イーランモン EX12-034）
       const _tokObj = (typeof window !== 'undefined' && Array.isArray(window.allCards))
-        ? (window.allCards.find(c => c && c['カードNo'] === _tokNo)
-          || window.allCards.find(c => c && String(c['タイプ'] || '') === 'トークン' && _tokKey(c['カードNo']) === _tokKey(_tokNo))) : null;
+        ? window.allCards.find(c => c && c['カードNo'] === _tokNo) : null;
       if (!_tokObj) {
-        ctx.addLog && ctx.addLog('⚠ トークン「' + _tokNo + '」がカードDBに見つかりません');
+        ctx.addLog && ctx.addLog('⚠ トークン「' + _tokNo + '」がカードDBに見つかりません（レシピのカードNoを確認してください）');
         callback();
         break;
       }

@@ -2228,6 +2228,36 @@ function _offerDigixros(card, opt, costItems, handIdx, slotIdx) {
       // まだ足せるカード（足しても全体がグループに割り当てられるもの）
       const remaining = allCands.filter(c => !picked.includes(c) && assign([...picked, c]));
       if (remaining.length === 0) { commit(); return; }
+      const onSel = (c) => {
+        if (!c) {
+          if (picked.length === 0) { _offerWhenPlayThenPlay(card, handIdx, slotIdx); return; }
+          commit();
+          return;
+        }
+        picked.push(c);
+        pickMore();
+      };
+      // 素材は手札の上で直接選ぶ（条件に合う手札だけが光る）。場の素材は「場から選ぶ」ボタンの一覧から（ゴクウモン EX12-015）
+      const handCands = remaining.filter(c => bs.player.hand.includes(c));
+      const otherCands = remaining.filter(c => !handCands.includes(c));
+      const listPick = (cands) => _showTrashCardPicker(cands, 1, true,
+        '✖ デジクロス: 下に置くカードを選んでください（' + picked.length + '枚選択中）',
+        (sel) => { const c = sel && sel[0]; if (!c && handCands.length > 0) { pickMore(); return; } onSel(c); },
+        cands, { labelOf: (c) => (srcOf.get(c) || {}).label || '' });
+      if (handCands.length > 0 && typeof window._handInPlacePick === 'function') {
+        const ok = window._handInPlacePick(handCands, {
+          title: '✖ デジクロス: 下に置くカードを手札から選んでください（' + picked.length + '枚選択中）',
+          wantCount: 1,
+          optional: picked.length > 0, skipLabel: '✅ これで決定',
+          onSkip: () => onSel(null),
+          onPicked: (cs) => onSel(cs && cs[0]),
+          extraButtons: [
+            ...(otherCands.length > 0 ? [{ label: '🗺 場から選ぶ（' + otherCands.length + '枚）', fn: () => listPick(otherCands) }] : []),
+            ...(picked.length === 0 ? [{ label: 'デジクロスしない', bg: '#555', fn: () => onSel(null) }] : []),
+          ],
+        });
+        if (ok) return;
+      }
       _showTrashCardPicker(remaining, 1, picked.length > 0,
         '✖ デジクロス: 下に置くカードを選んでください（' + picked.length + '枚選択中。' + (picked.length > 0 ? '「使わない」で選び終わる' : '1枚以上') + '）',
         (sel) => {

@@ -20815,11 +20815,13 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (_ps.filter) _ps.filter = _bumpCap(_ps.filter);
       if (_ps.from_filter) _ps.from_filter = _bumpCap(_ps.from_filter);
     } else if (_ps.value != null && Number.isFinite(Number(_ps.value))) {
-      _ps.value = Number(_ps.value) + _psDelta;
+      // DP-（dp_minus）は表示上の数値がマイナスなので、テキストの「数値-3000」は下げ幅が3000増える（DP-8000 → DP-11000）。
+      // 以前は 8000 + (-3000×3) = -1000 になり、DP が逆に増えていた（セイテンゴクウモン EX12-048）
+      _ps.value = _ps.action === 'dp_minus' ? Math.max(0, Number(_ps.value) - _psDelta) : Number(_ps.value) + _psDelta;
     }
     const _psLabel = _psRef === 'self_dp' ? 'このデジモンのDP' : '数えた数';
     ctx.addLog && ctx.addLog('📊 ' + _psLabel + ' ' + _psCount + ' → ' + step.per_count + 'ごとに' + (Number(step.value_step) >= 0 ? '+' : '') + step.value_step + '×' + _psN
-      + ' = ' + (_psCap ? '上限' : '数値') + (_psDelta >= 0 ? '+' : '') + _psDelta);
+      + ' = ' + (_psCap ? '上限' : '数値') + (_psDelta >= 0 ? '+' : '') + _psDelta + (!_psCap && _ps.action === 'dp_minus' ? '（DP-' + _ps.value + '）' : ''));
     step = _ps;
   }
 

@@ -3535,7 +3535,8 @@ if (typeof window !== 'undefined') {
 // バトル進行に進めない（効果発動ポップアップのOKを待たずバトルが進んでしまう不具合の修正）
 // AI対戦（オフライン）: プレイヤーのアタックを CPU がブロックできるなら、先頭のブロッカーでブロックする。
 // ブロックしたら true（バトルまで進める）。できなければ false（呼び出し元がそのまま続ける）
-function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx) {
+// onNoBlock: テスト画面で相手がブロックしなかったときの続き（確認を待つ間は true を返すので、呼び出し元はここで続ける）
+function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx, onNoBlock) {
   if (_onlineMode || !atk) return false;
   if ((atk._permEffects && atk._permEffects.cantBeBlocked) || _cantRedirectAttack(atk)) return false;
   const noEvoOnly = !!(atk._permEffects && atk._permEffects.cantBeBlockedByNoEvo);
@@ -3545,24 +3546,38 @@ function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx) {
   const _canBlk = (c, i) => c && i !== targetIdx && _canBlockNow(c)
     && (forced ? (!c.type || c.type === 'デジモン') : isBlocker(c))
     && !(noEvoOnly && (!c.stack || c.stack.length === 0));
-  // テスト画面（AI対戦でもオンラインでもない）: 相手側は普段ブロックしないが、【衝突】でブロックが強制されるときはブロックする
-  // （ナタモン EX12-019 の【衝突】でブロックされずにセキュリティチェックになっていた）。ブロックできるデジモンが複数なら選ぶ
+  // テスト画面（AI対戦でもオンラインでもない）: 本番の防御側と同じく、相手側でもブロックするかを確認して選ぶ
+  // （テストの相手が操作する。【衝突】ならブロックは強制で、「ブロックしますか？」は出さずにブロックするデジモンを選ぶだけ）。
+  // 確認や選択を待つ間は true を返し、ブロックしなかったときは onNoBlock() で続ける（ナタモン EX12-019）
   if (!window._aiBattleActive) {
-    if (!forced) return false;
     const cands = bs.ai.battleArea.map((c, i) => (_canBlk(c, i) ? i : -1)).filter(i => i >= 0);
     if (cands.length === 0) return false;
     const _go = (bi) => {
       const blocker = bs.ai.battleArea[bi];
-      if (!blocker) { resolveSecurityCheck(atk, atkSlotIdx); return; }
+      if (!blocker) { onNoBlock && onNoBlock(); return; }
       blocker.suspended = true; _markRuleRest(blocker);
-      addLog('🛡 【衝突】相手の「' + blocker.name + '」でブロック！');
+      addLog('🛡 相手の「' + blocker.name + '」でブロック！');
       renderAll();
       fireBlockReactionThen('ai', () => {
         afterBlockedEffect(atk, atkSlotIdx, 'player', () => { resolveBattle(atk, atkSlotIdx, blocker, bi, 'ai'); });
       });
     };
-    if (cands.length === 1) { _go(cands[0]); return true; }
-    _showTargetSelection('ai', cands, '【衝突】ブロックする相手のデジモンを選んでください', '#44dd88', (idx) => _go(idx == null ? cands[0] : idx)); // ブロックは強制なので、やめたときも先頭のデジモンでブロック
+    if (forced) {
+      addLog('💥 「' + atk.name + '」の【衝突】: 相手はブロックしなければならない');
+      if (cands.length === 1) { _go(cands[0]); return true; }
+      const _pickForced = () => showBlockerSelection(cands, atk, (sel) => {
+        if (sel !== null && cands.includes(sel)) _go(sel); else _pickForced();
+      }, 'ai');
+      _pickForced();
+      return true;
+    }
+    const _def = targetIdx >= 0 ? bs.ai.battleArea[targetIdx] : null;
+    window._blockConfirmCands = cands;
+    showBlockConfirm(bs.ai.battleArea[cands[0]], atk, (doBlock) => {
+      if (!doBlock) { onNoBlock && onNoBlock(); return; }
+      if (cands.length === 1) { _go(cands[0]); return; }
+      showBlockerSelection(cands, atk, (sel) => { if (sel !== null) _go(sel); else onNoBlock && onNoBlock(); }, 'ai');
+    }, _def ? { type: 'digimon', name: _def.name } : { type: 'security' }, 'ai');
     return true;
   }
   let blockerIdx = bs.ai.battleArea.findIndex(_canBlk);
@@ -3897,7 +3912,7 @@ export function resolveAttackTarget(target, targetIdx) {
         const _rt = _consumeRedirectedAttack('security', -1);
         if (_rt.target === 'digimon') { resolveBattle(atk, atkSlotIdx, _rt.def, _rt.idx, 'ai'); return; }
         // AI対戦: CPU はブロックできるならブロックする
-        if (_aiBattleTryBlock(atk, atkSlotIdx, -1)) return;
+        if (_aiBattleTryBlock(atk, atkSlotIdx, -1, () => resolveSecurityCheck(atk, atkSlotIdx))) return;
         resolveSecurityCheck(atk, atkSlotIdx);
       });
     }
@@ -3985,7 +4000,7 @@ export function resolveAttackTarget(target, targetIdx) {
       afterAtkEffect(atk, atkSlotIdx, () => { if (_attackerLeftField(atk, atkSlotIdx)) return; atk = _evolvedAttacker(atk, atkSlotIdx);
         const _rt = _consumeRedirectedAttack('digimon', targetIdx);
         // AI対戦: CPU はブロックできるならブロックする（効果でアタック先が変わったときはブロックの確認をしない）
-        if (!_rt.redirected && _aiBattleTryBlock(atk, atkSlotIdx, _rt.idx)) return;
+        if (!_rt.redirected && _aiBattleTryBlock(atk, atkSlotIdx, _rt.idx, () => resolveBattle(atk, atkSlotIdx, _rt.def, _rt.idx, 'ai'))) return;
         resolveBattle(atk, atkSlotIdx, _rt.def, _rt.idx, 'ai');
       });
     }
@@ -5472,7 +5487,9 @@ function _blockerHolder(c) {
   }
   return c;
 }
-export function showBlockConfirm(blocker, attacker, callback, targetInfo) {
+// side: ブロックする側（省略時 'player'。テスト画面で相手側がブロックするときは 'ai'）
+export function showBlockConfirm(blocker, attacker, callback, targetInfo, side) {
+  const _bside = side === 'ai' ? 'ai' : 'player';
   // 旧コード準拠: effect-confirm-overlay を使用
   const overlay = document.getElementById('effect-confirm-overlay');
   if (!overlay) { callback(false); return; }
@@ -5490,16 +5507,16 @@ export function showBlockConfirm(blocker, attacker, callback, targetInfo) {
     if (targetInfo.type === 'security') targetText = '\n→ セキュリティへアタック';
     else if (targetInfo.type === 'digimon') targetText = '\n→「' + (targetInfo.name || '???') + '」へアタック';
   }
-  textEl.innerText = '相手の「' + (attacker ? attacker.name : '???') + '」(DP:' + (attacker ? formatDpDisplay(attacker) : '?') + ')がアタックしてきました！' + targetText;
+  textEl.innerText = (_bside === 'ai' ? '「' : '相手の「') + (attacker ? attacker.name : '???') + '」(DP:' + (attacker ? formatDpDisplay(attacker) : '?') + ')が' + (_bside === 'ai' ? '相手にアタックしました！（相手側でブロックするか選んでください）' : 'アタックしてきました！') + targetText;
   // ブロックできるデジモンと、その【ブロッカー】を持っているカード（進化元のカードの効果なら「「グレイモン」の効果」）を出す
   try {
-    const _cands = Array.isArray(window._blockConfirmCands) ? window._blockConfirmCands.map(i => bs.player.battleArea[i]).filter(Boolean) : (blocker ? [blocker] : []);
+    const _cands = Array.isArray(window._blockConfirmCands) ? window._blockConfirmCands.map(i => bs[_bside].battleArea[i]).filter(Boolean) : (blocker ? [blocker] : []);
     window._blockConfirmCands = null;
     const _lines = _cands.map((c) => {
       const h = _blockerHolder(c);
       return '・「' + c.name + '」' + (h && h !== c ? '（「' + h.name + '」の効果【ブロッカー】）' : '');
     });
-    if (_lines.length > 0) textEl.innerText += '\n\nブロックできるデジモン:\n' + _lines.join('\n');
+    if (_lines.length > 0) textEl.innerText += '\n\n' + (_bside === 'ai' ? '相手の' : '') + 'ブロックできるデジモン:\n' + _lines.join('\n');
   } catch (_) {}
   if (questionEl) questionEl.innerText = 'ブロックしますか？';
   if (imgEl) imgEl.style.display = 'none';
@@ -5534,8 +5551,10 @@ export function showBlockConfirm(blocker, attacker, callback, targetInfo) {
 
 // ===== ブロッカー選択UI =====
 
-export function showBlockerSelection(blockerIndices, attacker, callback) {
-  const row = document.getElementById('pl-battle-row');
+// side: ブロックする側（省略時 'player'。テスト画面で相手側がブロックするときは 'ai'）
+export function showBlockerSelection(blockerIndices, attacker, callback, side) {
+  const _bside = side === 'ai' ? 'ai' : 'player';
+  const row = document.getElementById(_bside === 'ai' ? 'ai-battle-row' : 'pl-battle-row');
   if (!row) { callback(null); return; }
   addLog('🛡 ブロックするデジモンを選んでください');
 
@@ -5578,7 +5597,7 @@ export function showBlockerSelection(blockerIndices, attacker, callback) {
       // 「はい」で確定、「いいえ」で再選択に戻す（他効果の対象選択と同じ UX）
       document.removeEventListener('click', onSelect, true);
       document.removeEventListener('touchend', onSelect, true);
-      const card = bs.player.battleArea[selectedIdx];
+      const card = bs[_bside].battleArea[selectedIdx];
       // bubble で b-card-detail (BCD) が開いた場合は確認ダイアログ表示直前に閉じる
       setTimeout(() => {
         try {

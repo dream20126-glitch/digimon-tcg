@@ -23324,8 +23324,12 @@ function executeRecipeStep(step, ctx, store, callback) {
       // tokenNo / token / value のいずれかでトークンのカードNoを指定
       // （レシピエディタは「値」欄に入れるため step.value も受ける）
       const _tokNo = step.tokenNo || step.token || step.value || '';
+      // カードNoの書き方の揺れ（「TK-17」「TK_17」「TK_017」）は同じトークンとして引く（イーランモン EX12-034 の
+      // レシピ「TK_017」とカードDBの「TK_17」が一致せず、コウテンケンが登場しなかった）
+      const _tokKey = (v) => { const m = String(v || '').trim().toUpperCase().match(/^([A-Z]+)[-_ ]?0*(\d+)$/); return m ? m[1] + '-' + m[2] : String(v || '').trim(); };
       const _tokObj = (typeof window !== 'undefined' && Array.isArray(window.allCards))
-        ? window.allCards.find(c => c && c['カードNo'] === _tokNo) : null;
+        ? (window.allCards.find(c => c && c['カードNo'] === _tokNo)
+          || window.allCards.find(c => c && String(c['タイプ'] || '') === 'トークン' && _tokKey(c['カードNo']) === _tokKey(_tokNo))) : null;
       if (!_tokObj) {
         ctx.addLog && ctx.addLog('⚠ トークン「' + _tokNo + '」がカードDBに見つかりません');
         callback();
@@ -28814,6 +28818,9 @@ export function getCostedSummonDiscountOptions(card, bs, side) {
   return getAssemblyOptions(card).filter(o => o
     && (!o.in_zone || o.in_zone === 'hand')
     && !_isAssemblyTypeSummonCost(o)
+    // 《デジクロス》は battle-combat.js の _offerDigixros / AI の _aiMaterialPlan が素材選択と軽減をする。
+    // ここでも拾うと、デジクロスの素材を選んだ後にもう一度（条件の効かない）素材選択が出ていた（ゴクウモン EX12-015）
+    && !(o.per_cost_card || o.cost.some(ci => ci && ci._designatedAny))
     && (parseInt(o.value, 10) || 0) > 0
     && o.cost.filter(Boolean).every(ci => _summonCostItemPayable(ci, card, bs, side)));
 }
@@ -29678,8 +29685,11 @@ function _overflowCardsInArea(bs, side) {
   const p = bs && bs[side];
   const out = [];
   if (!p) return out;
+  // 同じカードを二度たどらない（下のカードの並びが輪になっていると無限に潜って「Maximum call stack size exceeded」になっていた。イーランモン EX12-034）
+  const seen = new Set();
   const visit = (c) => {
-    if (!c) return;
+    if (!c || seen.has(c)) return;
+    seen.add(c);
     if (_overflowValueOf(c) > 0) out.push(c);
     (c.stack || []).forEach(visit);
   };

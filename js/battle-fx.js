@@ -1997,6 +1997,10 @@ export function fxDigixrossFusion(mats, result, cost, callback) {
       '@keyframes dxTitle{0%{transform:translateX(-50%) scale(2.2) skewX(-14deg);opacity:0}50%{opacity:1}100%{transform:translateX(-50%) scale(1) skewX(-14deg);opacity:1}}',
       '@keyframes dxGlow{0%,100%{box-shadow:0 0 26px #ff3b3b,0 0 54px #ffb000}50%{box-shadow:0 0 44px #ffffff,0 0 80px #ff3b3b}}',
       '@keyframes dxShake{0%,100%{transform:translate(0,0)}25%{transform:translate(-7px,3px)}50%{transform:translate(6px,-4px)}75%{transform:translate(-4px,4px)}}',
+      // 筆で書く X: 筆の形を、太い線のマスクを伸ばして書き順どおりに見せる
+      '@keyframes dxBrush{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}',
+      '@keyframes dxBrushIn{0%{transform:translate(-50%,-50%) scale(1.08)}100%{transform:translate(-50%,-50%) scale(1)}}',
+      '@keyframes dxSplat{0%{opacity:0;transform:scale(0.2)}100%{opacity:1;transform:scale(1)}}',
     ].join('');
     document.head.appendChild(st);
   }
@@ -2071,16 +2075,43 @@ export function fxDigixrossFusion(mats, result, cost, callback) {
     flash.style.cssText = 'position:absolute;inset:0;background:#fff;animation:dxFlash 0.55s ease-out forwards;';
     stage.appendChild(flash);
     stage.style.animation = 'dxShake 0.4s linear';
+    // 赤い筆文字の X を大きく書く（1画目: 左上→右下、2画目: 右上→左下。筆の入り・はらい・かすれ・飛び散る墨）
+    const XS = Math.min(H * 0.62, W * 0.9, 420);
+    const uid = 'dx' + Date.now() + Math.floor(Math.random() * 1000);
     const X = document.createElement('div');
-    X.style.cssText = 'position:absolute;left:' + cx + 'px;top:' + cy + 'px;font-size:' + Math.min(220, W * 0.45) + 'px;font-weight:900;color:#fff;text-shadow:0 0 20px #ff3b3b,0 0 50px #ffb000,0 0 90px #ff3b3b;animation:dxX 1s ease-out forwards;line-height:1;';
-    X.innerText = '✖';
+    X.style.cssText = 'position:absolute;left:' + cx + 'px;top:' + cy + 'px;width:' + XS + 'px;height:' + XS + 'px;transform:translate(-50%,-50%);'
+      + 'filter:drop-shadow(0 0 10px rgba(255,40,40,0.75)) drop-shadow(0 0 28px rgba(200,0,0,0.6));animation:dxBrushIn 0.9s ease-out forwards;transition:opacity 0.45s ease;z-index:2;';
+    const stroke1 = 'M16,32 C16,14 40,10 54,24 C92,60 132,102 168,148 C178,162 186,174 192,188 C178,180 164,168 152,156 C114,118 76,84 34,56 C22,48 16,42 16,32 Z';
+    const stroke2 = 'M168,14 C184,8 200,20 192,38 C162,78 122,120 82,156 C62,174 40,188 12,198 C28,180 44,164 58,148 C94,108 130,66 158,28 C160,22 163,17 168,14 Z';
+    const splats = [[198, 194, 4], [204, 178, 2.5], [184, 200, 3], [6, 206, 3.5], [22, 210, 2], [2, 190, 2.5]]
+      .filter(p => p[2] > 0).map((p, i) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + p[2] + '" fill="#c40000" style="opacity:0;transform-origin:' + p[0] + 'px ' + p[1] + 'px;animation:dxSplat 0.18s ease-out ' + (i < 3 ? 0.42 : 0.86) + 's forwards;"/>').join('');
+    X.innerHTML = '<svg viewBox="0 0 210 210" width="100%" height="100%" style="overflow:visible;">'
+      + '<defs>'
+      // 筆のふちのにじみ・ざらつき
+      + '<filter id="' + uid + 'r" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="3" seed="7" result="n"/>'
+      + '<feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+      // かすれ（細かいノイズで所々を薄くする）
+      + '<feTurbulence type="fractalNoise" baseFrequency="0.9 0.12" numOctaves="1" seed="3" result="g"/>'
+      + '<feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.9" result="ga"/>'
+      + '<feComposite in="d" in2="ga" operator="in"/></filter>'
+      + '<mask id="' + uid + 'm1" maskUnits="userSpaceOnUse"><path d="M18,24 L192,190" stroke="#fff" stroke-width="64" stroke-linecap="round" fill="none" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" style="animation:dxBrush 0.38s cubic-bezier(.5,0,.3,1) 0.05s forwards;"/></mask>'
+      + '<mask id="' + uid + 'm2" maskUnits="userSpaceOnUse"><path d="M190,18 L20,194" stroke="#fff" stroke-width="64" stroke-linecap="round" fill="none" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" style="animation:dxBrush 0.38s cubic-bezier(.5,0,.3,1) 0.5s forwards;"/></mask>'
+      + '<linearGradient id="' + uid + 'g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2a2a"/><stop offset="0.55" stop-color="#d40000"/><stop offset="1" stop-color="#8a0000"/></linearGradient>'
+      + '</defs>'
+      + '<g filter="url(#' + uid + 'r)">'
+      + '<path d="' + stroke1 + '" fill="url(#' + uid + 'g)" mask="url(#' + uid + 'm1)"/>'
+      + '<path d="' + stroke2 + '" fill="url(#' + uid + 'g)" mask="url(#' + uid + 'm2)"/>'
+      + '</g>' + splats + '</svg>';
     stage.appendChild(X);
+    // 2画目を書き終えたところで揺らす
+    setTimeout(() => { stage.style.animation = 'none'; void stage.offsetWidth; stage.style.animation = 'dxShake 0.3s linear'; }, 880);
     ['#ffffff', '#ff3b3b', '#ffb000'].forEach((c, i) => {
       const ring = document.createElement('div');
       ring.style.cssText = 'position:absolute;left:' + cx + 'px;top:' + cy + 'px;width:100px;height:100px;border:4px solid ' + c + ';box-shadow:0 0 22px ' + c + ';transform:translate(-50%,-50%) rotate(45deg);animation:dxRing 0.9s ease-out ' + (i * 0.1) + 's forwards;opacity:0;';
       stage.appendChild(ring);
     });
-    setTimeout(reveal, 650);
+    // 筆の X を書き終えて少し見せてから、1体のデジモンを出す（X は薄くなる）
+    setTimeout(() => { X.style.opacity = '0.28'; reveal(); }, 1350);
   };
   // ④ 1体のデジモンが現れる
   const reveal = () => {
@@ -2088,6 +2119,7 @@ export function fxDigixrossFusion(mats, result, cost, callback) {
     const res = face(result, '#ffb000', RW, RH);
     res.style.left = cx + 'px'; res.style.top = cy + 'px';
     res.style.animation = 'dxRise 0.8s cubic-bezier(.2,.9,.3,1.2) forwards, dxGlow 1.1s ease-in-out 0.8s infinite';
+    res.style.zIndex = '3';
     stage.appendChild(res);
     const title = document.createElement('div');
     title.style.cssText = 'position:absolute;left:50%;top:' + Math.max(14, cy - RH / 2 - 66) + 'px;white-space:nowrap;font-size:' + Math.min(40, W * 0.09) + 'px;font-weight:900;font-style:italic;color:#fff;text-shadow:0 0 10px #ff3b3b,0 0 26px #ffb000,0 0 46px #ff3b3b;animation:dxTitle 0.7s ease-out forwards;';

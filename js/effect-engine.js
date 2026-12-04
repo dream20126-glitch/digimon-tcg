@@ -10206,6 +10206,7 @@ function _applyPermanentEffectsImpl(bs, side, context) {
         if (tk === 'during_opp_turn' && side === turnSide) return;
         const steps = Array.isArray(tkSteps) ? tkSteps : [tkSteps];
         steps.forEach(step => {
+          if (!_passiveTriggerCondsOk(step, card, bs, side)) return;
           // grant_keyword for own:all（八神太一等）: condition/when はターゲット個別フィルタとして評価
           if (step.action === 'grant_keyword' || step.action === 'grant_keyword_to') {
             const kw = step.keyword || step.flag || '';
@@ -10448,6 +10449,7 @@ function _applyPermanentEffectsImpl(bs, side, context) {
           if (tk === 'during_opp_turn' && side === turnSide) return;
           const steps = Array.isArray(tkSteps) ? tkSteps : [tkSteps];
           steps.forEach(step => {
+            if (!_passiveTriggerCondsOk(step, card, bs, side)) return;
             // custom: 進化元由来の特殊効果。condition はブロック判定用フィルタなので前提条件として評価しない
             if (step.action === 'custom') {
               const cs = String(step.condition || '');
@@ -10644,6 +10646,7 @@ function _applyPermanentEffectsImpl(bs, side, context) {
           if (tk === 'during_opp_turn' && side === turnSide) return;
           const steps = Array.isArray(tkSteps) ? tkSteps : [tkSteps];
           steps.forEach(step => {
+            if (!_passiveTriggerCondsOk(step, card, bs, side)) return;
             if (step.action === 'custom') {
               const cs = String(step.condition || '');
               if (cs.includes('cond_no_evo') && cs.includes('opp_blocker')) {
@@ -11018,6 +11021,16 @@ function _collectStepCondGroups(src) {
   return groups;
 }
 
+// 常時効果（【自分のターン】等）の trigger_conditions（エディタの「発動条件」）を、効果を持つデジモン（進化元・リンクなら
+// 重ねているデジモン）で確かめる。以前は常時効果では見ておらず、オニビモン EX12-004 の進化元「特徴『TB』を持つこのデジモンは
+// 【エグゼキュート】を得る」が、TB を持たないピコデビモン BT26-064 にも付いていた
+function _passiveTriggerCondsOk(step, card, bs, side) {
+  const tc = step && Array.isArray(step.trigger_conditions) ? step.trigger_conditions : null;
+  if (!tc || tc.length === 0) return true;
+  const conds = [];
+  tc.forEach(cs => { try { conds.push(...parseRecipeCondition(cs)); } catch (_) {} });
+  return conds.length === 0 || checkConditions(conds, card, bs, side);
+}
 function _stepHasGateConditions(src) {
   return !!(src && (src.condition || src.when
     || (Array.isArray(src.extra_conditions) && src.extra_conditions.length > 0)
@@ -14815,6 +14828,17 @@ function _runReactionEffect(reaction, side, bs, ctxBase, done0x, opts) {
   // once_per_turn等のlimitキーは呼び出し元の事前フィルタと同じ基準（card基準/sourceCard基準）で
   // 揃える必要がある。_fireDestroyTriggersImpl は sourceCard 基準で事前フィルタしているため
   // opts.trackLimitBySourceCard:true を渡す。他は card(carrier) 基準のまま（省略時デフォルト）。
+  // 発動の条件（trigger_conditions。「【自分のターン】」= cond_during_own_turn 等）を満たすステップが1つも無ければ、確認も出さずに終える
+  // （キューの効果の確認前の判定と同じ。サンゾモン EX12-045 の【自分のターン】「セキュリティが減ったとき」が、相手のターンにも
+  // 「発動しますか？」を出し、「はい」を押しても何も起きなかった）
+  try {
+    if (bs && Array.isArray(recipe) && recipe.length > 0 && recipe.every(st => st && Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
+        && !checkStepTriggerConditions(st, { card, bs, side, block: ctx.block }))) {
+      ctxBase && ctxBase.addLog && ctxBase.addLog('💨 「' + (sourceCard && sourceCard.name || card.name) + '」の効果は発動の条件を満たさないため発揮しない');
+      finish();
+      return;
+    }
+  } catch (e) { console.error('[reaction trigger_conditions]', e); }
   if (opts && opts.trackLimitBySourceCard && isEvo) ctx._sourceCard = sourceCard;
   // 進化元効果の【ターンに1回】は進化元カード基準で数える（_fireSidedReactionTriggers の事前判定と同じキー）。
   // trackLimitBySourceCard 指定の呼び出し元は独自のキーで事前判定しているため対象外
@@ -19268,7 +19292,10 @@ function _isInlineCostConfirmRecipe(steps) {
   const first = steps[0];
   const firstOptional = !!(first && (first.optional === true || (Array.isArray(first.cost) && first.cost.length > 0)));
   if (firstOptional) return _isOptionalLeadRecipe(steps);
-  return steps.slice(1).some(_isInlineConfirmStep);
+  // 先頭が強制で、後の「その後、〜でアタックできる」（任意のアタック）は、アタックの処理が「〜でアタックしますか？」を確認する。
+  // 効果の最初に「発動しますか？」を出すと、「はい」で確認済みになってアタックの確認が出ず、強制のアタックになっていた
+  // （ゴクウモン EX12-015「DP-4000。その後、〜【連携】を得て、そのデジモンでアタックできる」）
+  return steps.slice(1).some(s => _isInlineConfirmStep(s) || (s && s.optional === true && s.action === 'attack'));
 }
 // 確認ダイアログに出す「その後〜」部分のテキスト（ステップの display_text があればそれ）
 function _inlineLeadText(fullText) {

@@ -4645,6 +4645,7 @@ function doDestroy(targetSide, slotIdx, ctx, callback, causeType) {
       && (whenDestroyApplies(destroyed, 'when_destroy', 'effect', _wdInfo)
         || (ctx.side !== _ddSide && window._decoyCandidates && window._decoyCandidates(destroyed, targetSide).length > 0))) {
     window._requestWhenDestroyDelegate(slotIdx, { type: causeType, causerSide: ctx.side }, (canceled) => {
+      _remoteNtpMaybe = true; // 相手の端末で効果を処理した（そこで誘発した効果が相手側で発揮待ちになりうる）
       if (canceled) { ctx.addLog('🛡 相手の「' + destroyed.name + '」は消滅を回避！'); ctx.renderAll && ctx.renderAll(); callback && callback(); return; }
       _doDestroyProceed();
     });
@@ -15420,7 +15421,11 @@ export function tryCancelViaLeaveBattle(card, side, bs, ctxBase, returnTo, callb
       // 相手の端末で「離れるとき」により進化していれば、相手側に【進化時】の保留が残っている。こちらの効果が終わったら
       // 発揮してもらう（_flushRemoteNonTurn → _flushOppDeferredEvo。以前はバトルのときだけで、効果で消滅させようとした
       // ときはハイアンドロモンの【進化時】が保留のまま発揮されなかった）
-      if (canceled && bs) { bs._oppDeferredEvoPending = true; _remoteNtpMaybe = true; }
+      if (canceled && bs) bs._oppDeferredEvoPending = true;
+      // 相手の端末で「離れるとき」の効果を処理した（登場させた等）なら、そこで誘発した効果（登場させたデジモンの【登場時】等）が
+      // 相手側で発揮待ちになっている。離れなかったときに限らず、こちらの効果が終わったら発揮してもらって終わるまで待つ
+      // （イーランモン EX12-034 で登場したサンゾモンの【登場時】が、こちらの次の効果の後まで発揮されなかった）
+      _remoteNtpMaybe = true;
       callback(!!canceled);
     }, card._delegateReturnTo || null);
     return;

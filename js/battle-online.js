@@ -1815,11 +1815,20 @@ function onRemoteCommand(cmd) {
       bs._remoteTpBusy = false;
       // こちらが処理中なら、終わるのを待ってから発揮する（以前は処理中だとそのまま残り、相手のアタックが終わるまで
       // 久遠寺マコト BT26-095 の「デジモンが消滅したとき」がまとめて3回出ていた）
+      // 相手の効果の途中でこちらが処理した効果（委譲された「離れるとき」で登場させた等）で誘発し、発揮待ち（保留中の「〜したとき」・
+      // 効果のキュー）に残っているこちらの効果も、ここで発揮する（イーランモン EX12-034 で登場したサンゾモンの【登場時】と
+      // 「自分のデジモンが登場したとき」が、相手の次の効果の後のターン終了前の確認まで残っていた）
+      const _leftover = () => {
+        const d = window._diagPending ? window._diagPending() : null;
+        if (!d || (d.reactions === 0 && d.queue.length === 0) || typeof window._resolveLeftoverPending !== 'function') return;
+        try { window._resolveLeftoverPending(() => { renderAll(); sendStateSync(); }); } catch (e) { console.error('[fx_tpIdle leftover]', e); }
+      };
       const _flushWhenIdle = (tries) => {
-        if (typeof window._flushNonTurnDeferred !== 'function' || !(window._hasNonTurnDeferred && window._hasNonTurnDeferred())) return;
         if (bs._remoteTpBusy) return; // また相手の発揮待ちが始まった（次の fx_tpIdle で続ける）
+        const _hasNtp = typeof window._flushNonTurnDeferred === 'function' && !!(window._hasNonTurnDeferred && window._hasNonTurnDeferred());
         if ((window._isEffectRunning && window._isEffectRunning()) && tries < 200) { setTimeout(() => _flushWhenIdle(tries + 1), 300); return; }
-        try { window._flushNonTurnDeferred(() => { renderAll(); sendStateSync(); }); } catch (e) { console.error('[fx_tpIdle]', e); }
+        if (!_hasNtp) { _leftover(); return; }
+        try { window._flushNonTurnDeferred(() => { renderAll(); sendStateSync(); _leftover(); }); } catch (e) { console.error('[fx_tpIdle]', e); }
       };
       _flushWhenIdle(0);
       break;

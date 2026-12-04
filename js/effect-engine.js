@@ -12662,7 +12662,17 @@ function checkPendingDestroys(ctx, callback) {
   const _pdGrp = pending.length >= 2 ? newDestroyGroup('rule') : null;
   const _pdBatch = (pending.length >= 2 && typeof window !== 'undefined' && typeof window._showDestroyBatch === 'function' && !window._destroyFxBatch)
     ? { gone: [], chains: [] } : null;
-  const _pdShow = _pdBatch ? ((c, cb) => { _pdBatch.gone.push(c); cb && cb(); }) : showDE;
+  // DP0 の消滅も、効果での消滅と同じ「魔法陣から稲妻が落ちてトラッシュへ」の演出にする（両方の画面。ユーザー指定 2026-12-05。
+  // 以前は旧い消滅演出だった）。盤面からは先に外し、写しで演出する（トラッシュへ置くのは演出の後）。VS画面の決着中は今までの演出
+  const _boltOk = () => typeof window !== 'undefined' && typeof window._fxBoltDestroy === 'function'
+    && !(typeof window._clashIsPending === 'function' && window._clashIsPending());
+  const _pdShowAt = (c, side, slot, cb) => {
+    c._fxSlot = { side, idx: slot };
+    if (_pdBatch) { _pdBatch.gone.push(c); cb && cb(); return; }
+    if (!_boltOk()) { showDE(c, cb); return; }
+    if (ctx.bs[side].battleArea[slot] === c) { ctx.bs[side].battleArea[slot] = null; c._ruleFxRemoved = true; ctx.renderAll && ctx.renderAll(); }
+    _fxBoltDestroySync(Object.assign({}, ctx, { side: 'player' }), [{ card: c, remote: side === 'ai' }], cb);
+  };
   let idx = 0;
   // 「離れない」（置換）で場に残ったが DP がまだ0以下のカードは、すぐにもう一度消滅の判定をする（DP0 はルール処理なので、
   // 0以下である限り何度でも消滅する。「離れない」効果が【ターンに1回】等でもう使えなければ、そのまま消滅する）。
@@ -12693,6 +12703,10 @@ function checkPendingDestroys(ctx, callback) {
           try { f(runChains); } catch (e) { console.error('[destroy batch chain]', e); runChains(); }
         };
         const g = _pdBatch.gone.splice(0);
+        if (g.length >= 1 && _boltOk()) {
+          _fxBoltDestroySync(Object.assign({}, ctx, { side: 'player' }), g.map(c => ({ card: c, remote: !!(c._fxSlot && c._fxSlot.side === 'ai') })), runChains);
+          return;
+        }
         if (g.length >= 2) { window._showDestroyBatch(g, runChains); return; }
         if (g.length === 1) { showDE(g[0], runChains); return; }
         runChains();
@@ -12717,12 +12731,15 @@ function checkPendingDestroys(ctx, callback) {
       if (ctx.bs) { ctx.bs._leaveCause = { type: 'rule', causerSide: null, causerCard: null }; ctx.bs._lastDestroyCause = ctx.bs._leaveCause; }
       tryCancelViaLeaveBattle(card, side, ctx.bs, ctxBase, (canceled) => {
         if (ctx.bs) { ctx.bs._leaveCause = _pdPrevLeave; ctx.bs._lastDestroyCause = _pdPrevDc; }
-        delete card._destroyInProgress;
-        if (canceled) { _canceledDp0.push(card); processNext(); return; }
-      _pdShow(card, () => {
-      // 削除（演出後に実際に消滅）
-      if (ctx.bs[side].battleArea[slot] === card) {
-        ctx.bs[side].battleArea[slot] = null;
+        // 消滅の印（_destroyInProgress）は、場から外し終えるまで残す（演出の途中で別の判定が走ると、同じカードの消滅演出が
+        // 何回も重なっていた。カラクルモン EX12-063）
+        if (canceled) { delete card._destroyInProgress; _canceledDp0.push(card); processNext(); return; }
+      _pdShowAt(card, side, slot, () => {
+      delete card._destroyInProgress;
+      // 削除（演出後に実際に消滅）。稲妻の演出では盤面から先に外している（_ruleFxRemoved）
+      if (ctx.bs[side].battleArea[slot] === card || card._ruleFxRemoved) {
+        delete card._ruleFxRemoved;
+        if (ctx.bs[side].battleArea[slot] === card) ctx.bs[side].battleArea[slot] = null;
         ctx.bs[side].trash.push(card);
         if (card.stack) card.stack.forEach(s => ctx.bs[side].trash.push(s));
         if (card.linkedCards) card.linkedCards.forEach(s => ctx.bs[side].trash.push(s));

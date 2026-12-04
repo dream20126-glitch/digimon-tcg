@@ -3536,7 +3536,7 @@ if (typeof window !== 'undefined') {
 // AI対戦（オフライン）: プレイヤーのアタックを CPU がブロックできるなら、先頭のブロッカーでブロックする。
 // ブロックしたら true（バトルまで進める）。できなければ false（呼び出し元がそのまま続ける）
 function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx) {
-  if (!window._aiBattleActive || _onlineMode || !atk) return false;
+  if (_onlineMode || !atk) return false;
   if ((atk._permEffects && atk._permEffects.cantBeBlocked) || _cantRedirectAttack(atk)) return false;
   const noEvoOnly = !!(atk._permEffects && atk._permEffects.cantBeBlockedByNoEvo);
   // 【衝突】: このデジモンのアタック中、相手（CPU）のデジモン全ては【ブロッカー】を得て、可能ならブロックしなければならない
@@ -3545,6 +3545,26 @@ function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx) {
   const _canBlk = (c, i) => c && i !== targetIdx && _canBlockNow(c)
     && (forced ? (!c.type || c.type === 'デジモン') : isBlocker(c))
     && !(noEvoOnly && (!c.stack || c.stack.length === 0));
+  // テスト画面（AI対戦でもオンラインでもない）: 相手側は普段ブロックしないが、【衝突】でブロックが強制されるときはブロックする
+  // （ナタモン EX12-019 の【衝突】でブロックされずにセキュリティチェックになっていた）。ブロックできるデジモンが複数なら選ぶ
+  if (!window._aiBattleActive) {
+    if (!forced) return false;
+    const cands = bs.ai.battleArea.map((c, i) => (_canBlk(c, i) ? i : -1)).filter(i => i >= 0);
+    if (cands.length === 0) return false;
+    const _go = (bi) => {
+      const blocker = bs.ai.battleArea[bi];
+      if (!blocker) { resolveSecurityCheck(atk, atkSlotIdx); return; }
+      blocker.suspended = true; _markRuleRest(blocker);
+      addLog('🛡 【衝突】相手の「' + blocker.name + '」でブロック！');
+      renderAll();
+      fireBlockReactionThen('ai', () => {
+        afterBlockedEffect(atk, atkSlotIdx, 'player', () => { resolveBattle(atk, atkSlotIdx, blocker, bi, 'ai'); });
+      });
+    };
+    if (cands.length === 1) { _go(cands[0]); return true; }
+    _showTargetSelection('ai', cands, '【衝突】ブロックする相手のデジモンを選んでください', '#44dd88', (idx) => _go(idx == null ? cands[0] : idx)); // ブロックは強制なので、やめたときも先頭のデジモンでブロック
+    return true;
+  }
   let blockerIdx = bs.ai.battleArea.findIndex(_canBlk);
   if (blockerIdx < 0) {
     if (_aiIsMid() && atk) _aiWhy('あなたの「' + atk.name + '」のアタックは、ブロックせずに受けます ← ' + ((bs.ai.battleArea || []).some(c => c && isBlocker(c)) ? 'ブロッカーはいますが、レスト中などで今はブロックできないからです。' : 'ブロックできるデジモン（ブロッカー）がいないからです。'));

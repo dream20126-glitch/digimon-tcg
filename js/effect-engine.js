@@ -23690,7 +23690,11 @@ function executeRecipeStep(step, ctx, store, callback) {
           callback();
           return;
         }
-        if (ctx.bs) {
+        // オンラインで相手（ターンプレイヤー）の同時誘発の解決中（_deferNonTurnPlayerTriggers）だけは、非ターンプレイヤー側の
+        // 待ち行列に積んで後で発揮する（それ以外で積むと、効果の完了を待たずに先へ進み、【登場時】等と次の処理が重なっていた。
+        // 【カウンター】で出したパイシュー TK_18 の「自分のデジモンが登場したとき」（イーランモン EX12-057）の上に
+        // 「ブロックしますか？」が出てバトルが始まり、止まっていた）
+        if (ctx.bs && ctx.bs._deferNonTurnPlayerTriggers) {
           if (!ctx.bs._pendingNonTurnPlayerReactions) ctx.bs._pendingNonTurnPlayerReactions = [];
           ctx.bs._pendingNonTurnPlayerReactions.push((next) => {
             try { scanTriggers('on_play', token, ctx.side, ctx); } catch (_) {}
@@ -23698,6 +23702,38 @@ function executeRecipeStep(step, ctx, store, callback) {
           });
           callback();
           if (typeof window !== 'undefined' && window._drainNonTurnPlayerReactionQueue) window._drainNonTurnPlayerReactionQueue();
+          return;
+        }
+        // 通常の効果による登場（_summonCardFromEffect）と同じ: 「離れるとき」の処理中・効果の処理中なら、その効果が終わってから
+        // 同時に誘発したものとして発揮する（保留の「〜したとき」に積む）。それ以外はその場で発揮し、終わってから次へ進む
+        if (ctx.bs && (ctx.bs._deferEvoTriggerDepth || 0) > 0) {
+          const _side = ctx.side;
+          enqueueReaction(ctx.bs, (cb) => {
+            try { triggerEffect('on_play', token, _side, ctx, () => cb && cb()); } catch (e) { console.error('[deferred token on_play]', e); cb && cb(); }
+          }, []);
+          callback();
+          return;
+        }
+        if (ctx.bs && (_queueResolveDepth > 0 || _reactionRunDepth > 0)) {
+          const _side = ctx.side;
+          enqueueReaction(ctx.bs, (cb) => {
+            const col = ctx.bs._reactionCollector;
+            if (col) {
+              const _before = new Set(_effectQueue);
+              try { scanTriggers('on_play', token, _side, ctx); } catch (_) {}
+              const _added = _effectQueue.filter(e => !_before.has(e));
+              _added.forEach((e) => { const k = _effectQueue.indexOf(e); if (k !== -1) _effectQueue.splice(k, 1); });
+              _added.forEach((e) => {
+                const _es = e.actualSide || _side;
+                col.items.push({ card: e.card, side: _es, block: e.block, run: (k) => { _effectQueue.push(e); try { processQueue(ctx, () => k && k()); } catch (_) { k && k(); } } });
+              });
+              cb && cb();
+              return;
+            }
+            try { scanTriggers('on_play', token, _side, ctx); processQueue(ctx, () => cb && cb()); }
+            catch (_) { cb && cb(); }
+          }, [], { collectable: true });
+          callback();
           return;
         }
         try { scanTriggers('on_play', token, ctx.side, ctx); processQueue(ctx, () => callback()); } catch (_) { callback(); }

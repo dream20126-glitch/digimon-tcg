@@ -99,6 +99,9 @@ function _queueOwnDestroyFire(card, fire) {
   _pendingOwnDestroyList.push({ card, fire });
   _pendingOwnDestroyFire = (afterDone) => {
     const list = _pendingOwnDestroyList; _pendingOwnDestroyList = [];
+    // 同じ相手の効果の中で誘発して保留になっている自分の効果があれば、まとめて発揮する順番を選ぶ（effect-engine.js）
+    if (typeof window._mergeOwnDestroyWithPending === 'function'
+        && window._mergeOwnDestroyWithPending(list.map(x => ({ card: x.card, fire: x.fire })), () => { renderAll(); sendStateSync(); afterDone && afterDone(); })) return;
     const runOne = (c, nx) => { const it = list.find(x => x.card === c); if (it) it.fire(nx); else nx(); };
     if (window._runDestroyChainsInChosenOrder) window._runDestroyChainsInChosenOrder(list.map(x => x.card), runOne, afterDone);
     else { let i = 0; const step = () => { if (i >= list.length) { afterDone && afterDone(); return; } list[i++].fire(step); }; step(); }
@@ -1818,7 +1821,13 @@ function onRemoteCommand(cmd) {
       // 相手の効果の途中でこちらが処理した効果（委譲された「離れるとき」で登場させた等）で誘発し、発揮待ち（保留中の「〜したとき」・
       // 効果のキュー）に残っているこちらの効果も、ここで発揮する（イーランモン EX12-034 で登場したサンゾモンの【登場時】と
       // 「自分のデジモンが登場したとき」が、相手の次の効果の後のターン終了前の確認まで残っていた）
-      const _leftover = () => {
+      const _leftover = (tries) => {
+        tries = tries || 0;
+        // 自分のデジモンの【消滅時】がこれから始まる・発揮中なら、そちらが保留の効果とまとめて順番を選ばせるので、終わるまで待つ
+        // （先に保留の効果だけを発揮すると、【消滅時】と順番を選べず、画面が重なっていた。カラクルモン EX12-063 / リュウグウモン EX12-036）
+        if ((_ownDestroyStarting > 0 || _pendingOwnDestroyFire || _nonTurnPlayerReactionDraining
+            || (bs._pendingNonTurnPlayerReactions && bs._pendingNonTurnPlayerReactions.length > 0)
+            || (window._isEffectRunning && window._isEffectRunning())) && tries < 400) { setTimeout(() => _leftover(tries + 1), 300); return; }
         const d = window._diagPending ? window._diagPending() : null;
         if (!d || (d.reactions === 0 && d.queue.length === 0) || typeof window._resolveLeftoverPending !== 'function') return;
         try { window._resolveLeftoverPending(() => { renderAll(); sendStateSync(); }); } catch (e) { console.error('[fx_tpIdle leftover]', e); }

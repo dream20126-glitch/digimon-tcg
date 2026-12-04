@@ -178,6 +178,32 @@ if (typeof window !== 'undefined') {
     _flushNonTurnDeferred(window._lastBattleState, () => { _ntpForceFlush = false; cb && cb(); });
   };
   window._runDestroyChainsInChosenOrder = (cards, runOne, done) => _runDestroyChainsInChosenOrder(cards, runOne, done);
+  // オンライン: 相手に消滅させられた自分のデジモンの【消滅時】（items: [{ card, fire(next) }]）を、同じ相手の効果の中で誘発して
+  // 保留になっている自分の効果（効果で登場したデジモンの【登場時】・「〜したとき」）と同時に誘発したものとしてまとめ、
+  // 発揮する順番を選ばせて1つずつ発揮する（公式ルール 15-4。カラクルモン EX12-063 の【消滅時】と、三明神光臨 EX12-070 の
+  // 【ディレイ】で登場したリュウグウモン EX12-036 の【登場時】が選べず、トラッシュの選択画面に重なって発揮されていた）。
+  // まとめる相手（保留中の集められる効果）が無ければ false（呼び出し側はいつもどおり消滅時を発揮する）
+  window._mergeOwnDestroyWithPending = (items, done) => {
+    const b = window._lastBattleState;
+    if (!b || !Array.isArray(items) || items.length === 0) return false;
+    if (!Array.isArray(b._pendingReactions) || !b._pendingReactions.some(r => r && r.collectable && !r.late)) return false;
+    items.forEach(({ card, fire }) => {
+      const hasEff = card && _cardHasDestroyTrigger(card);
+      enqueueReaction(b, (cb) => {
+        const col = b._reactionCollector;
+        if (col && hasEff) {
+          col.items.push({ card, side: 'player', block: { raw: card.effect || '', trigger: { code: 'on_destroy' }, actions: [], conditions: [] },
+            run: (k) => { try { fire(() => k && k()); } catch (e) { console.error('[mergeOwnDestroy]', e); k && k(); } } });
+          cb && cb();
+          return;
+        }
+        try { fire(() => cb && cb()); } catch (e) { console.error('[mergeOwnDestroy]', e); cb && cb(); }
+      }, [], { collectable: hasEff });
+    });
+    const ctx = _buildBaseCtx(null, b);
+    try { checkPendingDestroys(ctx, () => done && done()); } catch (e) { console.error('[mergeOwnDestroy]', e); done && done(); }
+    return true;
+  };
   // battle-online.js: 相手に消滅させられた自分のデジモンの消滅時効果が、相手の合図（fx_ownDestroyReady）待ちの間の表示
   window._hudSetDestroyWait = (cards) => {
     try {

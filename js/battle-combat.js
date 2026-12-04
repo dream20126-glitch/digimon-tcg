@@ -2237,39 +2237,15 @@ function _offerDigixros(card, opt, costItems, handIdx, slotIdx) {
         picked.push(c);
         pickMore();
       };
-      // 素材は手札の上で直接選ぶ（条件に合う手札だけが光る）。場の素材は「場から選ぶ」ボタンの一覧から（ゴクウモン EX12-015）
-      const handCands = remaining.filter(c => bs.player.hand.includes(c));
-      const otherCands = remaining.filter(c => !handCands.includes(c));
-      const listPick = (cands) => _showTrashCardPicker(cands, 1, true,
-        '✖ デジクロス: 下に置くカードを選んでください（' + picked.length + '枚選択中）',
-        (sel) => { const c = sel && sel[0]; if (!c && handCands.length > 0) { pickMore(); return; } onSel(c); },
-        cands, { labelOf: (c) => (srcOf.get(c) || {}).label || '' });
-      if (handCands.length > 0 && typeof window._handInPlacePick === 'function') {
-        const ok = window._handInPlacePick(handCands, {
-          title: '✖ デジクロス: 下に置くカードを手札から選んでください（' + picked.length + '枚選択中）',
-          wantCount: 1,
-          optional: picked.length > 0, skipLabel: '✅ これで決定',
-          onSkip: () => onSel(null),
-          onPicked: (cs) => onSel(cs && cs[0]),
-          extraButtons: [
-            ...(otherCands.length > 0 ? [{ label: '🗺 場から選ぶ（' + otherCands.length + '枚）', fn: () => listPick(otherCands) }] : []),
-            ...(picked.length === 0 ? [{ label: 'デジクロスしない', bg: '#555', fn: () => onSel(null) }] : []),
-          ],
-        });
-        if (ok) return;
-      }
+      // 素材は手札・場の上で直接選ぶ（条件に合うカードだけが光る）。トラッシュ等のその場で選べない素材は「一覧から選ぶ」から
+      // （showTrashCardPicker の共通の選び方。ゴクウモン EX12-015）
       _showTrashCardPicker(remaining, 1, picked.length > 0,
-        '✖ デジクロス: 下に置くカードを選んでください（' + picked.length + '枚選択中。' + (picked.length > 0 ? '「使わない」で選び終わる' : '1枚以上') + '）',
-        (sel) => {
-          const c = sel && sel[0];
-          if (!c) {
-            if (picked.length === 0) { _offerWhenPlayThenPlay(card, handIdx, slotIdx); return; }
-            commit();
-            return;
-          }
-          picked.push(c);
-          pickMore();
-        }, remaining, { labelOf: (c) => (srcOf.get(c) || {}).label || '' });
+        '✖ デジクロス: 下に置くカードを選んでください（' + picked.length + '枚選択中' + (picked.length > 0 ? '・「これで決定」で選び終わる' : '') + '）',
+        (sel) => onSel(sel && sel[0]), remaining, {
+          labelOf: (c) => (srcOf.get(c) || {}).label || '',
+          skipLabel: '✅ これで決定',
+          extraButtons: picked.length === 0 ? [{ label: 'デジクロスしない', bg: '#555', fn: () => onSel(null) }] : [],
+        });
     };
     const commit = () => {
       const map = assign(picked);

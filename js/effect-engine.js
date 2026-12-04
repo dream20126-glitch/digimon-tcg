@@ -6393,6 +6393,180 @@ function _handInPlacePick(candidates, opts) {
 
 if (typeof window !== 'undefined') window._handInPlacePick = _handInPlacePick;
 
+// ===== 手札と場（自分のバトルエリア・テイマーエリア）の上で直接選ぶ（候補に場のカードがあるときの共通UI）=====
+// 対象の手札・場のカードを光らせ、それ以外（相手の場・候補でないカード）は暗くする。その場で選べないところ
+// （トラッシュ・セキュリティ・進化元等）の候補は opts.listButton の「一覧から選ぶ」で選ぶ（デジクロス ゴクウモン EX12-015）。
+// opts: { title, wantCount, optional, skipLabel, upTo, onBack, onSkip(), onPicked(cards[]), extraButtons:[{label,bg?,fn}],
+//         listButton:{ label, fn } }
+// 手札・場が見えない（VS画面中・バトル画面の外）ときや、候補が手札/場に無いときは false（呼び出し側は一覧で選ぶ）
+function _boardInPlacePick(candidates, opts) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  opts = opts || {};
+  if (opts.optional && (_confirmedCostDepth > 0 || _curStepConfirmed)) opts = Object.assign({}, opts, { optional: false });
+  { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none') return false; }
+  const b = window._lastBattleState;
+  const hw = document.getElementById('hand-wrap');
+  const bRowEl = document.getElementById('pl-battle-row');
+  const tRowEl = document.getElementById('pl-tamer-row');
+  if (!b || !b.player || !hw || !bRowEl) return false;
+  if (!Array.isArray(candidates) || candidates.length === 0) return false;
+  const P = b.player;
+  const zoneOf = (c) => (P.hand || []).includes(c) ? 'hand' : (P.battleArea || []).includes(c) ? 'battle' : (P.tamerArea || []).includes(c) ? 'tamer' : null;
+  if (!candidates.every(c => c && zoneOf(c))) return false;
+  const handHost = hw.closest('.scroll-wrap') || hw;
+  if (!hw.offsetParent || !bRowEl.offsetParent) return false;
+
+  if (!document.getElementById('_board-pick-style')) {
+    const st = document.createElement('style');
+    st.id = '_board-pick-style';
+    st.textContent = '#hand-wrap .h-card.hp-cand,#pl-battle-row .b-slot.hp-cand,#pl-tamer-row .tamer-slot.hp-cand{outline:2px solid #ffcc00;outline-offset:-2px;animation:bpPulse 0.9s ease-in-out infinite alternate;}'
+      + '#hand-wrap .h-card.hp-dim,#pl-battle-row .b-slot.hp-dim,#pl-tamer-row .tamer-slot.hp-dim{opacity:0.3;filter:grayscale(0.7);cursor:not-allowed;}'
+      + '#hand-wrap .h-card.hp-on,#pl-battle-row .b-slot.hp-on,#pl-tamer-row .tamer-slot.hp-on{outline:2px solid #00ff88;outline-offset:-2px;box-shadow:0 0 16px #00ff88 !important;animation:none;}'
+      + '@keyframes bpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 14px #ffcc00;}}';
+    document.head.appendChild(st);
+  }
+  const want = Math.max(1, opts.wantCount || 1);
+  const picked = [];
+  const candSet = new Set(candidates);
+  let done = false;
+  const useTamer = !!tRowEl && candidates.some(c => zoneOf(c) === 'tamer');
+
+  const _bd = document.getElementById('_combat-backdrop');
+  const _bdWas = !!(_bd && _bd.style.display !== 'none');
+  if (_bdWas) _bd.style.display = 'none';
+  // 画面全体を暗くし、手札・自分のバトルエリア（・テイマーエリア）だけ穴を開ける（穴の部分はそのままタップできる）
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.72);z-index:62000;';
+  document.body.appendChild(ov);
+  const panel = document.createElement('div');
+  panel.style.cssText = 'position:fixed;left:50%;top:6%;transform:translateX(-50%);z-index:62001;width:max-content;max-width:94vw;box-sizing:border-box;background:rgba(0,15,25,0.95);border:1px solid #ffcc00aa;border-radius:10px;padding:8px 12px;text-align:center;box-shadow:0 0 18px #ffcc0055;';
+  const tEl = document.createElement('div');
+  tEl.style.cssText = 'color:#ffcc00;font-size:13px;font-weight:bold;text-shadow:0 0 6px #ffcc00;';
+  const sEl = document.createElement('div');
+  sEl.style.cssText = 'color:#ddd;font-size:11px;margin-top:3px;';
+  const btnRow = document.createElement('div');
+  btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
+  const arrow = document.createElement('div');
+  arrow.style.cssText = 'color:#ffcc00;font-size:12px;margin-top:4px;';
+  arrow.textContent = '▼ 光っている手札・場のカードをタップして選んでください ▼';
+  panel.append(tEl, sEl, btnRow, arrow);
+  document.body.appendChild(panel);
+
+  const handEls = () => Array.from(hw.querySelectorAll('.h-card'));
+  const battleEls = () => Array.from(bRowEl.querySelectorAll('.b-slot'));
+  const tamerEls = () => (tRowEl ? Array.from(tRowEl.querySelectorAll('.tamer-slot')) : []);
+  // 要素 → カード（テイマーの枠は空き（null）を描画しないので詰めた並び）
+  const cardOfEl = (el) => {
+    let i = handEls().indexOf(el); if (i >= 0) return P.hand[i];
+    i = battleEls().indexOf(el); if (i >= 0) return P.battleArea[i] || null;
+    i = tamerEls().indexOf(el); if (i >= 0) return (P.tamerArea || []).filter(Boolean)[i] || null;
+    return null;
+  };
+  const paint = () => {
+    if (done) return;
+    const mark = (el) => {
+      const c = cardOfEl(el);
+      el.classList.remove('hp-cand', 'hp-dim', 'hp-on');
+      if (!c || !candSet.has(c)) el.classList.add('hp-dim');
+      else el.classList.add(picked.includes(c) ? 'hp-on' : 'hp-cand');
+    };
+    handEls().forEach(mark); battleEls().forEach(mark); if (useTamer) tamerEls().forEach(mark);
+    tEl.innerText = opts.title || '🎯 カードを選んでください';
+    sEl.innerText = (want > 1 || opts.upTo) ? ('選択中 ' + picked.length + '/' + want + '枚' + (opts.upTo ? '（' + want + '枚まで）' : '')) : '';
+    sEl.style.display = sEl.innerText ? '' : 'none';
+  };
+  const layout = () => {
+    if (done) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    const holes = [handHost, bRowEl].concat(useTamer ? [tRowEl] : []).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+    let d = 'M0 0H' + W + 'V' + H + 'H0Z';
+    holes.forEach(r => { d += 'M' + (r.left - 4) + ' ' + (r.top - 4) + 'H' + (r.right + 4) + 'V' + (r.bottom + 4) + 'H' + (r.left - 4) + 'Z'; });
+    ov.style.clipPath = "path(evenodd, '" + d + "')";
+  };
+  const targetEl = (e) => {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t) return null;
+    const h = t.closest('.h-card'); if (h && hw.contains(h)) return h;
+    const s = t.closest('.b-slot'); if (s && bRowEl.contains(s)) return s;
+    const ts = useTamer ? t.closest('.tamer-slot') : null; if (ts && tRowEl.contains(ts)) return ts;
+    return null;
+  };
+  const inRegion = (e) => {
+    const t = e.target;
+    return !!t && (hw.contains(t) || bRowEl.contains(t) || (useTamer && tRowEl.contains(t)));
+  };
+  const onClick = (e) => {
+    if (done || !inRegion(e)) return;
+    e.stopPropagation(); e.preventDefault();
+    const el = targetEl(e);
+    const c = el ? cardOfEl(el) : null;
+    if (!c || !candSet.has(c)) return;
+    const pi = picked.indexOf(c);
+    if (pi >= 0) { picked.splice(pi, 1); paint(); return; }
+    if (picked.length >= want) return;
+    _showCardConfirmDialog(c, () => {
+      if (done || picked.includes(c) || picked.length >= want) return;
+      picked.push(c);
+      if (picked.length >= want) { finish(); opts.onPicked(picked.slice()); return; }
+      paint();
+    });
+  };
+  // 選んでいる間は、手札・場の普段の操作（カード詳細・ドラッグ・アタック等）を動かさない（スクロールはそのまま）
+  const block = (e) => { if (!done && inRegion(e)) e.stopPropagation(); };
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('mousedown', block, true);
+  document.addEventListener('touchstart', block, true);
+  const mo = new MutationObserver(() => { paint(); layout(); });
+  [hw, bRowEl].concat(useTamer ? [tRowEl] : []).forEach(el => mo.observe(el, { childList: true }));
+  const onResize = () => { layout(); paint(); };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('scroll', onResize, true);
+
+  const _online = !!(window._isOnlineMode && window._isOnlineMode());
+  if (_online) window._skipFxEffectClose = true;
+  _effectUiOpen++;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    _effectUiOpen = Math.max(0, _effectUiOpen - 1);
+    mo.disconnect();
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('mousedown', block, true);
+    document.removeEventListener('touchstart', block, true);
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('scroll', onResize, true);
+    [ov, panel].forEach(o => { if (o.parentNode) o.parentNode.removeChild(o); });
+    handEls().concat(battleEls(), tamerEls()).forEach(el => el.classList.remove('hp-cand', 'hp-dim', 'hp-on'));
+    if (_bdWas && _bd) _bd.style.display = 'block';
+    if (_online) {
+      window._skipFxEffectClose = false;
+      const g = window._remotePopupGen || 0;
+      setTimeout(() => {
+        if ((window._remotePopupGen || 0) !== g) return;
+        try { window._onlineSendCommand && window._onlineSendCommand({ type: 'fx_effectClose' }); } catch (_) {}
+      }, 50);
+    }
+  };
+  const mkBtn = (label, bg, fn) => {
+    const bt = document.createElement('button');
+    bt.innerText = label;
+    bt.style.cssText = 'background:' + bg + ';color:#fff;border:1px solid #888;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;';
+    bt.onclick = fn;
+    btnRow.appendChild(bt);
+  };
+  if (opts.upTo) mkBtn('✅ 選んだカードで決定', '#00aa66', () => { if (picked.length === 0) return; finish(); opts.onPicked(picked.slice()); });
+  if (opts.listButton && typeof opts.listButton.fn === 'function') mkBtn(opts.listButton.label || '📋 一覧から選ぶ', '#224466', () => { finish(); opts.listButton.fn(); });
+  if (opts.onBack) mkBtn('↩ 戻る', '#224466', () => { finish(); opts.onBack(); });
+  if (opts.optional) mkBtn(opts.skipLabel || '⏭ 使わない', '#555', () => { finish(); opts.onSkip(); });
+  (Array.isArray(opts.extraButtons) ? opts.extraButtons : []).forEach((x) => {
+    if (x && x.label && typeof x.fn === 'function') mkBtn(x.label, x.bg || '#224466', () => { finish(); x.fn(); });
+  });
+  if (!btnRow.children.length) btnRow.style.display = 'none';
+  layout(); paint();
+  return true;
+}
+if (typeof window !== 'undefined') window._boardInPlacePick = _boardInPlacePick;
+
 // 手札からN枚選んで破棄する UI（cost_discard 用）
 // hand: プレイヤーの手札配列のスナップショット
 // wantCount: 破棄枚数
@@ -6935,6 +7109,38 @@ export function showTrashCardPicker(candidates, wantCount, optional, title, call
   // 選んでから、そのゾーンの一覧で選ぶ（進化・登場と同じ選び方。カノーヴァイスモン EX12-014 の進化元の下に置く等で
   // 一覧に混ざっていた）。一覧の「↩ 戻る」で選び直せる
   // （「↩ 戻る」付き＝呼び出し側で既にゾーンを選ばせている一覧は対象外）
+  // 候補に自分の場（バトルエリア/テイマーエリア）のカードがある、または手札とその場で選べないところ（トラッシュ・セキュリティ・
+  // 進化元等）が混ざっているときは、手札・場のカードはその場で光らせて選び、その場で選べないところは「一覧から選ぶ」で選ぶ
+  // （全ての効果で共通。デジクロス ゴクウモン EX12-015）。一覧から戻る（↩ 戻る）とその場の選択に戻る
+  if (!(opts && (opts._noInPlace || opts.zoneTabs)) && Array.isArray(candidates) && candidates.length > 0 && wantCount >= 1
+      && typeof window !== 'undefined' && window._lastBattleState && window._lastBattleState.player) {
+    const _P = window._lastBattleState.player;
+    const _zn = (c) => (_P.hand || []).includes(c) ? 'hand' : ((_P.battleArea || []).includes(c) || (_P.tamerArea || []).includes(c)) ? 'board' : 'other';
+    const _here = candidates.filter(c => _zn(c) !== 'other');
+    const _rest = candidates.filter(c => _zn(c) === 'other');
+    const _hasBoard = _here.some(c => _zn(c) === 'board');
+    // 2枚以上選ぶときは、その場で選ぶ分と一覧の分を合わせられないので、全部その場で選べるときだけ
+    if (_here.length > 0 && (_hasBoard || _rest.length > 0) && (_rest.length === 0 || wantCount === 1)) {
+      const _again = () => showTrashCardPicker(candidates, wantCount, optional, title, callback, fullTrash, opts);
+      const _restLabel = () => {
+        const b = window._lastBattleState; const names = [];
+        const has = (fn) => _rest.some(fn);
+        if (has(c => ['player', 'ai'].some(sd => b[sd] && (b[sd].trash || []).includes(c)))) names.push('トラッシュ');
+        if (has(c => ['player', 'ai'].some(sd => b[sd] && (b[sd].security || []).includes(c)))) names.push('セキュリティ');
+        if (has(c => ['player', 'ai'].some(sd => b[sd] && (b[sd].battleArea || []).concat(b[sd].tamerArea || []).some(d => d && (d.stack || []).includes(c))))) names.push('進化元');
+        return '📋 ' + (names.length ? names.join('・') : 'その他') + 'から選ぶ（' + _rest.length + '枚）';
+      };
+      const _ok = _boardInPlacePick(_here, {
+        title, wantCount: Math.min(wantCount, _here.length), optional, upTo: !!(opts && opts.upTo),
+        skipLabel: opts && opts.skipLabel, onBack: opts && opts.onBack, extraButtons: opts && opts.extraButtons,
+        onSkip: () => callback([]), onPicked: (p) => callback(p),
+        listButton: _rest.length > 0 ? { label: _restLabel(), fn: () => showTrashCardPicker(_rest, Math.min(wantCount, _rest.length), true, title,
+          (sel) => { if (!sel || sel.length === 0) { _again(); return; } callback(sel); }, _rest,
+          Object.assign({}, opts || {}, { _noInPlace: true, _zoneSplitDone: true, onBack: _again })) } : null,
+      });
+      if (_ok) return;
+    }
+  }
   if (!(opts && (opts._zoneSplitDone || opts.noZoneSplit || opts.onBack)) && Array.isArray(candidates) && candidates.length > 1 && wantCount >= 1
       && typeof window !== 'undefined' && window._lastBattleState) {
     const _b = window._lastBattleState;
@@ -6980,7 +7186,8 @@ export function showTrashCardPicker(candidates, wantCount, optional, title, call
   const _zTabs = (opts && Array.isArray(opts.zoneTabs) && opts.zoneTabs.length > 1) ? opts.zoneTabs : null;
   let _zTab = _zTabs ? Math.max(0, Math.min(_zTabs.length - 1, (opts && opts.zoneTab) || 0)) : 0;
   // 候補が全部自分の手札なら、一覧ではなく手札の上で直接選ぶ
-  if (!_zTabs && _handInPlacePick(candidates, { title, wantCount, optional, upTo: _upTo, onBack: _onBack, onSelectAll: _selAll, drag: opts && opts.handDrag,
+  if (!_zTabs && !(opts && opts._noInPlace) && _handInPlacePick(candidates, { title, wantCount, optional, upTo: _upTo, onBack: _onBack, onSelectAll: _selAll, drag: opts && opts.handDrag,
+    skipLabel: opts && opts.skipLabel, extraButtons: opts && opts.extraButtons,
     onSkip: () => callback([]), onPicked: (p) => callback(p) })) return;
   // 既存 trash-modal を使うインプレース版
   const modal = document.getElementById('trash-modal');

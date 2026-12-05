@@ -4427,6 +4427,8 @@ function _drawForOpponent(n, ctx, done) {
 // 「セキュリティの下に置く」で領域に置かれたカードはトラッシュへ送らない判定に使う
 export function isCardInAnyZone(card, p) {
   if (!card || !p) return false;
+  // 使っている最中に、このカード自身が進化先になって場に出た（BT27-103 の【メイン】「このカードにジョグレス進化」）
+  if (card._evolvedFromUse) return true;
   if (p.ikusei === card) return true;
   if (['battleArea', 'tamerArea', 'hand', 'deck', 'security', 'trash'].some(z => Array.isArray(p[z]) && p[z].includes(card))) return true;
   // デジモンの進化元の下に置かれた（充填プラグインQ P-146「このカードを〜の進化元の下に置く」）
@@ -18628,6 +18630,8 @@ function _jogressFeasible(st, ctx, me) {
     const mats = (me.battleArea || []).filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type));
     const zs = Array.isArray(st.from) ? st.from : (st.from ? [st.from] : ['hand']);
     const pool = [...(zs.includes('hand') ? (me.hand || []) : []), ...(zs.includes('trash') ? (me.trash || []) : [])];
+    // 使っている最中のこのカード（デュアルの【メイン】）にジョグレス進化する（BT27-103。実行時の jogress_evolve と同じ）
+    if (st.evolve_into === 'self_card' && ctx.card && !pool.includes(ctx.card) && !isCardInAnyZone(ctx.card, me)) pool.push(ctx.card);
     const f = _srcCardFilterOf(st) || {};
     return pool.some((card) => {
       if (!card || !(card.type === 'デジモン' || card.type === 'デュアル')) return false;
@@ -22695,6 +22699,10 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _jgPool = [];
       if (_jgZones.includes('hand')) (player.hand || []).forEach(c => { if (c) _jgPool.push(c); });
       if (_jgZones.includes('trash')) (player.trash || []).forEach(c => { if (c) _jgPool.push(c); });
+      // 「このカードにジョグレス進化できる」を、オプションとして使っている最中のこのカード（デュアルの【メイン】。手札にも
+      // トラッシュにも無い）で行う（アルファモン：王竜剣＆究極戦刃王竜剣 BT27-103）: このカード自身も進化先の候補にする
+      const _jgUsingSelf = step.evolve_into === 'self_card' && ctx.card && !_jgPool.includes(ctx.card) && !isCardInAnyZone(ctx.card, player);
+      if (_jgUsingSelf) _jgPool.push(ctx.card);
       // 各進化先について、条件を満たす進化元の組み合わせ（[左, 右]）を列挙する
       const _jgPairsFor = (card) => {
         const conds = getJogressConditions(card);
@@ -22731,8 +22739,11 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (ctx.bs && (ctx.bs._deferEvoTriggerDepth || 0) > 0) {
           [ctx.card, pair.left, pair.right].forEach(c => { if (c) c._stayedInBattleArea = true; });
         }
+        // 使っている最中のこのカードが進化先になった: 使用後にトラッシュへ送らない（isCardInAnyZone が見る印）
+        if (_jgUsingSelf && card === ctx.card) card._evolvedFromUse = true;
         if (typeof window !== 'undefined' && typeof window.doJogressFromEffect === 'function') {
           window.doJogressFromEffect(card, pair.left, pair.right, _cost, ctx.side, (evolved) => {
+            if (!evolved && card._evolvedFromUse) delete card._evolvedFromUse;
             // 「その後、ジョグレス進化したそのデジモンでアタックできる」（same_target）用
             if (ctx.bs && evolved && typeof evolved === 'object') ctx.bs._lastPickedCard = evolved;
             callback(evolved ? true : undefined);

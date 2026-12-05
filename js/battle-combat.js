@@ -4561,9 +4561,9 @@ export function resolveSecurityCheck(atk, atkIdx) {
           // セキュリティ効果を発揮させずトラッシュへ。★オンライン分岐より前に判定する
           // （オンライン時は下の return で素通りしてしまうため）。
           // _permEffects 優先・未評価でも recipe.passive を直接スキャンしてフォールバック。
-          const _atkSuppressOptSE = _atkSuppressesOptSecurityEffect(atk);
-          if (_atkSuppressOptSE && sec.type === 'オプション') {
-            addLog('🚫 ≪オプションSE無効化≫:「' + sec.name + '」のセキュリティ効果は発揮しない');
+          const _atkSuppressOptSE = (_atkSuppressesOptSecurityEffect(atk) && sec.type === 'オプション') || _atkNegatesSecurityOf(atk, sec);
+          if (_atkSuppressOptSE) {
+            addLog('🚫 「' + sec.name + '」の【セキュリティ】効果は発揮しない（「' + atk.name + '」の効果）');
             // オンライン: P2 のセキュリティカードは既に security_remove で除去済。
             // security_effect_request を送らない＝P2 側も効果が走らない。
             bs.ai.trash.push(sec);
@@ -4653,6 +4653,32 @@ if (typeof window !== 'undefined') window._resolveSecurityCheck = resolveSecurit
 
 // ≪オプションのセキュリティ効果無効化≫（ウォーグレイモン等）をアタッカーが持つか（プレイヤー・CPU のアタック共通）。
 // _permEffects 優先・未評価でも recipe.passive を直接スキャンしてフォールバック
+// 「このデジモンがチェックした〇〇カードの【セキュリティ】効果は発揮しない」をレシピの汎用形で書いたもの
+// （アクション「効果を発揮」＋できない（negate deny）＋対象のタイミング【セキュリティ】＋対象「相手のオプション」等
+//  ＋条件「セキュリティチェック中（このデジモン）」。ヒシャリュウモン BT20-015 の進化元）。
+// アタッカー自身の効果と、進化元（表向き）の進化元効果から探し、チェックしたカード sec が対象に当てはまれば true。
+// 【自分のターン】（during_own_turn）はアタックする側のターンなので満たす。【相手のターン】（during_opp_turn）は満たさない
+function _atkNegatesSecurityOf(atk, sec) {
+  if (!atk || !sec) return false;
+  const parse = (c) => {
+    try { return typeof c.recipe === 'string' ? JSON.parse(c.recipe.replace(/[\x00-\x1F\x7F]\s*/g, '')) : c.recipe; } catch (_) { return null; }
+  };
+  const KEYS = ['during_own_turn', 'during_any_turn', 'passive'];
+  const steps = [];
+  const collect = (obj) => { if (!obj) return; KEYS.forEach((k) => { if (Array.isArray(obj[k])) steps.push(...obj[k]); }); };
+  collect(parse(atk));
+  (Array.isArray(atk.stack) ? atk.stack : []).forEach((s) => { if (s && !s._faceDown) { const r = parse(s); if (r && r.evo_source) collect(r.evo_source); } });
+  const secType = String(sec.type || '');
+  return steps.some((st) => {
+    if (!st || st.action !== 'negate' || !st.deny || st.target_trigger !== 'security') return false;
+    const t = String(st.target || 'opponent_card').split(':')[0];
+    if (t === 'opponent_option' || t === 'opp_option') return secType === 'オプション';
+    if (t === 'opponent_tamer') return secType === 'テイマー';
+    // セキュリティデジモンはバトルが残るので、ここ（トラッシュに送って終わる処理）では扱わない
+    if (secType === 'デジモン' || secType === 'デュアル') return false;
+    return t === 'opponent_card' || t === 'opp_card';
+  });
+}
 function _atkSuppressesOptSecurityEffect(atk) {
   return !!(atk && (
     (atk._permEffects && atk._permEffects.suppressOptSecurityEffect) ||
@@ -6949,7 +6975,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
         const hasSecInEffect = _hasRecipeTrigger(sec, 'security');
         // ≪オプションのセキュリティ効果無効化≫: CPU のアタッカーが持つなら、チェックしたオプションの【セキュリティ】は発揮しない
         // （プレイヤーのアタックと同じ）
-        if ((hasSecField || hasSecInEffect) && sec.type === 'オプション' && _atkSuppressesOptSecurityEffect(atk)) {
+        if ((hasSecField || hasSecInEffect) && ((sec.type === 'オプション' && _atkSuppressesOptSecurityEffect(atk)) || _atkNegatesSecurityOf(atk, sec))) {
           addLog('🚫 ≪オプションSE無効化≫:「' + sec.name + '」のセキュリティ効果は発揮しない');
           bs.player.trash.push(sec);
           renderAll();

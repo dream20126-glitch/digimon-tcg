@@ -5559,6 +5559,24 @@ function _doBounceTamer(targetSide, tamer, ctx, callback) {
     _effectHitSync(ctx, 'hand', { card: tamer, remote: targetSideName === 'ai' }, finish);
   });
 }
+// 場を離れて別の場所（セキュリティ等）に置かれたカードは新しいカードとして扱う（公式ルール 4-1-3 等）: 場で受けていた効果・
+// DPの増減・得ていたキーワード・行動制限を全て外し、DPを元に戻す（セキュリティに置かれたセイテンゴクウモン EX12-048 が、
+// 【連携】の DP+7000 を残したまま DP20000 でセキュリティバトルしていた）
+function _resetLeftFieldCard(c) {
+  if (!c) return;
+  c.buffs = [];
+  c.dpModifier = 0;
+  if (c.baseDp == null) c.baseDp = parseInt(c.dp, 10) || 0;
+  c.dp = c.baseDp;
+  c._permEffects = {};
+  c._grantedRecipes = [];
+  delete c._evoGrantedKeywords; delete c._grantedKw;
+  c.suspended = false;
+  c.cantAttack = false; c.cantBlock = false; c.cantEvolve = false; c.cantRest = false; c.cantBeActive = false;
+  c._pendingDestroy = false; delete c._dp0RequestSent; delete c._destroyInProgress;
+  c.summonedThisTurn = false;
+}
+if (typeof window !== 'undefined') window._resetLeftFieldCard = _resetLeftFieldCard;
 function doBounce(targetSide, slotIdx, ctx, callback) {
   const finish = () => { try { callback && callback(); } catch (_) {} };
   const bounced = targetSide.battleArea[slotIdx];
@@ -25960,7 +25978,8 @@ function executeRecipeStep(step, ctx, store, callback) {
               if (e.zone === 'battleArea') zArr[zi] = null; else zArr.splice(zi, 1);
               (c.stack || []).forEach(x => _psP.trash.push(x));
               (c.linkedCards || []).forEach(x => _psP.trash.push(x));
-              c.stack = []; c.linkedCards = []; c.buffs = []; c.suspended = false;
+              c.stack = []; c.linkedCards = [];
+              _resetLeftFieldCard(c);
               if (_psFaceUp) { c._faceUp = true; delete c._faceDown; } else delete c._faceUp;
               if (_psToBottom) _psP.security.push(c); else _psP.security.unshift(c);
               _noteSecurityIncrease(ctx, _psP);

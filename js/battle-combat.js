@@ -3801,6 +3801,24 @@ function _attackerLeftField(atk, slotIdx) {
   checkAttackEnd(atk, slotIdx);
   return true;
 }
+// VS画面（セキュリティチェック）のアタック中のデジモンの表示（画像・名前・DP）を差し替える。オンラインでは相手の画面にも送る
+function _refreshVsAttacker(card, remote) {
+  if (!card || typeof document === 'undefined') return;
+  const imgEl = document.getElementById('sec-atk-card-img');
+  const nameEl = document.getElementById('sec-atk-name');
+  const dpEl = document.getElementById('sec-atk-dp');
+  const src = card.imgSrc || cardImg(card);
+  if (imgEl) imgEl.innerHTML = src ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;">` : `<div style="color:#00fbff;padding:8px;">${card.name || ''}</div>`;
+  if (nameEl) nameEl.innerText = card.name || '';
+  if (dpEl) dpEl.innerText = 'DP: ' + formatDpDisplay(card);
+  if (!remote && _onlineMode && _sendCommand) {
+    try {
+      const base = parseInt(card._origDp != null ? card._origDp : (card.baseDp != null ? card.baseDp : card.dp)) || 0;
+      _sendCommand({ type: 'fx_vsAtkUpdate', atkName: card.name || '', atkImg: cardImg(card), atkCardNo: card.cardNo || '', atkDp: parseInt(card.dp) || 0, atkBaseDp: base });
+    } catch (_) {}
+  }
+}
+if (typeof window !== 'undefined') window._refreshVsAttacker = (c) => _refreshVsAttacker(c, true);
 function _evolvedAttacker(atk, slotIdx) {
   const cur = bs.player.battleArea[slotIdx];
   if (cur && cur !== atk && _isSameDigimon(cur, atk)) return cur;
@@ -4384,6 +4402,9 @@ export function resolveSecurityCheck(atk, atkIdx) {
     }
 
     showSecurityCheck(sec, atk, () => fireSecurityDecreaseThen('ai', () => _secDigimonEffectFirst(sec, () => {
+      // チェックで誘発した効果（「セキュリティが減ったとき」に進化する シシマモン EX12-046 等）でアタック中のデジモンが進化していたら、
+      // 進化後のデジモンでバトルする。VS画面のカードも進化後に差し替える（両方の画面。以前は進化前の画像のままバトルしていた）
+      { const _na = _evolvedAttacker(atk, atkIdx); if (_na && _na !== atk) { atk = _na; _refreshVsAttacker(atk); } }
       // ----- セキュリティがデジモン -----
       if (_isSecurityDigimonCard(sec)) {
         // 引き分け（DPが同じ）は両方とも負け（公式ルール 14-2-1-3）。セキュリティデジモンは負けても消滅しないので、

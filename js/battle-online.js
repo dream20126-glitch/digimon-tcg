@@ -585,7 +585,8 @@ function onRemoteCommand(cmd) {
           } else if (cmd.reason === 'to_security') {
             // 相手の効果でセキュリティに置かれた（スサノオモン EX12-076「相手のデジモン1体をセキュリティの上に置く」）:
             // 持ち主のセキュリティの上/下へ。重ねられているカードは下でトラッシュへ（return_deck と同じ）
-            card.suspended = false; card.buffs = [];
+            // 場で受けていた効果・DPの増減は全て外す（新しいカードとして扱う。セイテンゴクウモン EX12-048）
+            if (window._resetLeftFieldCard) window._resetLeftFieldCard(card); else { card.suspended = false; card.buffs = []; }
             if (cmd.faceUp) { card._faceUp = true; delete card._faceDown; } else delete card._faceUp;
             if (cmd.top) bs.player.security.unshift(card); else bs.player.security.push(card);
             addLog('🛡 「' + card.name + '」がセキュリティの' + (cmd.top ? '上' : '下') + 'に置かれた');
@@ -2500,6 +2501,12 @@ function onRemoteCommand(cmd) {
     case 'fx_destroyBatch': {
       // 相手の効果で2体以上がまとめて消滅 → 一覧で1回だけ演出
       if (typeof window._showDestroyBatch === 'function') enqueueFx((done) => window._showDestroyBatch(cmd.cards || [], done, { remote: true }));
+      break;
+    }
+    case 'fx_vsAtkUpdate': {
+      // 相手のアタック中のデジモンがチェックの効果で進化した: VS画面のカードを進化後に差し替える（battle-combat.js _refreshVsAttacker）
+      const _vc = { name: cmd.atkName, imgSrc: cmd.atkImg, cardNo: cmd.atkCardNo || '', dp: cmd.atkDp, baseDp: cmd.atkBaseDp != null ? cmd.atkBaseDp : cmd.atkDp };
+      enqueueFx((done) => { try { window._refreshVsAttacker && window._refreshVsAttacker(_vc); } catch (_) {} done(); });
       break;
     }
     case 'fx_securityCheck': {

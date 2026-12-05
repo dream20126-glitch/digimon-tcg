@@ -4017,6 +4017,8 @@ const COMMON_COST_ACTIONS: { code: string; label: string }[] = [
   { code: 'summon', label: '登場させる' },
   // 「育成エリアのLv.3以上の自分のデジモン1体をバトルエリアに移動させることで」: 📍移動先で battle_area_make／move_to_breed を切り替える
   { code: 'battle_area_make', label: '移動させる' },
+  // 「メモリーを-1することで」「1コスト支払うことで」（値＝支払う数。相手側の10を超えるなら払えない）
+  { code: 'memory_minus', label: 'メモリー-（コストを支払う）' },
 ];
 // 「破棄」ボタン: 押すと「どこから破棄するか」の第二ボタン（場所）が現れ、選んだ場所に応じて
 // 実際のアクションコードに切り替える（エンジンには「破棄+場所」の汎用実装が無く、手札/進化元/

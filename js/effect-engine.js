@@ -18940,6 +18940,12 @@ function recipeWillExecuteAnything(recipe, ctx) {
         const _esPool = [...(_esZones.includes('hand') ? (_esMe.hand || []) : []), ...(_esZones.includes('trash') ? (_esMe.trash || []) : [])];
         if (_esPool.some(c => c && cardMatchesFilter(c, _esF2, ctx.bs, ctx.side, ctx.card) && _evalStepConditionGate(step, c, ctx.bs, ctx.side))) return true;
       }
+      // 調査用: 進化元から登場できるカードが無いと判定したときの、進化元の中身（種別・Lv・特徴）
+      try {
+        const _st = (ctx.card && Array.isArray(ctx.card.stack)) ? ctx.card.stack : [];
+        console.log('[recipeWillExecute] reactor=' + _reactor + ' 進化元から登場できるカードなし（' + (step._kwFlag || step.action) + '）。進化元: '
+          + (_st.length ? _st.map(c => c ? (c.name + '/' + (c.type || '?') + '/Lv' + (c.level != null ? c.level : '?') + '/' + (c.feature || '特徴なし') + (c._faceDown ? '/裏' : '')) : 'null').join(' | ') : '（無し）'));
+      } catch (_) {}
       continue;
     }
     // 「このデジモンでアタックできる」（≪ヴォルテクス≫≪急襲≫等）で、アタックできない（レスト中・アタックできない状態、

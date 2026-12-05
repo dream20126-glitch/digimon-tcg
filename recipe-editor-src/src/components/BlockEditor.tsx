@@ -1651,6 +1651,7 @@ function CostListEditor({
         const discardZoneBases = new Set(DISCARD_ZONE_MAP.map((z) => getActionVariant(z.action)?.base || z.action));
         const cActionBase = getActionVariant(c.action || '')?.base || (c.action || '');
         const isCommonCostAction = COMMON_COST_ACTIONS.some((a) => a.code === (c.action || ''))
+          || c.action === 'move_to_breed'
           || discardZoneBases.has(cActionBase)
           || c.action === 'discard'
           || DECKPOS_COST_ACTIONS.some((a) => a.code === (c.action || ''))
@@ -2205,7 +2206,7 @@ function CostListEditor({
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {COMMON_COST_ACTIONS.map((a) => {
-                  const active = c.action === a.code;
+                  const active = c.action === a.code || (a.code === 'battle_area_make' && c.action === 'move_to_breed');
                   return (
                     <button
                       key={a.code}
@@ -2688,6 +2689,22 @@ function CostListEditor({
                 </div>
               )}
             </div>
+            {/* 📍 移動先（コストの「移動させる」）: 効果欄と同じ。バトルエリアへ＝育成エリアから（battle_area_make）、
+                育成エリアへ＝バトルエリアから（move_to_breed）。移動させるデジモンの条件は上の「コスト対象の絞り込み」 */}
+            {MOVE_AREA_ACTIONS.some((m) => m.action === c.action) && (
+              <div style={{ marginTop: 4 }}>
+                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 移動先</div>
+                <ButtonGroup
+                  options={MOVE_AREA_ACTIONS.map((m) => ({ code: m.action, label: m.label }))}
+                  value={c.action || ''}
+                  onChange={(code) => { if (code && code !== c.action) updateCost(i, { ...c, action: code }); }}
+                  accentColor="#b76e00"
+                />
+                <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
+                  {c.action === 'move_to_breed' ? 'バトルエリアのデジモンを育成エリアに移動します' : '育成エリアのデジモンをバトルエリアに移動します'}
+                </div>
+              </div>
+            )}
             {/* 値: action:'evolve' のときは通常の値入力の代わりに「コスト増減」UIを出す
                 （block.action側の登場/進化と同じ操作感。「コストを支払わず」は上の
                 「アクション」ラベル隣に移設済み）。
@@ -3998,6 +4015,8 @@ const COMMON_COST_ACTIONS: { code: string; label: string }[] = [
   // 「自分の手札から『パルモン』1枚をコストを支払わずに登場させることで」: 📥場所＝手札、
   // 登場させるカードの条件は「コスト対象の絞り込み」（エンジンは候補1枚ずつに判定。候補が無ければ払えない）
   { code: 'summon', label: '登場させる' },
+  // 「育成エリアのLv.3以上の自分のデジモン1体をバトルエリアに移動させることで」: 📍移動先で battle_area_make／move_to_breed を切り替える
+  { code: 'battle_area_make', label: '移動させる' },
 ];
 // 「破棄」ボタン: 押すと「どこから破棄するか」の第二ボタン（場所）が現れ、選んだ場所に応じて
 // 実際のアクションコードに切り替える（エンジンには「破棄+場所」の汎用実装が無く、手札/進化元/
@@ -7813,9 +7832,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
                       {effectAction === 'move_to_breed' ? 'バトルエリアのデジモンを育成エリアに移動します' : '育成エリアのデジモンをバトルエリアに移動します'}
                     </div>
-                    {effectAction === 'move_to_breed' && (
-                      <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応（育成エリアへの移動はまだ動きません）</div>
-                    )}
                   </div>
                 )}
                 {/* 置き場所は対象欄（🎯アクションの対象/対象数の隣）の選択だけで決まる

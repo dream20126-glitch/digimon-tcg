@@ -302,27 +302,23 @@ function ActionParamsPanel({ action, params, onChange }: { action: string; param
 // アクションが登場・進化のときだけ出す（BREED_AREA_ACTIONS）
 const BREED_AREA_ACTIONS = new Set(['summon', 'summon_appear', 'summon_use', 'evolve']);
 function BreedAreaSelect({ options, onChange, isEvolve }: { options: string[]; onChange: (next: string[]) => void; isEvolve: boolean }) {
-  const cur = options.includes('breed_only') ? 'breed_only' : options.includes('include_breed') ? 'include_breed' : '';
-  const set = (v: string) => {
+  // 「⚙ 登場のしかた／進化のしかた」の他のチェックと同じ形。2つは排他（両方外す＝バトルエリアだけ）
+  const toggle = (v: string, on: boolean) => {
     const rest = options.filter((o) => o !== 'breed_only' && o !== 'include_breed');
-    onChange(v ? [...rest, v] : rest);
+    onChange(on ? [...rest, v] : rest);
   };
-  const note = cur === 'breed_only'
-    ? (isEvolve ? '育成エリアのデジモンだけを進化させます（【進化時】は育成エリアを指定していなければ発揮しません）' : '空いている育成エリアに登場します（育成エリアが埋まっていれば登場しません。【登場時】は発揮しません）')
-    : cur === 'include_breed'
-      ? (isEvolve ? 'バトルエリアと育成エリアのデジモンから選んで進化させます' : '育成エリアが空いていれば、バトルエリアか育成エリアかを選んで登場します')
-      : 'バトルエリアのみ';
+  const lbl = { display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', fontWeight: 'normal' } as const;
   return (
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4, padding: '6px 8px', border: '1px solid #c9d3e0', borderRadius: 6, background: '#f5f8fc' }}>
-      <span style={{ fontSize: 10, fontWeight: 'bold', color: '#555', whiteSpace: 'nowrap' }}>📍 {isEvolve ? '進化させるデジモンのエリア' : '登場させるエリア'}</span>
-      <ButtonGroup
-        options={[{ code: '', label: '指定なし（バトルエリア）' }, { code: 'breed_only', label: '育成エリア' }, { code: 'include_breed', label: 'エリア（育成・バトル）' }]}
-        value={cur}
-        onChange={set}
-        accentColor="#2e7d32"
-      />
-      <span style={{ fontSize: 10, color: '#666' }}>{note}</span>
-    </div>
+    <>
+      <label style={lbl} title={isEvolve ? '育成エリアのデジモンだけを進化させる（【進化時】は育成エリアを指定していなければ発揮しない）' : '空いている育成エリアに登場（埋まっていれば発揮しない。【登場時】は発揮しない）'}>
+        <input type="checkbox" checked={options.includes('breed_only')} onChange={(e) => toggle('breed_only', e.target.checked)} />
+        {isEvolve ? '育成エリアのデジモンを' : '育成エリアに'}
+      </label>
+      <label style={lbl} title={isEvolve ? 'バトルエリアと育成エリアのデジモンから選んで進化させる' : '育成エリアが空いていれば、バトルエリアか育成エリアかを選んで登場'}>
+        <input type="checkbox" checked={options.includes('include_breed')} onChange={(e) => toggle('include_breed', e.target.checked)} />
+        {isEvolve ? 'エリア（育成・バトル）のデジモンを' : 'エリア（育成・バトル）に'}
+      </label>
+    </>
   );
 }
 
@@ -7402,9 +7398,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   {/* summon / summon_from_trash / evolve / summon_from_evo_source 専用:
                       コストを支払わず / 登場時効果は発揮しない
                       （裏向きで、は対象欄の右側「🂠裏表」に統合済み） */}
-                  {BREED_AREA_ACTIONS.has(effectAction || '') && (
-                    <BreedAreaSelect options={effectOptions} onChange={(next) => updateEffect({ options: next })} isEvolve={effectAction === 'evolve'} />
-                  )}
                   {showCostCheckboxes && (
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 4, padding: '6px 8px', border: '1px solid #c9d3e0', borderRadius: 6, background: '#f5f8fc' }}>
                       <span style={{ fontSize: 10, fontWeight: 'bold', color: '#555', whiteSpace: 'nowrap' }}>⚙ {effectAction === 'evolve' ? '進化のしかた' : '登場のしかた'}</span>
@@ -7416,6 +7409,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         />
                         コストを支払わず
                       </label>
+                      {BREED_AREA_ACTIONS.has(effectAction || '') && (
+                        <BreedAreaSelect options={effectOptions} onChange={(next) => updateEffect({ options: next })} isEvolve={effectAction === 'evolve'} />
+                      )}
                       {effectAction === 'evolve' && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', fontWeight: 'normal' }}>
                           <input

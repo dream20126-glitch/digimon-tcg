@@ -115,7 +115,7 @@ textarea{resize:vertical;min-height:64px}
     <button class="btn" id="req-btn" type="button">確認依頼をする</button>
   </div>
   <div class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-    <div><b id="eng-count">エンジン追加依頼 0 枚</b><div class="hint">エンジンの追加が必要なカードで「エンジン追加依頼に入れる」を押して溜め、そろったら右のボタンでまとめて依頼します。</div><div class="hint" id="eng-state"></div></div>
+    <div><b id="eng-count">エンジン追加依頼 0 枚</b><div class="hint">右のボタンを押すと、「エンジン対応待ち」のカード全部のエンジン追加をまとめて依頼します。</div><div class="hint" id="eng-state"></div></div>
     <button class="btn" style="background:var(--warn)" id="eng-btn" type="button">🔧 エンジン追加を依頼する</button>
   </div>
   <div class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
@@ -230,12 +230,10 @@ function renderCard(k, c) {
   const acts = [];
   if (!isReq(c)) acts.push('<button class="btn fixed small" data-act="again" data-k="' + esc(k) + '" type="button">確認依頼に入れる</button>');
   else if (c.prevStatus && STATUS[c.prevStatus]) acts.push('<button class="btn ghost small" data-act="undo" data-k="' + esc(k) + '" type="button">確認依頼から外す</button>');
-  // エンジンの追加が必要なカード: 「エンジン追加を依頼」（押すと Claude がエンジンを追加する）
+  // エンジン追加を依頼中なら表示（依頼は上の「エンジン追加を依頼する」で、エンジン対応待ちをまとめて）
   if (eng.needed) {
     const er = c.engineReq || {};
     if (er.at && !(er.doneAt && er.doneAt >= er.at)) acts.push('<span class="hint">🔧 エンジン追加を依頼済み（' + esc(fmt(er.at)) + '）</span>');
-    else if (c.engineQueued) acts.push('<button class="btn ghost small" data-act="engine-out" data-k="' + esc(k) + '" type="button">エンジン追加依頼から外す</button>');
-    else acts.push('<button class="btn small" style="background:var(--warn)" data-act="engine-in" data-k="' + esc(k) + '" type="button">🔧 エンジン追加依頼に入れる</button>');
   }
   acts.push('<button class="btn danger small" data-act="del" data-k="' + esc(k) + '" type="button">台帳から消す</button>');
   body += '<div class="actions">' + acts.join('') + '</div>';
@@ -285,10 +283,6 @@ $('list').addEventListener('click', (e) => {
   const k = b.dataset.k;
   if (b.dataset.act === 'again') setStatus(k, 'requested', '確認依頼に入れた');
   else if (b.dataset.act === 'undo') setStatus(k, cards[k].prevStatus, '確認依頼から外した');
-  else if (b.dataset.act === 'engine-in' || b.dataset.act === 'engine-out') {
-    const inq = b.dataset.act === 'engine-in';
-    update(ref(rdb, base + '/cards/' + k), { engineQueued: inq ? true : null, updatedAt: now(), log: addLog(cards[k], inq ? 'エンジン追加依頼に入れた' : 'エンジン追加依頼から外した') });
-  }
   else if (b.dataset.act === 'del') delCard(k);
   else if (b.dataset.act === 'note') sendNote(k, b);
 });
@@ -304,9 +298,9 @@ async function sendNote(k, b) {
   } catch (err) { const m = $('nm-' + k); if (m) m.textContent = '送れませんでした: ' + err.message; b.disabled = false; }
 }
 $('add-btn').addEventListener('click', () => { addCards().catch((err) => { $('add-msg').textContent = '追加できませんでした: ' + err.message; }); });
-// 「エンジン追加を依頼する」: 溜めたカード（engineQueued）に engineReq を付け、meta/engineRequest に時刻・枚数・カードNo
-// （Claude はこれを見て、まとめてエンジンを追加する）
-const engQueued = () => Object.entries(cards).filter(([, c]) => c && c.engineQueued && !(c.engineReq && c.engineReq.at && !(c.engineReq.doneAt && c.engineReq.doneAt >= c.engineReq.at)));
+// 「エンジン追加を依頼する」: 「エンジン対応待ち」のカード全部（依頼中のものを除く）に engineReq を付け、
+// meta/engineRequest に時刻・枚数・カードNo（Claude はこれを見て、まとめてエンジンを追加する）
+const engQueued = () => Object.entries(cards).filter(([, c]) => c && c.status === 'engine' && !(c.engineReq && c.engineReq.at && !(c.engineReq.doneAt && c.engineReq.doneAt >= c.engineReq.at)));
 $('eng-btn').addEventListener('click', async () => {
   const qs = engQueued();
   if (!qs.length) return;

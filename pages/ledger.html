@@ -1,0 +1,1187 @@
+<!doctype html><html lang="ja"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+
+
+<title>挙動確認台帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: 左=テーマ別の進捗ナビ（テーマごとの色＋アイコン）、右=カード一覧。カードを開くと効果・確認事項・修正事項・ログ */
+:root{
+  --paper:#f7f5f2; --surface:#ffffff; --sunk:#f1eee9; --ink:#2a2730; --muted:#6e6878; --line:#e6e1da;
+  --accent:#5b7cfa; --ok:#2f9e63; --warn:#d98a00; --ng:#e0524a; --done-bg:#f1f3ef; --ng-bg:#fff2f1;
+  --c-red:#e8554d; --c-blue:#3d7be0; --c-yellow:#f2c230; --c-green:#36a865; --c-black:#3a3d45; --c-purple:#9a5fd6; --c-white:#d4d6dc;
+  --shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.06);
+  --f-body:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#16151b; --surface:#211f28; --sunk:#1b1a21; --ink:#ece9f2; --muted:#a59fb2; --line:#35323f;
+    --accent:#8ea4ff; --ok:#5fd394; --warn:#ffbe55; --ng:#ff8178; --done-bg:#1f2621; --ng-bg:#2e1f1f; --c-black:#8d92a0; --c-white:#e4e7ee;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#16151b; --surface:#211f28; --sunk:#1b1a21; --ink:#ece9f2; --muted:#a59fb2; --line:#35323f;
+  --accent:#8ea4ff; --ok:#5fd394; --warn:#ffbe55; --ng:#ff8178; --done-bg:#1f2621; --ng-bg:#2e1f1f; --c-black:#8d92a0; --c-white:#e4e7ee;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);
+}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.7}
+.wrap{max-width:1200px;margin:0 auto;padding-inline:16px;padding-block:24px 64px}
+h1{font-weight:800;font-size:28px;margin:0;letter-spacing:.02em;text-wrap:balance}
+h1 .spark{display:inline-block;margin-right:6px}
+.sub{color:var(--muted);margin:4px 0 14px;max-width:72ch;font-size:14px}
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px}
+.summary{display:flex;flex-wrap:wrap;gap:6px}
+.sum{display:flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--sc,var(--muted)) 12%,var(--surface));color:color-mix(in srgb,var(--sc,var(--ink)) 75%,var(--ink));border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700}
+.sum b{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-size:14px}
+.layout{display:grid;grid-template-columns:260px 1fr;gap:22px;margin-top:16px;align-items:start}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+
+/* テーマナビ: テーマごとの色（--tc）とアイコン */
+nav.themes{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);background:var(--surface);border-radius:20px;padding:12px;box-shadow:var(--shadow);max-height:calc(100vh - 24px);overflow:auto}
+@media (max-width:860px){nav.themes{position:static;max-height:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}}
+.navtitle{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.1em;padding:2px 6px 8px}
+@media (max-width:860px){.navtitle{grid-column:1/-1;padding-bottom:2px}}
+nav.themes a{display:grid;grid-template-columns:38px 1fr;align-items:center;gap:2px 10px;padding:9px 10px;margin-bottom:7px;border-radius:16px;color:var(--ink);text-decoration:none;
+  background:color-mix(in srgb,var(--tc) 11%,var(--surface));border:2px solid transparent;transition:transform .15s,border-color .15s,background .15s}
+@media (max-width:860px){nav.themes a{margin-bottom:0}}
+nav.themes a:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--tc) 55%,transparent)}
+nav.themes a.on{background:color-mix(in srgb,var(--tc) 24%,var(--surface));border-color:var(--tc)}
+nav.themes a:focus-visible{outline:3px solid var(--tc);outline-offset:2px}
+.ticon{grid-row:span 2;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:19px;background:color-mix(in srgb,var(--tc) 32%,var(--surface));box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--tc) 45%,transparent)}
+.tname{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:700;font-size:14px;line-height:1.35;min-width:0}
+.tname > span:first-child{overflow-wrap:anywhere}
+.tcount{flex:none;font-family:var(--f-mono);font-size:11px;font-weight:500;color:color-mix(in srgb,var(--tc) 60%,var(--ink));background:var(--surface);border-radius:999px;padding:0 7px;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:999px;background:color-mix(in srgb,var(--tc) 18%,var(--surface));overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--paper);padding-block:8px}
+.tools input[type=search]{flex:1 1 220px;min-width:0;font:inherit;font-size:14px;padding:9px 14px;border:2px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink)}
+.tools input[type=search]:focus{border-color:var(--accent);outline:none}
+.chip{font:inherit;font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;border:2px solid transparent;background:color-mix(in srgb,var(--sc,var(--muted)) 12%,var(--surface));color:color-mix(in srgb,var(--sc,var(--ink)) 80%,var(--ink));cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--sc,var(--ink));color:#fff;border-color:var(--sc,var(--ink))}
+.chip:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* テーマ見出し: テーマ色の帯 */
+section.theme{margin-bottom:28px;scroll-margin-top:70px}
+.thead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:18px;margin-bottom:10px;
+  background:color-mix(in srgb,var(--tc) 16%,var(--surface));border:2px solid color-mix(in srgb,var(--tc) 40%,transparent)}
+.thead .ticon{width:44px;height:44px;font-size:22px;grid-row:auto;flex:none}
+.thead h2{font-size:19px;font-weight:800;margin:0;line-height:1.3}
+.thead p{margin:0;color:var(--muted);font-size:13px}
+.thead .tstat{margin-left:auto;flex:none;font-size:12px;font-weight:700;background:var(--surface);border-radius:999px;padding:3px 10px;color:color-mix(in srgb,var(--tc) 60%,var(--ink))}
+
+.cards{display:grid;gap:10px}
+details.card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow);border-left:6px solid #b7b1c0;overflow:hidden}
+details.card > summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 14px}
+details.card > summary::-webkit-details-marker{display:none}
+details.card > summary::before{content:"▸";color:var(--muted);font-size:12px;transition:transform .15s}
+details.card[open] > summary::before{transform:rotate(90deg)}
+details.card[open] > summary{border-bottom:1px dashed var(--line)}
+details.card > summary:hover{background:color-mix(in srgb,var(--tc,var(--accent)) 6%,var(--surface))}
+.no{font-family:var(--f-mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;background:var(--sunk);border-radius:6px;padding:0 6px}
+.cname{font-weight:800;font-size:16px}
+.colors{display:inline-flex;gap:3px}
+.dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--surface);box-shadow:0 0 0 1px rgba(0,0,0,.12);display:inline-block}
+.meta{font-size:12px;color:var(--muted)}
+.right{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+/* ステータス色（--sc）を各要素で共有 */
+.s-todo{--sc:#8b8597} .s-checking{--sc:var(--accent)} .s-fix_requested{--sc:var(--ng)} .s-fixed{--sc:var(--warn)} .s-ok{--sc:var(--ok)} .s-has_open{--sc:var(--ng)} .s-has_fixed{--sc:var(--warn)} .s-all_ok{--sc:var(--ok)}
+.pill{font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;white-space:nowrap;background:color-mix(in srgb,var(--sc,var(--muted)) 15%,var(--surface));color:color-mix(in srgb,var(--sc,var(--muted)) 85%,var(--ink))}
+.prog{font-family:var(--f-mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ring{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.ring .rbar{width:54px;height:7px;border-radius:999px;background:var(--sunk);overflow:hidden}
+.ring .rbar i{display:block;height:100%;background:var(--ok);border-radius:999px}
+.badge{font-size:12px;font-weight:800;color:#fff;background:var(--ng);border-radius:999px;padding:1px 9px}
+details.card.st-checking{border-left-color:var(--accent)} details.card.st-fix_requested{border-left-color:var(--ng)} details.card.st-fixed{border-left-color:var(--warn)} details.card.st-ok{border-left-color:var(--ok)}
+details.card.st-ok{background:color-mix(in srgb,var(--ok) 5%,var(--surface))}
+/* すべてOK（確認事項が全部✅・修正依頼/再確認待ちなし）: 緑の帯と「✓ すべてOK」のスタンプ */
+details.card.all-ok{border-left-color:var(--ok);background:color-mix(in srgb,var(--ok) 9%,var(--surface))}
+details.card.all-ok .cname{color:color-mix(in srgb,var(--ok) 55%,var(--ink))}
+.okstamp{font-size:12px;font-weight:800;color:#fff;background:var(--ok);border-radius:999px;padding:2px 11px;white-space:nowrap;letter-spacing:.02em}
+/* テーマ一覧: 内訳・注意件数・完了表示 */
+.nmeta{grid-column:2;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:11px;line-height:1.5}
+.nbrk{display:flex;flex-wrap:wrap;gap:2px 8px;font-variant-numeric:tabular-nums}
+.nbrk b{font-weight:700}
+.nbrk .k-ok{color:var(--ok)} .nbrk .k-ck{color:var(--accent)} .nbrk .k-td{color:var(--muted)}
+.nflag{font-weight:800;color:#fff;border-radius:999px;padding:0 7px}
+.nflag.ng{background:var(--ng)} .nflag.fx{background:var(--warn)}
+.ndone{font-weight:800;color:var(--ok)}
+nav.themes a.empty{background:var(--sunk);color:var(--muted);opacity:.6;pointer-events:none;filter:grayscale(1)}
+nav.themes a.empty .ticon{background:var(--line);box-shadow:none}
+.nempty{color:var(--muted)}
+.reorder{display:inline-flex;gap:4px}
+.drag{flex:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;color:var(--muted);font-size:18px;line-height:1;padding:4px 6px;margin:-4px 0 -4px -6px;border-radius:8px}
+.drag:hover{background:var(--sunk);color:var(--ink)}
+.drag:active{cursor:grabbing}
+details.card.dragging{opacity:.45}
+details.card.drop-before{box-shadow:0 -4px 0 0 var(--accent),var(--shadow)}
+details.card.drop-after{box-shadow:0 4px 0 0 var(--accent),var(--shadow)}
+body.is-dragging,body.is-dragging *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+nav.themes a.complete{background:color-mix(in srgb,var(--ok) 16%,var(--surface));border-color:color-mix(in srgb,var(--ok) 55%,transparent)}
+nav.themes a.complete .ticon{background:color-mix(in srgb,var(--ok) 30%,var(--surface))}
+nav.themes a.complete .tcount{color:var(--ok);font-weight:700}
+section.theme.complete .thead{background:color-mix(in srgb,var(--ok) 14%,var(--surface));border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+section.theme.complete .tstat{color:#fff;background:var(--ok)}
+
+.body{padding:14px;display:grid;gap:16px}
+.texts dl{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;font-size:14px;background:var(--sunk);border-radius:12px;padding:12px 14px}
+.texts dt{font-size:12px;font-weight:700;align-self:start;padding:1px 8px;border-radius:999px;background:var(--surface);color:var(--muted);white-space:nowrap}
+.texts dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media (max-width:520px){.texts dl{grid-template-columns:1fr}.texts dt{justify-self:start}}
+.block h3{margin:0 0 8px;font-size:15px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.block h3 .hi{font-size:16px}
+.block h3 .prog{font-weight:500}
+
+/* チェックリスト: 未確認=青い帯 / チェック済み=グレーの背景＋緑のチェック＋取り消し線 / 修正依頼中=赤い帯 */
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.chk{border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:10px 12px;background:var(--surface);transition:background .15s,border-color .15s}
+.chk.is-done{background:var(--done-bg);border-left-color:var(--ok)}
+.chk.has-open{border-left-color:var(--ng);background:var(--ng-bg)}
+.chk.has-fixed{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 7%,var(--surface))}
+.chk.has-fixed .cnum{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--surface))}
+.chk-row{display:flex;gap:12px;align-items:flex-start;cursor:pointer}
+.cbox{position:absolute;opacity:0;width:1px;height:1px}
+.tick{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid #c9c3d1;background:var(--surface);display:grid;place-items:center;margin-top:1px;transition:all .15s}
+.tick::after{content:"";width:7px;height:13px;border:solid transparent;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.cbox:checked + .tick{background:var(--ok);border-color:var(--ok);transform:scale(1.05)}
+.cbox:checked + .tick::after{border-color:#fff}
+.cbox:focus-visible + .tick{outline:3px solid var(--accent);outline-offset:2px}
+.chk-row:hover .tick{border-color:var(--accent)}
+.chk.is-done .ctext{color:var(--muted);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 60%,transparent)}
+.chk-main{display:grid;gap:3px;min-width:0;flex:1}
+.ctext{overflow-wrap:anywhere;font-size:14.5px}
+.cnum{display:inline-block;justify-self:start;font-size:11px;font-weight:800;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-radius:999px;padding:0 8px}
+.chk.is-done .cnum{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--surface))}
+.chk.has-open .cnum{color:var(--ng);background:color-mix(in srgb,var(--ng) 14%,var(--surface))}
+.flag{flex:none;font-size:11px;font-weight:800;color:#fff;background:var(--ng);border-radius:999px;padding:1px 9px;white-space:nowrap;margin-top:2px}
+.flag.ok{background:var(--ok)}
+.flag.fixed{background:var(--warn)}
+.badge.fixed{background:var(--warn)}
+.chk-sub{padding-left:38px;display:grid;gap:4px;margin-top:4px}
+/* 確認事項の出し入れ: 各確認事項の下（編集・メモ・修正事項）と、確認事項ブロック全体を畳める */
+.chk-toggle{justify-self:start;display:inline-flex;align-items:center;gap:6px}
+.chk-toggle .caret{display:inline-block;transition:transform .15s;font-size:10px}
+.chk-toggle[aria-expanded="true"] .caret{transform:rotate(90deg)}
+.chk-toggle .cntn{color:var(--ok)} .chk-toggle .cnti{color:var(--ng)} .chk-toggle .cntf{color:var(--warn)}
+details.chkblock > summary{list-style:none;cursor:pointer;border-radius:10px}
+details.chkblock > summary::-webkit-details-marker{display:none}
+details.chkblock > summary h3::before{content:"▸";font-size:12px;color:var(--muted);transition:transform .15s;display:inline-block}
+details.chkblock[open] > summary h3::before{transform:rotate(90deg)}
+details.chkblock > summary:hover h3{color:var(--accent)}
+details.chkblock:not([open]) > summary h3{margin-bottom:0}
+.chkall{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+/* 確認事項の編集・追加 */
+.chk-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mini{font:inherit;font-size:12px;font-weight:700;padding:2px 11px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.mini:hover{border-color:var(--accent);color:var(--accent)}
+.mini.danger{color:var(--ng)} .mini.danger:hover{border-color:var(--ng)}
+.mini.danger.armed{background:var(--ng);border-color:var(--ng);color:#fff}
+.tag{font-size:11px;font-weight:800;border-radius:999px;padding:0 8px;white-space:nowrap}
+.tag.user{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.tag.edited{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--surface))}
+/* 同じ効果の組（group）: 自動で✅が付いた確認事項と、同じ効果のカードの枚数 */
+.tag.auto{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--surface))}
+.tag.grp{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));font-weight:700}
+.chk-tags{display:flex;flex-wrap:wrap;gap:4px}
+.editbox{display:grid;gap:6px;padding:8px;border-radius:12px;background:var(--sunk)}
+.editbox textarea,.addcheck textarea{font:inherit;font-size:14px;min-height:64px;padding:10px;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);resize:vertical;width:100%}
+.editbox textarea:focus,.addcheck textarea:focus{border-color:var(--accent);outline:none}
+.btn.ghost{background:var(--surface);color:var(--ink);border:2px solid var(--line)}
+.addcheck{margin-top:8px}
+.addcheck > summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ok);list-style:none;display:inline-block;padding:3px 12px;border-radius:999px;background:color-mix(in srgb,var(--ok) 12%,var(--surface))}
+.addcheck > summary::-webkit-details-marker{display:none}
+.addcheck[open] > summary{margin-bottom:6px}
+.addcheck .compose{display:grid;gap:6px}
+/* メモ（修正事項とは別。ステータスは変えない） */
+.notes{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:5px}
+.note{display:flex;gap:8px;align-items:flex-start;border:1px solid color-mix(in srgb,var(--ok) 30%,var(--line));border-left:4px solid var(--ok);border-radius:10px;padding:6px 10px;font-size:14px;background:color-mix(in srgb,var(--ok) 6%,var(--surface))}
+.note .nmain{flex:1;min-width:0;display:grid;gap:1px}
+.note time{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.note .nt{white-space:pre-wrap;overflow-wrap:anywhere}
+.addnote > summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ok);list-style:none;display:inline-block;padding:2px 10px;border-radius:999px;background:color-mix(in srgb,var(--ok) 10%,var(--surface))}
+.addnote > summary::-webkit-details-marker{display:none}
+.addnote[open] > summary{margin-bottom:6px}
+.composers{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
+.composers > details[open]{flex-basis:100%}
+
+/* ステータスのワンクリック切替 */
+.statusbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--sunk)}
+.statusbar .meta{font-weight:700;margin-right:2px}
+.movetheme{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}
+.movetheme select{font:inherit;font-size:13px;font-weight:700;padding:5px 10px;border:2px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);max-width:100%}
+.movetheme select:focus{border-color:var(--accent);outline:none}
+@media (max-width:520px){.movetheme{margin-left:0;flex-basis:100%}}
+.seg{font:inherit;font-size:13px;font-weight:700;padding:6px 14px;border-radius:999px;border:2px solid transparent;background:var(--surface);color:color-mix(in srgb,var(--sc) 80%,var(--ink));cursor:pointer;transition:all .15s}
+.seg:hover{border-color:var(--sc)}
+.seg.on{background:var(--sc);border-color:var(--sc);color:#fff;box-shadow:0 2px 6px color-mix(in srgb,var(--sc) 35%,transparent)}
+
+.addissue > summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--accent);list-style:none;display:inline-block;padding:2px 10px;border-radius:999px;background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.addissue > summary::-webkit-details-marker{display:none}
+.addissue[open] > summary{margin-bottom:6px}
+.skip{display:inline-block;font-size:12px;color:var(--muted);background:var(--sunk);border-radius:999px;padding:0 9px;margin:2px 4px 0 0}
+.shared{margin-top:10px;font-size:12px}
+.sref{color:var(--accent)}
+.empty{color:var(--muted);font-size:13px;margin:0}
+.issues{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px}
+.issue{border:1px solid var(--line);border-left:4px solid var(--ng);border-radius:10px;padding:8px 10px;font-size:14px;background:var(--surface)}
+.issue.st-fixed{border-left-color:var(--warn)} .issue.st-done{border-left-color:var(--ok)} .issue.st-wontfix{border-left-color:var(--muted)}
+.issue.st-open .pill{--sc:var(--ng)} .issue.st-fixed .pill{--sc:var(--warn)} .issue.st-done .pill{--sc:var(--ok)}
+.issue .ih{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:var(--muted);margin-bottom:3px}
+.issue .it{white-space:pre-wrap;overflow-wrap:anywhere}
+.issue .reply{margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--sunk);color:var(--ink);white-space:pre-wrap;font-size:13px}
+.issue button{font:inherit;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.compose{display:grid;gap:6px}
+.compose textarea{font:inherit;font-size:14px;min-height:70px;padding:10px;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);resize:vertical;width:100%}
+.compose textarea:focus{border-color:var(--accent);outline:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{font:inherit;font-size:14px;font-weight:700;padding:6px 18px;border-radius:999px;border:none;background:var(--accent);color:#fff;cursor:pointer}
+.btn[disabled]{opacity:.5;cursor:default}
+.log{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
+.log li{display:grid;grid-template-columns:max-content 1fr;gap:10px;padding:6px 10px;border-radius:10px;background:var(--sunk)}
+.log time{font-family:var(--f-mono);color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+.log span{white-space:pre-wrap;overflow-wrap:anywhere}
+.notice{background:var(--surface);border:2px dashed var(--line);border-radius:16px;padding:24px;color:var(--muted);text-align:center}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:700;box-shadow:var(--shadow);z-index:5}
+.howto{font-size:13px;color:var(--muted);background:var(--surface);border-radius:16px;padding:10px 16px;margin-top:6px;box-shadow:var(--shadow)}
+.howto > summary{cursor:pointer;font-weight:800;color:var(--ink)}
+/* カードの追加・削除 */
+.addcard{background:var(--surface);border-radius:16px;box-shadow:var(--shadow);padding:10px 14px;margin-bottom:14px}
+.addcard > summary{cursor:pointer;font-weight:800;color:var(--ok);list-style:none}
+.addcard > summary::-webkit-details-marker{display:none}
+.addcard[open] > summary{margin-bottom:10px}
+.acform{display:grid;gap:10px}
+.acgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.acform label{display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--muted);min-width:0}
+.acform input,.acform select,.acform textarea{font:inherit;font-size:14px;font-weight:400;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);width:100%;min-width:0}
+.acform textarea{min-height:56px;resize:vertical}
+.acform input:focus,.acform select:focus,.acform textarea:focus{border-color:var(--accent);outline:none}
+.req{display:inline-block;margin-left:6px;font-size:10px;color:var(--ng);font-weight:800}
+.removebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding-top:6px;border-top:1px dashed var(--line)}
+.tag.added{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--surface))}
+.howto ol{margin:6px 0 2px;padding-left:1.4em}
+/* テストに使うカード */
+.tcards{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tcards li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 12px;border-radius:12px;background:color-mix(in srgb,var(--accent) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line))}
+.tcards .tname2{font-weight:800}
+.tcards .why{flex-basis:100%;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.tcards .mini{align-self:center}
+.tcards .mini.danger{margin-left:auto}
+.tlink{color:var(--accent);text-decoration:none;font-weight:700}
+.tlink:hover{text-decoration:underline}
+
+/* パスワード入力の画面 */
+.gate{min-height:100vh;display:grid;place-items:center;padding:16px}
+.gate-box{width:min(380px,100%);background:var(--surface);border-radius:20px;box-shadow:var(--shadow);padding:24px 22px;display:grid;gap:12px}
+.gate-box h1{font-size:22px}
+.gate-box p{margin:0;color:var(--muted);font-size:13px}
+.gate-box input[type=password]{font:inherit;font-size:16px;padding:10px 14px;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);width:100%}
+.gate-box input[type=password]:focus{border-color:var(--accent);outline:none}
+.gate-box label.rem{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.gate-err{color:var(--ng);font-size:13px;font-weight:700;min-height:1.2em}
+.logout{font:inherit;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.logout:hover{border-color:var(--ng);color:var(--ng)}
+</style>
+
+
+<div class="gate" id="gate">
+  <form class="gate-box" id="gate-form" autocomplete="on">
+    <h1><span class="spark" aria-hidden="true">🃏</span>挙動確認台帳</h1>
+    <p>パスワードを入力してください。</p>
+    <input type="text" name="username" value="digimon-ledger" autocomplete="username" hidden>
+    <input type="password" id="gate-pw" autocomplete="current-password" aria-label="パスワード" required>
+    <label class="rem"><input type="checkbox" id="gate-rem" checked>このブラウザで覚える</label>
+    <div class="gate-err" id="gate-err" role="alert"></div>
+    <button type="submit" class="btn" id="gate-btn">開く</button>
+  </form>
+</div>
+<div class="wrap" id="ledger-wrap" hidden>
+  <div class="top">
+    <div>
+      <h1><span class="spark" aria-hidden="true">🃏</span>挙動確認台帳（デッキタイプ別）</h1>
+      <p class="sub">スプシ「カード情報一覧」でレシピが入っていて、挙動OKに✅が無いカード（P・LM・EX12・BT26・トークン）を、デッキタイプごとにまとめた台帳です。「単体」はデッキを組まずに確認できるカードです。各カードの「🧪 テストに使うカード」は、確認に使えるレシピ入りのカードです（できるだけ同じデッキタイプのカード）。</p>
+    </div>
+    <div class="summary" id="summary"></div>
+    <button type="button" class="logout" id="logout">🔒 ログアウト</button>
+  </div>
+  <details class="howto">
+    <summary>使い方</summary>
+    <ol>
+      <li>カードを開くと「🧪 テストに使うカード」に、確認に使えるレシピ入りのカード（進化元・トリガーを起こすカード・対象役など）が出ます。台帳にあるカードは押すとそのカードへ移動します。</li>
+      <li>確認事項（期待される挙動）どおりに動くか試し、OKならチェック。チェックした項目はグレーになります。「〜は選べない」「〜のときは発動しない」などのエラー確認も含みます。</li>
+      <li>おかしいときは、その確認事項の「＋ 修正事項を書く」から書く（その確認事項が自動で「修正依頼」に）。気づいたことは「＋ メモを書く」へ（ステータスは変わりません）。</li>
+      <li>Claude に「修正事項を見て修正して」と頼む → 修正ログが付き、その確認事項が「修正済み（再確認待ち）」に。</li>
+      <li>再確認して問題なければ✅。<b>全ての確認事項が✅になると、カードは自動で「挙動OK」</b>になります（それまでは「確認中」）。修正依頼・再確認待ちも残っていなければ、カードに緑の「✓ すべてOK」が付きます。テーマ内のカードが全部そうなると、左のテーマ一覧と見出しに「✅ 完了」が出ます。他のカードで確認済みの効果は省いてあります。</li>
+      <li>確認事項に「🔗 同じ効果 N枚」と出ているものは、他のカードにも同じ効果を確かめる確認事項があります。どれか1つに✅を付けると、同じ効果の確認事項にも自動で✅が付きます（「🔗 〇〇で確認・自動✅」の印つき）。✅を外すと自動の✅も外れます。修正依頼・再確認待ちのある確認事項には自動では付きません。</li>
+      <li>カードの左端の「⠿」を押したまま上下に動かすと、テーマの中で並び替えられます（スマホは長押しせずにそのままドラッグ）。カードを開いた上の「↑ 上へ」「↓ 下へ」でも動かせます。「テーマ」の欄で、別のテーマに移動できます（カードが0枚になったテーマは一覧でグレーになります）。台帳にないカードは一覧の上の「＋ カードを台帳に追加」から足せます。確認できないカードは、カードを開いて一番下の「🗑 台帳から外す」で外せます（2回押しで外れます）。</li>
+      <li>「🧪 テストに使うカード」は、要らないカードを「削除」で外せます（2回押しで外れます。「やめる」で取りやめ）。確認事項は「✎ 編集」で文面を直したり削除したりでき、一覧の下の「＋ 確認事項を追加」で新しく足せます（追加・編集した項目には印が付きます）。</li>
+      <li>長くなったら畳めます。各確認事項の「▸ 詳細」で編集・メモ・修正事項を出し入れでき、「確認するべき事項」の見出しを押すとブロックごと畳めます（「すべて開く／すべて畳む」もあります）。✅済みで修正依頼のない確認事項は最初から畳んであります。修正ログも見出しを押すと開閉できます（最初は畳んであり、件数と最新の日時だけ表示）。</li>
+    </ol>
+  </details>
+  <div class="layout">
+    <nav class="themes" id="themes" aria-label="テーマ"></nav>
+    <main>
+      <div class="tools">
+        <input type="search" id="q" placeholder="🔍 カード名・カードNo・特徴で検索" aria-label="検索">
+        <div class="row" id="filters" role="toolbar" aria-label="ステータスで絞り込み"></div>
+      </div>
+      <details class="addcard" id="addcard" hidden>
+        <summary>＋ カードを台帳に追加</summary>
+        <div class="acform">
+          <div class="acgrid">
+            <label for="ac-no">カードNo<span class="req">必須</span><input id="ac-no" placeholder="例: EX12-078" autocomplete="off"></label>
+            <label for="ac-name">カード名<span class="req">必須</span><input id="ac-name" placeholder="例: ブテンモン" autocomplete="off"></label>
+            <label for="ac-theme">テーマ<select id="ac-theme"></select></label>
+            <label for="ac-type">タイプ<select id="ac-type"><option>デジモン</option><option>テイマー</option><option>オプション</option><option>デュアル</option><option>デジタマ</option></select></label>
+            <label for="ac-color">色<input id="ac-color" placeholder="例: 赤/黄" autocomplete="off"></label>
+            <label for="ac-lv">Lv<input id="ac-lv" placeholder="例: 6" inputmode="numeric" autocomplete="off"></label>
+            <label for="ac-feature">特徴<input id="ac-feature" placeholder="例: 昆虫型/タイタン族/TS" autocomplete="off"></label>
+          </div>
+          <label for="ac-effect">メイン効果<textarea id="ac-effect" placeholder="カードの効果テキスト（任意）"></textarea></label>
+          <label for="ac-evo">進化元効果<textarea id="ac-evo" placeholder="任意"></textarea></label>
+          <label for="ac-sec">セキュリティ効果<textarea id="ac-sec" placeholder="任意"></textarea></label>
+          <div class="row"><button type="button" class="btn" id="ac-save">台帳に追加</button><span class="meta">確認事項は追加後にカードを開いて「＋ 確認事項を追加」から書けます。</span></div>
+        </div>
+      </details>
+      <div id="list"><div class="notice">データを読み込んでいます…</div></div>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+// パスワードが通ったら Firebase の db を渡す（下の module が解決する）
+window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
+</script>
+<script>
+(function(){
+  // カード全体のステータスは3種類。修正依頼／修正済みは確認事項ごと（修正事項の状態）で表す
+  const STATUS = [
+    { id: 'todo', label: '未確認' },
+    { id: 'checking', label: '確認中' },
+    { id: 'ok', label: '挙動OK' },
+  ];
+  const STATUS_COLOR = { todo: 'var(--muted)', checking: 'var(--accent)', ok: 'var(--ok)' };
+  // 旧ステータス（修正依頼／修正済み）は「確認中」として扱う
+  const normStatus = (s) => (s === 'fix_requested' || s === 'fixed') ? 'checking' : (STATUS_COLOR[s] ? s : 'todo');
+  // 確認事項の状態からカード全体のステータスを決める:
+  //   確認事項が1つ以上あり全て✅ → 挙動OK / 何か手を付けた（✅・修正事項・メモ）→ 確認中 / それ以外は今のまま
+  function autoStatus(c, checks, extra) {
+    const list = Array.isArray(checks) ? checks : (Array.isArray(c.checks) ? c.checks : []);
+    if (list.length && list.every((x) => x.done)) return 'ok';
+    const cur = normStatus(c.status);
+    const touched = list.some((x) => x.done || (Array.isArray(x.issues) && x.issues.length) || (Array.isArray(x.notes) && x.notes.length))
+      || (Array.isArray(c.issues) && c.issues.length) || (Array.isArray(c.notes) && c.notes.length) || (extra && extra.touched);
+    if (cur === 'ok') return 'checking'; // 全部✅でなくなった
+    return touched ? 'checking' : cur;
+  }
+  const issueCounts = (c) => { const all = allIssues(c); return { open: all.filter((x) => x.status === 'open').length, fixed: all.filter((x) => x.status === 'fixed').length }; };
+  // すべてOK: 確認事項が1つ以上あって全部✅、かつ修正依頼・再確認待ちが残っていない
+  // 確認事項が全て✅、または確認事項が無いカードを「挙動OK」にしたものを完了とする（未対応・再確認待ちの修正事項があれば未完了）
+  const isAllOk = (c) => { const ch = Array.isArray(c.checks) ? c.checks : []; const ic = issueCounts(c); if (ic.open || ic.fixed) return false; if (ch.length === 0) return normStatus(c.status) === 'ok'; return ch.every((x) => x.done); };
+  const ISSUE_ST = { open: '未対応', fixed: '修正済み', done: '確認OK', wontfix: '対応しない' };
+  // テーマごとの色とアイコン（ナビ・見出し・カードのホバー色に使う）
+  const THEME_STYLE = {
+    chronomon: { c: '#ff7f7a', e: '⏳' }, olympos: { c: '#f5b72e', e: '⚡' }, titan: { c: '#b08a74', e: '🗿' },
+    insect: { c: '#5cc77a', e: '🐞' }, savers: { c: '#5aa9f0', e: '🦅' }, growing: { c: '#ff9d5c', e: '🌅' },
+    sevencode: { c: '#a98be6', e: '🎮' }, shambala: { c: '#f07fae', e: '⚔️' }, dm: { c: '#3cc5d6', e: '🧩' },
+    other: { c: '#9aa6b2', e: '✨' }, _other: { c: '#9aa6b2', e: '📦' },
+    ex_vb: { c: '#ff8a4c', e: '🦖' }, ex_ds: { c: '#3cc5d6', e: '🪼' }, ex_nsp: { c: '#5cc77a', e: '🐇' }, ex_me: { c: '#8a94a6', e: '⚙️' },
+    ex_sw: { c: '#f5b72e', e: '🐒' }, ex_tb: { c: '#a98be6', e: '🏮' }, ex_common: { c: '#f07fae', e: '🍖' },
+    tandoku: { c: '#7fb3d5', e: '🔍' }, vb: { c: '#ff8a4c', e: '🦖' }, ds: { c: '#3cc5d6', e: '🪼' }, nsp: { c: '#5cc77a', e: '🐇' }, me: { c: '#8a94a6', e: '⚙️' },
+    sw: { c: '#f5b72e', e: '🐒' }, tb: { c: '#a98be6', e: '🏮' }, ts: { c: '#ffb347', e: '⚡' }, liberator: { c: '#e57373', e: '🗝️' }, appmon: { c: '#4fc3f7', e: '📱' },
+    adventure: { c: '#ff7043', e: '🦕' }, free02: { c: '#5c9ded', e: '🛡️' }, dm: { c: '#26a69a', e: '🧩' }, dark: { c: '#7e57c2', e: '🦇' }, xab: { c: '#90a4ae', e: '🧬' },
+    tamers: { c: '#ef5350', e: '🎴' }, xros: { c: '#ffa726', e: '❤️‍🔥' }, unverifiable: { c: '#b0aab8', e: '🚫' },
+  };
+  const tstyle = (id) => THEME_STYLE[id] || THEME_STYLE[String(id || '').replace(/^bt26_/, '')] || { c: '#9aa6b2', e: '🃏' };
+  const COLOR_VAR = { '赤': '--c-red', '青': '--c-blue', '黄': '--c-yellow', '緑': '--c-green', '黒': '--c-black', '紫': '--c-purple', '白': '--c-white' };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const nowIso = () => new Date().toISOString();
+  const fmt = (iso) => { try { const d = new Date(iso); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch (_) { return ''; } };
+  const rid = () => Math.random().toString(36).slice(2, 10);
+
+  let db = null, canWrite = true;
+  let cards = {}; let themes = [];
+  let filter = 'all', query = '';
+  const openSet = new Set();
+  const composeOpen = new Set(); // 開いている「修正事項を書く」「確認事項を追加」欄（再描画しても閉じないように）
+  const editOpen = new Set();    // 編集中の確認事項（カードNo__確認事項ID）
+  let delArmed = '';             // 「本当に削除する」待ちの確認事項（2回押しで削除）
+  let cardDelArmed = '';         // 「本当に外す」待ちのカードNo（2回押しで台帳から外す）
+  let tcDelArmed = '';           // 「本当に削除」待ちのテストに使うカード（カードNo__番号）
+  let noteDelArmed = '';         // 「本当に削除」待ちのメモ（カードNo__確認事項ID or card__メモID）
+  try { (JSON.parse(localStorage.getItem('bl-open') || '[]')).forEach((x) => openSet.add(x)); } catch (_) {}
+  try { filter = localStorage.getItem('bl-filter') || 'all'; } catch (_) {}
+  const saveOpen = () => { try { localStorage.setItem('bl-open', JSON.stringify([...openSet])); } catch (_) {} };
+  // 確認事項の出し入れ状態（このブラウザだけに保存）。
+  // chkOpen: 確認事項ごとの開閉（カードNo__確認事項ID → true/false。未設定は既定＝修正依頼・再確認待ち・未✅なら開く）
+  // blockClosed: 「確認するべき事項」ブロックを畳んでいるカードNo
+  let chkOpen = {};
+  const blockClosed = new Set();
+  try { chkOpen = JSON.parse(localStorage.getItem('bl-chk-open') || '{}') || {}; } catch (_) {}
+  try { (JSON.parse(localStorage.getItem('bl-chk-closed') || '[]')).forEach((x) => blockClosed.add(x)); } catch (_) {}
+  const saveChkOpen = () => { try { localStorage.setItem('bl-chk-open', JSON.stringify(chkOpen)); } catch (_) {} };
+  const saveBlockClosed = () => { try { localStorage.setItem('bl-chk-closed', JSON.stringify([...blockClosed])); } catch (_) {} };
+  // 修正ログは既定で畳む。開いているカードNoだけ覚える
+  const logOpen = new Set();
+  try { (JSON.parse(localStorage.getItem('bl-log-open') || '[]')).forEach((x) => logOpen.add(x)); } catch (_) {}
+  const saveLogOpen = () => { try { localStorage.setItem('bl-log-open', JSON.stringify([...logOpen])); } catch (_) {} };
+  const chkDefaultOpen = (x) => {
+    const cis = Array.isArray(x.issues) ? x.issues : [];
+    if (cis.some((y) => y.status === 'open')) return true;
+    return !x.done;
+  };
+  const isChkOpen = (no, x) => { const k = no + '__' + x.id; return Object.prototype.hasOwnProperty.call(chkOpen, k) ? !!chkOpen[k] : chkDefaultOpen(x); };
+
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 2200); }
+
+  // 絞り込み: カード全体のステータス3種＋確認事項の状態（修正依頼あり／再確認待ちあり）
+  const EXTRA_FILTERS = [
+    { id: 'has_open', label: '修正依頼あり' },
+    { id: 'has_fixed', label: '再確認待ちあり' },
+    { id: 'all_ok', label: 'すべてOK' },
+  ];
+  function renderFilters() {
+    if (filter !== 'all' && !STATUS.some((s) => s.id === filter) && !EXTRA_FILTERS.some((s) => s.id === filter)) filter = 'all';
+    const opts = [{ id: 'all', label: 'すべて' }].concat(STATUS, EXTRA_FILTERS);
+    $('filters').innerHTML = opts.map((o) => `<button type="button" class="chip s-${o.id}" data-f="${o.id}" aria-pressed="${filter === o.id}">${esc(o.label)}</button>`).join('');
+  }
+
+  function renderSummary() {
+    const list = Object.values(cards);
+    const n = (s) => list.filter((c) => normStatus(c.status) === s).length;
+    const nOpen = list.filter((c) => issueCounts(c).open > 0).length;
+    const nFixed = list.filter((c) => issueCounts(c).fixed > 0).length;
+    $('summary').innerHTML = `<span class="sum">全 <b>${list.length}</b> 枚</span>` + STATUS.map((s) => `<span class="sum s-${s.id}">${esc(s.label)} <b>${n(s.id)}</b></span>`).join('')
+      + `<span class="sum s-has_open">修正依頼あり <b>${nOpen}</b></span><span class="sum s-has_fixed">再確認待ち <b>${nFixed}</b></span><span class="sum s-ok">✓ すべてOK <b>${list.filter(isAllOk).length}</b></span>`;
+  }
+
+  const cardOrder = (a, b) => {
+    const ao = typeof a.order === 'number' ? a.order : null, bo = typeof b.order === 'number' ? b.order : null;
+    if (ao !== null && bo !== null && ao !== bo) return ao - bo;
+    // order の無いカード（カードNo順）は、order の付いたカードより前。移動してきたカードは大きな order で最後尾
+    if (ao !== null && bo === null) return ao >= 1e9 ? 1 : -1;
+    if (ao === null && bo !== null) return bo >= 1e9 ? -1 : 1;
+    return a.no < b.no ? -1 : 1;
+  };
+  function themeCards(t) { return Object.values(cards).filter((c) => c.theme === t.id).sort(cardOrder); }
+  // 未分類（どのテーマにも属さない）のカード
+  function otherCards() { const known = new Set(themes.map((t) => t.id)); return Object.values(cards).filter((c) => !known.has(c.theme)).sort(cardOrder); }
+  // 同じテーマの中でカードを1つ上/下へ動かす（テーマ内の全カードに 0,1,2… の order を振り直して保存）
+  function moveCard(c, dir) {
+    const known = themes.some((t) => t.id === c.theme);
+    const list = known ? themeCards({ id: c.theme }) : otherCards();
+    const i = list.findIndex((x) => x.no === c.no);
+    const j = i + dir;
+    if (i === -1 || j < 0 || j >= list.length) return;
+    const next = list.slice(); next.splice(i, 1); next.splice(j, 0, c);
+    next.forEach((x, k) => { if (x.order !== k) write(x.no, { order: k }); });
+    toast('並び順を変えました');
+  }
+  // ドラッグで、同じテーマの中の target の前（before）／後ろへ c を動かす
+  function reorderTo(c, target, before) {
+    if (!c || !target || c.no === target.no || c.theme !== target.theme) return;
+    const known = themes.some((t) => t.id === c.theme);
+    const list = (known ? themeCards({ id: c.theme }) : otherCards()).filter((x) => x.no !== c.no);
+    let j = list.findIndex((x) => x.no === target.no);
+    if (j === -1) return;
+    if (!before) j += 1;
+    list.splice(j, 0, c);
+    list.forEach((x, k) => { if (x.order !== k) { x.order = k; write(x.no, { order: k }); } });
+    renderList();
+    toast('並び順を変えました');
+  }
+
+  function renderNav() {
+    // 未確認は帯の地色のまま見せ、確認中以降だけ色を塗る
+    // テーマごとに: 進捗バー（すべてOK＝緑 / 確認中＝青）、内訳の数字、修正依頼・再確認待ちの件数、全部OKなら「完了」
+    $('themes').innerHTML = '<div class="navtitle">テーマ</div>' + themes.map((t) => {
+      const cs = themeCards(t); const total = cs.length || 1; const ts = tstyle(t.id);
+      const nOk = cs.filter(isAllOk).length;
+      const nChecking = cs.filter((c) => !isAllOk(c) && normStatus(c.status) !== 'todo').length;
+      const nTodo = cs.length - nOk - nChecking;
+      const nOpen = cs.reduce((a, c) => a + issueCounts(c).open, 0);
+      const nFixed = cs.reduce((a, c) => a + issueCounts(c).fixed, 0);
+      const complete = cs.length > 0 && nOk === cs.length;
+      const segs = (nOk ? `<i style="width:${(nOk / total) * 100}%;background:var(--ok)"></i>` : '') + (nChecking ? `<i style="width:${(nChecking / total) * 100}%;background:var(--accent)"></i>` : '');
+      const flags = (nOpen ? `<span class="nflag ng">修正依頼 ${nOpen}</span>` : '') + (nFixed ? `<span class="nflag fx">再確認待ち ${nFixed}</span>` : '');
+      const breakdown = complete
+        ? `<span class="ndone">✅ 完了（${cs.length}枚すべてOK）</span>`
+        : `<span class="nbrk"><b class="k-ok">OK ${nOk}</b><b class="k-ck">確認中 ${nChecking}</b><b class="k-td">未確認 ${nTodo}</b></span>`;
+      if (!cs.length) return `<a href="#t-${esc(t.id)}" data-theme-link="${esc(t.id)}" class="empty" style="--tc:${ts.c}" aria-disabled="true" tabindex="-1"><span class="ticon" aria-hidden="true">${ts.e}</span><span class="tname"><span>${esc(t.name)}</span><span class="tcount">0枚</span></span><span class="nmeta"><span class="nempty">カードがありません</span></span></a>`;
+      return `<a href="#t-${esc(t.id)}" data-theme-link="${esc(t.id)}" class="${activeTheme === t.id ? 'on' : ''}${complete ? ' complete' : ''}" style="--tc:${ts.c}"><span class="ticon" aria-hidden="true">${complete ? '✅' : ts.e}</span><span class="tname"><span>${esc(t.name)}</span><span class="tcount" title="すべてOKの枚数 / 枚数">${nOk}/${cs.length}</span></span><span class="bar">${segs}</span><span class="nmeta">${breakdown}${flags}</span></a>`;
+    }).join('');
+  }
+
+  // スクロール位置に合わせて、今見ているテーマをナビで強調する
+  let activeTheme = '';
+  function updateActiveTheme() {
+    const secs = document.querySelectorAll('section.theme');
+    let cur = secs.length ? secs[0].id.slice(2) : '';
+    secs.forEach((s) => { if (s.getBoundingClientRect().top < 120) cur = s.id.slice(2); });
+    if (cur === activeTheme) return;
+    activeTheme = cur;
+    document.querySelectorAll('[data-theme-link]').forEach((a) => a.classList.toggle('on', a.dataset.themeLink === cur));
+  }
+  let spyRaf = 0;
+  window.addEventListener('scroll', () => { if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyRaf = 0; updateActiveTheme(); }); }, { passive: true });
+
+  function matches(c) {
+    if (filter === 'all_ok') { if (!isAllOk(c)) return false; }
+    else if (filter === 'has_open') { if (!issueCounts(c).open) return false; }
+    else if (filter === 'has_fixed') { if (!issueCounts(c).fixed) return false; }
+    else if (filter !== 'all' && normStatus(c.status) !== filter) return false;
+    if (query) { const q = query.toLowerCase(); if (!String(c.name || '').toLowerCase().includes(q) && !String(c.no || '').toLowerCase().includes(q) && !String(c.feature || '').toLowerCase().includes(q)) return false; }
+    return true;
+  }
+
+  // 修正事項の一覧（確認事項ごと / カード全体）。checkId='' はカード全体の「その他の修正事項」
+  function issuesHtml(c, list, checkId) {
+    if (!list.length) return '';
+    return `<ul class="issues">${list.map((x) => {
+      const ikey = c.no + '__iss__' + (checkId || 'card') + '__' + x.id;
+      const editing = canWrite && editOpen.has(ikey);
+      const attrs = `data-card="${esc(c.no)}" data-check="${esc(checkId)}" data-id="${esc(x.id)}"`;
+      const bodyHtml = editing
+        ? `<div class="editbox"><textarea id="ta-iedit-${esc(ikey)}" aria-label="修正事項を編集">${esc(x.text)}</textarea><div class="row"><button type="button" class="btn" data-act="issue-edit-save" ${attrs}>保存</button><button type="button" class="btn ghost" data-act="issue-edit-cancel" ${attrs}>キャンセル</button></div></div>`
+        : `<div class="it">${esc(x.text)}</div>`;
+      return `<li class="issue st-${esc(x.status || 'open')}"><div class="ih"><span class="pill">${esc(ISSUE_ST[x.status] || '未対応')}</span><time>${esc(fmt(x.at))}</time>${x.editedAt ? '<span class="tag edited">編集済み</span>' : ''}${canWrite && x.status === 'fixed' ? `<button type="button" data-act="issue-done" ${attrs}>再確認OK</button><button type="button" data-act="issue-reopen" ${attrs}>まだ直っていない</button>` : ''}${canWrite && x.status === 'open' ? `<button type="button" data-act="issue-del" ${attrs}>取り消す</button>` : ''}${canWrite && !editing ? `<button type="button" data-act="issue-edit-open" ${attrs}>✎ 編集</button>` : ''}</div>${bodyHtml}${x.reply ? `<div class="reply">Claude: ${esc(x.reply)}</div>` : ''}</li>`;
+    }).join('')}</ul>`;
+  }
+  function composeHtml(c, checkId, placeholder) {
+    if (!canWrite) return '';
+    const key = c.no + '__' + (checkId || 'card');
+    return `<details class="addissue" data-compose="${esc(key)}" ${composeOpen.has(key) ? 'open' : ''}><summary>＋ 修正事項を書く</summary><div class="compose"><textarea id="ta-${esc(key)}" placeholder="${esc(placeholder)}"></textarea><div class="row"><button type="button" class="btn" data-act="issue-add" data-card="${esc(c.no)}" data-check="${esc(checkId)}">追加</button></div></div></details>`;
+  }
+  // メモ（「この挙動はOK」等の気づき）。修正事項と違いステータスは変えない。checkId='' はカード全体のメモ
+  function notesHtml(c, list, checkId) {
+    if (!list.length) return '';
+    return `<ul class="notes">${list.map((x) => {
+      const nkey = c.no + '__' + (checkId || 'card') + '__' + x.id;
+      const ekey = c.no + '__note__' + (checkId || 'card') + '__' + x.id;
+      const editing = canWrite && editOpen.has(ekey);
+      const attrs = `data-card="${esc(c.no)}" data-check="${esc(checkId)}" data-id="${esc(x.id)}"`;
+      const textHtml = editing
+        ? `<div class="editbox"><textarea id="ta-nedit-${esc(ekey)}" aria-label="メモを編集">${esc(x.text)}</textarea><div class="row"><button type="button" class="btn" style="background:var(--ok)" data-act="note-edit-save" ${attrs}>保存</button><button type="button" class="btn ghost" data-act="note-edit-cancel" ${attrs}>キャンセル</button></div></div>`
+        : `<span class="nt">${esc(x.text)}</span>`;
+      const btns = canWrite && !editing
+        ? `<button type="button" class="mini" data-act="note-edit-open" ${attrs}>✎ 編集</button><button type="button" class="mini danger${noteDelArmed === nkey ? ' armed' : ''}" data-act="note-del" ${attrs}>${noteDelArmed === nkey ? '本当に削除' : '削除'}</button>${noteDelArmed === nkey ? `<button type="button" class="mini" data-act="del-cancel" data-card="${esc(c.no)}">やめる</button>` : ''}`
+        : '';
+      return `<li class="note"><span aria-hidden="true">📌</span><span class="nmain"><time>${esc(fmt(x.at))}${x.editedAt ? ' <span class="tag edited">編集済み</span>' : ''}</time>${textHtml}</span>${btns}</li>`;
+    }).join('')}</ul>`;
+  }
+  function noteComposeHtml(c, checkId, placeholder) {
+    if (!canWrite) return '';
+    const key = c.no + '__note__' + (checkId || 'card');
+    return `<details class="addnote" data-compose="${esc(key)}" ${composeOpen.has(key) ? 'open' : ''}><summary>＋ メモを書く</summary><div class="compose"><textarea id="ta-${esc(key)}" placeholder="${esc(placeholder)}"></textarea><div class="row"><button type="button" class="btn" style="background:var(--ok)" data-act="note-add" data-card="${esc(c.no)}" data-check="${esc(checkId)}">メモを追加</button></div></div></details>`;
+  }
+  // ===== 同じ効果の組（確認事項の group）。同じ group の確認事項は、どれか1つで確認すれば他も確認済みにできる =====
+  const hasPendingIssue = (x) => (Array.isArray(x.issues) ? x.issues : []).some((y) => y.status === 'open' || y.status === 'fixed');
+  function groupMates(c, x) {
+    if (!x || !x.group) return [];
+    const out = [];
+    Object.values(cards).forEach((o) => { if (o.no === c.no) return; (Array.isArray(o.checks) ? o.checks : []).forEach((y) => { if (y.group === x.group) out.push({ o, y }); }); });
+    return out;
+  }
+  function groupTags(c, x) {
+    const tags = [];
+    if (x.done && x.autoBy) tags.push(`<span class="tag auto">🔗 ${esc(x.autoBy)}${cards[x.autoBy] ? '「' + esc(cards[x.autoBy].name || '') + '」' : ''}で確認・自動✅</span>`);
+    const mates = groupMates(c, x);
+    if (mates.length) tags.push(`<span class="tag grp" title="${esc(mates.map((m) => m.o.no + ' ' + (m.o.name || '')).join('\n'))}">🔗 同じ効果 ${mates.length + 1}枚</span>`);
+    return tags.length ? `<span class="chk-tags">${tags.join('')}</span>` : '';
+  }
+  // c の確認事項 checkId に✅を付けた（done=true）／外した（false）とき、同じ組の他のカードの確認事項にも反映する。
+  // 付けるときは、修正依頼・再確認待ちのない未✅の確認事項だけ。外すときは、この確認事項で自動に付いたものだけ外す
+  function propagateGroup(c, x, done) {
+    if (!x || !x.group || !canWrite) return 0;
+    if (done && hasPendingIssue(x)) return 0;
+    let n = 0;
+    const byOther = {};
+    groupMates(c, x).forEach(({ o }) => { byOther[o.no] = o; });
+    Object.values(byOther).forEach((o) => {
+      let changed = false;
+      const nx = (Array.isArray(o.checks) ? o.checks : []).map((y) => {
+        if (y.group !== x.group) return y;
+        if (done && !y.done && !hasPendingIssue(y)) { changed = true; return Object.assign({}, y, { done: true, autoBy: c.no, autoCheck: x.id, autoAt: nowIso() }); }
+        if (!done && y.done && y.autoBy === c.no && y.autoCheck === x.id) { changed = true; const z = Object.assign({}, y, { done: false }); delete z.autoBy; delete z.autoCheck; delete z.autoAt; return z; }
+        return y;
+      });
+      if (!changed) return;
+      n++;
+      const log = (Array.isArray(o.log) ? o.log : []).concat([{ at: nowIso(), text: done
+        ? '「' + (c.name || c.no) + '」（' + c.no + '）で同じ効果を確認したので、自動で✅を付けた'
+        : '「' + (c.name || c.no) + '」（' + c.no + '）の✅が外れたので、自動で付けた✅を外した' }]);
+      write(o.no, { checks: nx, log, updatedAt: nowIso(), status: autoStatus(o, nx, { touched: true }) });
+    });
+    return n;
+  }
+  const allIssues = (c) => [].concat(...(Array.isArray(c.checks) ? c.checks : []).map((x) => Array.isArray(x.issues) ? x.issues : []), Array.isArray(c.issues) ? c.issues : []);
+
+  // テストに使うカード（レシピが入っているカード）。台帳にあるカードは押すとそのカードへ移動
+  function testCardsHtml(c) {
+    const tcs = Array.isArray(c.testCards) ? c.testCards : [];
+    if (!tcs.length) return '';
+    return `<div class="block tests"><h3><span class="hi" aria-hidden="true">🧪</span>テストに使うカード <span class="meta">（レシピが入っているカード）</span></h3><ul class="tcards">${tcs.map((t, i) => {
+      const inLedger = !!cards[t.no];
+      const no = inLedger ? `<a href="#" data-goto="${esc(t.no)}" class="no tlink">${esc(t.no)}</a>` : `<span class="no">${esc(t.no)}</span>`;
+      const tkey = c.no + '__' + i;
+      const del = canWrite ? `<button type="button" class="mini danger${tcDelArmed === tkey ? ' armed' : ''}" data-act="tc-del" data-card="${esc(c.no)}" data-idx="${i}" aria-label="テストに使うカード「${esc(t.name || t.no)}」を削除">${tcDelArmed === tkey ? '本当に削除' : '削除'}</button>${tcDelArmed === tkey ? `<button type="button" class="mini" data-act="del-cancel" data-card="${esc(c.no)}">やめる</button>` : ''}` : '';
+      return `<li>${no}<b class="tname2">${esc(t.name || '')}</b>${del}<span class="why">${esc(t.why || '')}</span></li>`;
+    }).join('')}</ul></div>`;
+  }
+
+  function cardHtml(c) {
+    const checks = Array.isArray(c.checks) ? c.checks : [];
+    const issues = Array.isArray(c.issues) ? c.issues : [];
+    const log = Array.isArray(c.log) ? c.log : [];
+    const shared = Array.isArray(c.shared) ? c.shared : [];
+    const done = checks.filter((x) => x.done).length;
+    const { open: openIssues, fixed: fixedIssues } = issueCounts(c);
+    const colors = String(c.color || '').split('/').map((col) => `<span class="dot" title="${esc(col)}" style="background:var(${COLOR_VAR[col] || '--c-white'})"></span>`).join('');
+    const st = normStatus(c.status);
+    const texts = [['特徴', c.feature], ['メイン効果', c.effect], ['進化元効果', c.evoEffect], ['セキュリティ効果', c.securityEffect]].filter(([, v]) => v && v !== 'なし');
+    const checkList = checks.length
+      ? `<ol class="checks">${checks.map((x, i) => {
+          const cis = Array.isArray(x.issues) ? x.issues : [];
+          const hasOpen = cis.some((y) => y.status === 'open');
+          const hasFixed = !hasOpen && cis.some((y) => y.status === 'fixed');
+          // 期待される挙動（text）を主表示。text が無い古いデータだけ parts を1行に連結して表示
+          const body = x.text ? x.text
+            : ['trigger', 'cond', 'action', 'dur', 'target'].map((k) => (x.parts && x.parts[k] || []).map((p) => p.text).join('・')).filter(Boolean).join(' ／ ');
+          const cls = 'chk' + (x.done ? ' is-done' : '') + (hasOpen ? ' has-open' : '') + (hasFixed && !x.done ? ' has-fixed' : '');
+          const ekey = c.no + '__' + x.id;
+          const editing = canWrite && editOpen.has(ekey);
+          const tags = (x.addedBy === 'user' ? '<span class="tag user">追加</span>' : '') + (x.editedAt ? '<span class="tag edited">編集済み</span>' : '');
+          const tools = canWrite
+            ? (editing
+              ? `<div class="editbox"><textarea id="ta-edit-${esc(ekey)}" aria-label="確認事項${i + 1}を編集">${esc(body)}</textarea><div class="row"><button type="button" class="btn" data-act="check-edit-save" data-card="${esc(c.no)}" data-id="${esc(x.id)}">保存</button><button type="button" class="btn ghost" data-act="check-edit-cancel" data-card="${esc(c.no)}" data-id="${esc(x.id)}">キャンセル</button><button type="button" class="mini danger${delArmed === ekey ? ' armed' : ''}" data-act="check-del" data-card="${esc(c.no)}" data-id="${esc(x.id)}">${delArmed === ekey ? '本当に削除する' : 'この確認事項を削除'}</button>${delArmed === ekey ? `<button type="button" class="mini" data-act="del-cancel" data-card="${esc(c.no)}">やめる</button>` : ''}</div></div>`
+              : `<div class="chk-tools">${tags}<button type="button" class="mini" data-act="check-edit-open" data-card="${esc(c.no)}" data-id="${esc(x.id)}">✎ 編集</button></div>`)
+            : (tags ? `<div class="chk-tools">${tags}</div>` : '');
+          // 詳細（編集・メモ・修正事項）の出し入れ。編集中は常に開く
+          const xNotes = Array.isArray(x.notes) ? x.notes : [];
+          const subOpen = editing || isChkOpen(c.no, x);
+          const nOpenI = cis.filter((y) => y.status === 'open').length;
+          const nFixedI = cis.filter((y) => y.status === 'fixed').length;
+          const counts = [xNotes.length ? `<span class="cntn">メモ${xNotes.length}</span>` : '', nOpenI ? `<span class="cnti">修正依頼${nOpenI}</span>` : '', nFixedI ? `<span class="cntf">再確認待ち${nFixedI}</span>` : '', (cis.length - nOpenI - nFixedI) ? `修正事項${cis.length - nOpenI - nFixedI}` : ''].filter(Boolean).join(' · ');
+          const toggle = `<button type="button" class="mini chk-toggle" data-act="chk-toggle" data-card="${esc(c.no)}" data-id="${esc(x.id)}" aria-expanded="${subOpen}"><span class="caret" aria-hidden="true">▶</span>${subOpen ? '畳む' : '詳細'}${counts ? `（${counts}）` : ''}</button>`;
+          const subBody = subOpen
+            ? `${tools}${notesHtml(c, xNotes, x.id)}${issuesHtml(c, cis, x.id)}<div class="composers">${noteComposeHtml(c, x.id, '例: メインフェイズ開始時に発動するのはOK✅')}${composeHtml(c, x.id, 'この確認事項で気になった挙動・期待する挙動')}</div>`
+            : '';
+          return `<li class="${cls}">
+            <label class="chk-row"><input type="checkbox" class="cbox" data-act="check" data-card="${esc(c.no)}" data-id="${esc(x.id)}" ${x.done ? 'checked' : ''} ${canWrite ? '' : 'disabled'}><span class="tick" aria-hidden="true"></span><span class="chk-main"><b class="cnum">確認事項${i + 1}</b><span class="ctext">${esc(body)}</span>${groupTags(c, x)}</span>${hasOpen ? '<span class="flag">修正依頼</span>' : (x.done ? '<span class="flag ok">確認OK</span>' : (hasFixed ? '<span class="flag fixed">修正済み（再確認待ち）</span>' : ''))}</label>
+            <div class="chk-sub">${toggle}${subBody}</div>
+          </li>`;
+        }).join('')}</ol>`
+      : (Array.isArray(c.skipped) && c.skipped.length ? `<p class="empty">このカードの効果は、すべて他のカードで確認済みの組み合わせです。</p>` : `<p class="empty">まだ確認事項がありません。下の「＋ 確認事項を追加」から書くか、Claude に「確認事項を埋めて」と頼むと入ります。</p>`);
+    const addKey = c.no + '__newchk';
+    const addCheck = canWrite
+      ? `<details class="addcheck" data-compose="${esc(addKey)}" ${composeOpen.has(addKey) ? 'open' : ''}><summary>＋ 確認事項を追加</summary><div class="compose"><textarea id="ta-${esc(addKey)}" placeholder="期待される挙動を1文で（例: 相手のターンには発動しない）"></textarea><div class="row"><button type="button" class="btn" data-act="check-add" data-card="${esc(c.no)}">追加</button></div></div></details>`
+      : '';
+    const skippedList = Array.isArray(c.skipped) && c.skipped.length
+      ? `<div class="shared"><span class="meta">他のカードで確認済みの効果（確認不要）:</span> ${c.skipped.map((s) => `<span class="skip">${esc(s)}</span>`).join('')}</div>`
+      : '';
+    const sharedList = skippedList || (shared.length
+      ? `<div class="shared"><span class="meta">他のカードで確認する共通の挙動:</span> ${shared.map((s) => `<a href="#" data-goto="${esc(s.ref)}" class="sref">${esc(s.label)}（${esc(s.ref)}）</a>`).join('、')}</div>`
+      : '');
+    const issueList = issuesHtml(c, issues, '');
+    const logList = log.length
+      ? `<ul class="log">${log.slice().reverse().map((x) => `<li><time>${esc(fmt(x.at))}</time><span>${esc(x.text)}</span></li>`).join('')}</ul>`
+      : `<p class="empty">修正ログはまだありません。</p>`;
+    const _allOk = isAllOk(c);
+    return `<details class="card st-${st}${_allOk ? ' all-ok' : ''}" data-card="${esc(c.no)}" style="--tc:${tstyle(c.theme).c}" ${openSet.has(c.no) ? 'open' : ''}>
+      <summary>
+        ${canWrite ? `<span class="drag" data-drag="${esc(c.no)}" title="ドラッグで並び替え" aria-hidden="true">⠿</span>` : ''}<span class="no">${esc(c.no)}</span><span class="cname">${esc(c.name)}</span>${c.addedBy === 'user' ? '<span class="tag added">追加</span>' : ''}
+        <span class="colors">${colors}</span>
+        <span class="meta">${esc(c.type || '')}${c.lv ? ' · Lv' + esc(c.lv) : ''}${c.feature ? ' · ' + esc(c.feature) : ''}</span>
+        <span class="right">${openIssues ? `<span class="badge">修正依頼 ${openIssues}</span>` : ''}${fixedIssues ? `<span class="badge fixed">再確認待ち ${fixedIssues}</span>` : ''}${checks.length ? `<span class="ring" title="確認済み ${done}/${checks.length}"><span class="rbar"><i style="width:${(done / checks.length) * 100}%"></i></span><span class="prog">${done}/${checks.length}</span></span>` : ''}${_allOk ? '<span class="okstamp">✓ すべてOK</span>' : `<span class="pill s-${st}">${esc((STATUS.find((s) => s.id === st) || STATUS[0]).label)}</span>`}</span>
+      </summary>
+      <div class="body">
+        ${canWrite ? `<div class="statusbar" role="group" aria-label="ステータス"><span class="meta">ステータス</span>${STATUS.map((s) => `<button type="button" class="seg s-${s.id}${s.id === st ? ' on' : ''}" data-act="status" data-card="${esc(c.no)}" data-status="${s.id}" aria-pressed="${s.id === st}">${esc(s.label)}</button>`).join('')}<span class="reorder" role="group" aria-label="並び順"><button type="button" class="mini" data-act="move-up" data-card="${esc(c.no)}" aria-label="上へ">↑ 上へ</button><button type="button" class="mini" data-act="move-down" data-card="${esc(c.no)}" aria-label="下へ">↓ 下へ</button></span><label class="movetheme" for="mv-${esc(c.no)}"><span class="meta">テーマ</span><select id="mv-${esc(c.no)}" data-move-card="${esc(c.no)}" aria-label="このカードのテーマ">${themes.map((t) => `<option value="${esc(t.id)}"${t.id === c.theme ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="_other"${themes.some((t) => t.id === c.theme) ? '' : ' selected'}>未分類</option></select></label></div>` : ''}
+        <div class="texts"><dl>${texts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') || '<dt>効果</dt><dd>なし</dd>'}</dl></div>
+        ${testCardsHtml(c)}
+        <details class="block chkblock" data-chkblock="${esc(c.no)}" ${blockClosed.has(c.no) ? '' : 'open'}><summary><h3><span class="hi" aria-hidden="true">✅</span>確認するべき事項 ${checks.length ? `<span class="prog">${done}/${checks.length}</span>` : ''}${openIssues ? `<span class="badge">修正依頼 ${openIssues}</span>` : ''}</h3></summary>${checks.length > 1 ? `<div class="chkall"><button type="button" class="mini" data-act="chk-all-open" data-card="${esc(c.no)}">すべて開く</button><button type="button" class="mini" data-act="chk-all-close" data-card="${esc(c.no)}">すべて畳む</button></div>` : ''}${checkList}${addCheck}${sharedList}</details>
+        <div class="block"><h3><span class="hi" aria-hidden="true">📌</span>メモ <span class="meta">（確認できたこと・気づきなど。ステータスは変わりません）</span></h3>${notesHtml(c, Array.isArray(c.notes) ? c.notes : [], '')}${noteComposeHtml(c, '', 'カード全体についてのメモ')}</div>
+        <div class="block"><h3><span class="hi" aria-hidden="true">📝</span>その他の修正事項 <span class="meta">（どの確認事項にも当てはまらないもの）</span></h3>${issueList}${composeHtml(c, '', '確認事項以外で気になった挙動')}</div>
+        ${canWrite ? `<div class="removebar"><span class="meta">${cardDelArmed === c.no ? 'このカードの確認事項・修正事項・ログもすべて消えます' : '確認できないカードなどは台帳から外せます'}</span><button type="button" class="mini danger${cardDelArmed === c.no ? ' armed' : ''}" data-act="card-del" data-card="${esc(c.no)}">${cardDelArmed === c.no ? '本当に台帳から外す' : '🗑 台帳から外す'}</button>${cardDelArmed === c.no ? `<button type="button" class="mini" data-act="card-del-cancel" data-card="${esc(c.no)}">やめる</button>` : ''}</div>` : ''}
+        <details class="block chkblock logblock" data-logblock="${esc(c.no)}" ${logOpen.has(c.no) ? 'open' : ''}><summary><h3><span class="hi" aria-hidden="true">🛠️</span>修正ログ ${log.length ? `<span class="prog">${log.length}件</span>` : ''}${log.length ? `<span class="meta">最新 ${esc(fmt(log[log.length - 1].at))}</span>` : ''}</h3></summary>${logList}</details>
+      </div>
+    </details>`;
+  }
+
+  let dragState = null, renderPending = false;
+  function renderList() {
+    if (dragState) { renderPending = true; return; }
+    if (!themes.length && !Object.keys(cards).length) {
+      $('list').innerHTML = '<div class="notice">まだカードが登録されていません。Claude がデータを投入するとここに表示されます。</div>';
+      return;
+    }
+    const known = new Set(themes.map((t) => t.id));
+    const extra = otherCards();
+    const groups = themes.map((t) => ({ t, cs: themeCards(t) })).concat(extra.length ? [{ t: { id: '_other', name: '未分類', desc: '' }, cs: extra }] : []);
+    const html = groups.map(({ t, cs }) => {
+      const shown = cs.filter(matches);
+      if (!shown.length) return '';
+      const ts = tstyle(t.id);
+      const ok = cs.filter(isAllOk).length;
+      const complete = cs.length > 0 && ok === cs.length;
+      return `<section class="theme${complete ? ' complete' : ''}" id="t-${esc(t.id)}" style="--tc:${ts.c}"><div class="thead"><span class="ticon" aria-hidden="true">${complete ? '✅' : ts.e}</span><div><h2>${esc(t.name)}</h2>${t.desc ? `<p>${esc(t.desc)}</p>` : ''}</div><span class="tstat">${complete ? '✅ テーマ完了・' + cs.length + '枚すべてOK' : 'すべてOK ' + ok + ' / ' + cs.length}</span></div><div class="cards">${shown.map(cardHtml).join('')}</div></section>`;
+    }).join('');
+    $('list').innerHTML = html || '<div class="notice">条件に合うカードがありません。</div>';
+    activeTheme = ''; updateActiveTheme();
+  }
+
+  function renderAddForm() {
+    const box = $('addcard'); if (!box) return;
+    box.hidden = !canWrite || !db;
+    const sel = $('ac-theme'); if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = themes.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('') + '<option value="_other">未分類</option>';
+    if (cur) sel.value = cur;
+  }
+  function renderAll() { renderSummary(); renderNav(); renderList(); renderAddForm(); }
+
+  // 1枚分の書き込み（同じカードへの書き込みは直列化）
+  const queues = {};
+  function write(no, patch) {
+    if (!db) return Promise.resolve();
+    const prev = queues[no] || Promise.resolve();
+    const p = prev.then(() => db.doc('cards/' + no).update(patch)).catch((e) => {
+      if (e && e.code === 'invalid_argument') { canWrite = false; renderAll(); toast('このページでは書き込みできません'); }
+      else toast('保存できませんでした。もう一度お試しください');
+    });
+    queues[no] = p; return p;
+  }
+
+  // ===== ドラッグで並び替え（マウス・タッチ共通。つまみ「⠿」を押したまま動かす） =====
+  function clearDropMarks() { document.querySelectorAll('details.card.drop-before,details.card.drop-after').forEach((el) => el.classList.remove('drop-before', 'drop-after')); }
+  let dragScrollRaf = 0;
+  function dragAutoScroll() {
+    if (!dragState) { dragScrollRaf = 0; return; }
+    const y = dragState.y, edge = 70, h = window.innerHeight;
+    const v = y < edge ? -Math.ceil((edge - y) / 6) : y > h - edge ? Math.ceil((y - (h - edge)) / 6) : 0;
+    if (v) { window.scrollBy(0, v); dragOver(dragState.x, dragState.y); }
+    dragScrollRaf = requestAnimationFrame(dragAutoScroll);
+  }
+  function dragOver(x, y) {
+    if (!dragState) return;
+    clearDropMarks();
+    dragState.target = null;
+    const el = document.elementFromPoint(x, y);
+    const cardEl = el && el.closest('details.card');
+    if (!cardEl || cardEl === dragState.el) return;
+    if (cardEl.closest('section.theme') !== dragState.section) return; // テーマをまたぐ移動は「テーマ」の欄で
+    const r = cardEl.getBoundingClientRect();
+    const before = y < r.top + r.height / 2;
+    cardEl.classList.add(before ? 'drop-before' : 'drop-after');
+    dragState.target = cardEl.dataset.card; dragState.before = before;
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.drag[data-drag]');
+    if (!h || !canWrite || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const el = h.closest('details.card'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    try { h.setPointerCapture(e.pointerId); } catch (_) {}
+    dragState = { no: h.dataset.drag, el, section: el.closest('section.theme'), x: e.clientX, y: e.clientY, target: null, before: true, handle: h, id: e.pointerId };
+    el.classList.add('dragging'); document.body.classList.add('is-dragging');
+    if (!dragScrollRaf) dragScrollRaf = requestAnimationFrame(dragAutoScroll);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!dragState || e.pointerId !== dragState.id) return;
+    e.preventDefault();
+    dragState.x = e.clientX; dragState.y = e.clientY;
+    dragOver(e.clientX, e.clientY);
+  }, { passive: false });
+  function endDrag(commit) {
+    if (!dragState) return;
+    const st = dragState; dragState = null;
+    clearDropMarks(); st.el.classList.remove('dragging'); document.body.classList.remove('is-dragging');
+    if (dragScrollRaf) { cancelAnimationFrame(dragScrollRaf); dragScrollRaf = 0; }
+    if (commit && st.target) reorderTo(cards[st.no], cards[st.target], st.before);
+    else if (renderPending) { renderPending = false; renderList(); }
+    renderPending = false;
+  }
+  document.addEventListener('pointerup', (e) => { if (dragState && e.pointerId === dragState.id) endDrag(true); });
+  document.addEventListener('pointercancel', (e) => { if (dragState && e.pointerId === dragState.id) endDrag(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dragState) endDrag(false); });
+
+  document.addEventListener('click', (e) => {
+    // つまみ（⠿）を押してもカードが開閉しないように
+    if (e.target.closest('.drag[data-drag]')) { e.preventDefault(); return; }
+    const chip = e.target.closest('[data-f]');
+    if (chip) { filter = chip.dataset.f; try { localStorage.setItem('bl-filter', filter); } catch (_) {} renderFilters(); renderList(); return; }
+    const go = e.target.closest('[data-goto]');
+    if (go) {
+      e.preventDefault();
+      const no = go.dataset.goto; openSet.add(no); saveOpen();
+      if (filter !== 'all') { filter = 'all'; renderFilters(); }
+      query = ''; $('q').value = ''; renderList();
+      const el = document.querySelector('details.card[data-card="' + no + '"]');
+      if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); }
+      return;
+    }
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const c = cards[b.dataset.card]; if (!c) return;
+    // ===== 確認事項の出し入れ（表示だけ。データは書き換えない） =====
+    if (b.dataset.act === 'chk-toggle') {
+      const x = (Array.isArray(c.checks) ? c.checks : []).find((y) => y.id === b.dataset.id); if (!x) return;
+      chkOpen[c.no + '__' + x.id] = !isChkOpen(c.no, x); saveChkOpen(); renderList();
+      const nb = document.querySelector(`button[data-act="chk-toggle"][data-card="${CSS.escape(c.no)}"][data-id="${CSS.escape(x.id)}"]`);
+      if (nb) nb.focus();
+      return;
+    }
+    if (b.dataset.act === 'chk-all-open' || b.dataset.act === 'chk-all-close') {
+      const v = b.dataset.act === 'chk-all-open';
+      (Array.isArray(c.checks) ? c.checks : []).forEach((x) => { chkOpen[c.no + '__' + x.id] = v; });
+      saveChkOpen(); renderList();
+      return;
+    }
+    if (b.dataset.act === 'move-up' || b.dataset.act === 'move-down') { moveCard(c, b.dataset.act === 'move-up' ? -1 : 1); return; }
+    if (b.dataset.act === 'card-del-cancel') { cardDelArmed = ''; renderList(); return; }
+    // 「本当に削除」を取りやめる（テストに使うカード・確認事項・メモ）
+    if (b.dataset.act === 'del-cancel') { tcDelArmed = ''; delArmed = ''; noteDelArmed = ''; renderList(); return; }
+    if (b.dataset.act === 'card-del') {
+      if (cardDelArmed !== c.no) { cardDelArmed = c.no; renderList(); return; }
+      cardDelArmed = '';
+      openSet.delete(c.no); saveOpen();
+      db.doc('cards/' + c.no).delete().then(() => toast('「' + (c.name || c.no) + '」を台帳から外しました'))
+        .catch(() => toast('外せませんでした。もう一度お試しください'));
+      return;
+    }
+    // ===== テストに使うカードの削除（2回押しで削除） =====
+    if (b.dataset.act === 'tc-del') {
+      const idx = parseInt(b.dataset.idx, 10);
+      const tcs = Array.isArray(c.testCards) ? c.testCards : [];
+      if (isNaN(idx) || !tcs[idx]) return;
+      const tkey = c.no + '__' + idx;
+      if (tcDelArmed !== tkey) { tcDelArmed = tkey; renderList(); return; }
+      tcDelArmed = '';
+      const removed = tcs[idx];
+      write(c.no, { testCards: tcs.filter((_, k) => k !== idx), updatedAt: nowIso() }).then(() => toast('「' + (removed.name || removed.no) + '」をテストに使うカードから外しました'));
+      return;
+    }
+    if (b.dataset.act === 'status') {
+      if (normStatus(c.status) === b.dataset.status) return;
+      write(c.no, { status: b.dataset.status, updatedAt: nowIso() }).then(() => toast('ステータスを「' + ((STATUS.find((s) => s.id === b.dataset.status) || {}).label || '') + '」にしました'));
+      return;
+    }
+    // ===== メモの追加・削除（ステータスは変えない） =====
+    if (b.dataset.act && b.dataset.act.startsWith('note-')) {
+      const nCheckId = b.dataset.check || '';
+      const nEkey = c.no + '__note__' + (nCheckId || 'card') + '__' + (b.dataset.id || '');
+      if (b.dataset.act === 'note-edit-open') { editOpen.add(nEkey); noteDelArmed = ''; renderList(); const ta = document.getElementById('ta-nedit-' + nEkey); if (ta) ta.focus(); return; }
+      if (b.dataset.act === 'note-edit-cancel') { editOpen.delete(nEkey); renderList(); return; }
+      const nChecks = (Array.isArray(c.checks) ? c.checks : []).map((x) => Object.assign({}, x, { notes: (Array.isArray(x.notes) ? x.notes : []).slice() }));
+      const nCard = (Array.isArray(c.notes) ? c.notes : []).slice();
+      const list = nCheckId ? (nChecks.find((x) => x.id === nCheckId) || {}).notes : nCard;
+      if (!list) return;
+      const save = (msg) => write(c.no, Object.assign(nCheckId ? { checks: nChecks } : { notes: nCard }, { updatedAt: nowIso(), status: autoStatus(c, nCheckId ? nChecks : null, { touched: true }) })).then(() => msg && toast(msg));
+      if (b.dataset.act === 'note-edit-save') {
+        const ta = document.getElementById('ta-nedit-' + nEkey);
+        const text = (ta && ta.value || '').trim();
+        if (!text) { toast('メモを入力してください'); return; }
+        const k = list.findIndex((x) => x.id === b.dataset.id); if (k === -1) return;
+        list[k] = Object.assign({}, list[k], { text, editedAt: nowIso() });
+        editOpen.delete(nEkey);
+        save('メモを保存しました');
+        return;
+      }
+      if (b.dataset.act === 'note-add') {
+        const key = c.no + '__note__' + (nCheckId || 'card');
+        const ta = document.getElementById('ta-' + key);
+        const text = (ta && ta.value || '').trim();
+        if (!text) { toast('メモを入力してください'); return; }
+        list.push({ id: rid(), text, at: nowIso() });
+        ta.value = ''; composeOpen.delete(key);
+        save('メモを追加しました');
+      } else {
+        const nkey = c.no + '__' + (nCheckId || 'card') + '__' + b.dataset.id;
+        if (noteDelArmed !== nkey) { noteDelArmed = nkey; renderList(); return; }
+        const k = list.findIndex((x) => x.id === b.dataset.id); if (k === -1) return;
+        list.splice(k, 1); noteDelArmed = '';
+        save('メモを削除しました');
+      }
+      return;
+    }
+    // ===== 確認事項の編集・追加・削除 =====
+    if (b.dataset.act && b.dataset.act.startsWith('check-')) {
+      const id = b.dataset.id || '';
+      const ekey = c.no + '__' + id;
+      const curChecks = Array.isArray(c.checks) ? c.checks : [];
+      if (b.dataset.act === 'check-edit-open') { editOpen.add(ekey); delArmed = ''; chkOpen[ekey] = true; saveChkOpen(); renderList(); const ta = document.getElementById('ta-edit-' + ekey); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return; }
+      if (b.dataset.act === 'check-edit-cancel') { editOpen.delete(ekey); if (delArmed === ekey) delArmed = ''; renderList(); return; }
+      if (b.dataset.act === 'check-edit-save') {
+        const ta = document.getElementById('ta-edit-' + ekey);
+        const text = (ta && ta.value || '').trim();
+        if (!text) { toast('確認事項を入力してください'); return; }
+        const checks = curChecks.map((x) => x.id === id ? Object.assign({}, x, { text, editedAt: nowIso() }) : x);
+        editOpen.delete(ekey); delArmed = '';
+        write(c.no, { checks, updatedAt: nowIso(), status: autoStatus(c, checks) }).then(() => toast('確認事項を保存しました'));
+        return;
+      }
+      if (b.dataset.act === 'check-del') {
+        // 1回目は「本当に削除する」に切り替えるだけ。2回目で削除（ブラウザの確認ダイアログは使えないため）
+        if (delArmed !== ekey) { delArmed = ekey; renderList(); return; }
+        const checks = curChecks.filter((x) => x.id !== id);
+        editOpen.delete(ekey); delArmed = '';
+        write(c.no, { checks, updatedAt: nowIso(), status: autoStatus(c, checks) }).then(() => toast('確認事項を削除しました'));
+        return;
+      }
+      if (b.dataset.act === 'check-add') {
+        const key = c.no + '__newchk';
+        const ta = document.getElementById('ta-' + key);
+        const text = (ta && ta.value || '').trim();
+        if (!text) { toast('確認事項を入力してください'); return; }
+        // ID は既存と重ならない連番（c1, c2, …）
+        const maxN = curChecks.reduce((m, x) => { const n = parseInt(String(x.id || '').replace(/^c/, ''), 10); return isNaN(n) ? m : Math.max(m, n); }, 0);
+        const checks = curChecks.concat([{ id: 'c' + (maxN + 1), done: false, issues: [], parts: {}, text, addedBy: 'user', addedAt: nowIso() }]);
+        ta.value = ''; composeOpen.delete(key);
+        // 確認事項が増えたので、全て✅でなくなれば挙動OKから確認中に戻る（autoStatus）
+        const patch = { checks, updatedAt: nowIso(), status: autoStatus(c, checks, { touched: true }) };
+        write(c.no, patch).then(() => toast('確認事項を追加しました'));
+        return;
+      }
+      return;
+    }
+    const checkId = b.dataset.check || '';
+    // 対象の修正事項リスト（確認事項ごと or カード全体）を複製して編集し、そのフィールドだけ書き戻す
+    const checks = (Array.isArray(c.checks) ? c.checks : []).map((x) => Object.assign({}, x, { issues: (Array.isArray(x.issues) ? x.issues : []).map((y) => Object.assign({}, y)) }));
+    const cardIssues = (Array.isArray(c.issues) ? c.issues : []).map((x) => Object.assign({}, x));
+    const target = checkId ? (checks.find((x) => x.id === checkId) || {}).issues : cardIssues;
+    if (!target) return;
+    // 修正事項を追加・編集・「まだ直っていない」にしたら、その確認事項はまだOKではないので✅を外す
+    let unTicked = null;
+    if (checkId && ['issue-add', 'issue-edit-save', 'issue-reopen'].includes(b.dataset.act)) {
+      const tc = checks.find((x) => x.id === checkId); if (tc) { if (tc.done) unTicked = tc; tc.done = false; delete tc.autoBy; delete tc.autoCheck; delete tc.autoAt; }
+    }
+    if (unTicked) propagateGroup(c, unTicked, false);
+    const commit = (extra) => write(c.no, Object.assign(checkId ? { checks } : { issues: cardIssues }, { updatedAt: nowIso() }, extra || {}));
+    const iEkey = c.no + '__iss__' + (checkId || 'card') + '__' + (b.dataset.id || '');
+    if (b.dataset.act === 'issue-edit-open') { editOpen.add(iEkey); renderList(); const ta = document.getElementById('ta-iedit-' + iEkey); if (ta) ta.focus(); return; }
+    if (b.dataset.act === 'issue-edit-cancel') { editOpen.delete(iEkey); renderList(); return; }
+    if (b.dataset.act === 'issue-edit-save') {
+      // 文面だけ書き換える（ステータス・Claude の返信はそのまま）
+      const ta = document.getElementById('ta-iedit-' + iEkey);
+      const text = (ta && ta.value || '').trim();
+      if (!text) { toast('修正事項を入力してください'); return; }
+      const it = target.find((x) => x.id === b.dataset.id); if (!it) return;
+      it.text = text; it.editedAt = nowIso();
+      // 編集したら改めて修正依頼（未対応）にする（Claude の返信は残す）
+      it.status = 'open';
+      editOpen.delete(iEkey);
+      commit({ status: autoStatus(c, checks, { touched: true }) }).then(() => toast('修正事項を保存しました'));
+      return;
+    }
+    if (b.dataset.act === 'issue-add') {
+      const key = c.no + '__' + (checkId || 'card');
+      const ta = document.getElementById('ta-' + key);
+      const text = (ta && ta.value || '').trim();
+      if (!text) { toast('修正事項を入力してください'); return; }
+      target.push({ id: rid(), text, at: nowIso(), status: 'open' });
+      ta.value = ''; composeOpen.delete(key);
+      commit({ status: autoStatus(c, checks, { touched: true }) }).then(() => toast('修正事項を追加しました'));
+    } else if (b.dataset.act === 'issue-del') {
+      const k = target.findIndex((x) => x.id === b.dataset.id); if (k === -1) return;
+      target.splice(k, 1); commit();
+    } else if (b.dataset.act === 'issue-done' || b.dataset.act === 'issue-reopen') {
+      const it = target.find((x) => x.id === b.dataset.id); if (!it) return;
+      it.status = b.dataset.act === 'issue-done' ? 'done' : 'open';
+      commit({ status: autoStatus(c, checks, { touched: true }) });
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches('input[data-act="check"]')) {
+      const c = cards[t.dataset.card]; if (!c) return;
+      const checks = (c.checks || []).map((x) => {
+        if (x.id !== t.dataset.id) return x;
+        // ✅を付けたら、その確認事項の「修正済み（再確認待ち）」の修正事項は「確認OK」にする
+        const issues = (Array.isArray(x.issues) ? x.issues : []).map((y) => (t.checked && y.status === 'fixed') ? Object.assign({}, y, { status: 'done' }) : y);
+        const nx = Object.assign({}, x, { done: t.checked, issues });
+        delete nx.autoBy; delete nx.autoCheck; delete nx.autoAt; // 手で付け外ししたら自動の印は外す
+        return nx;
+      });
+      const next = autoStatus(c, checks, { touched: true });
+      const changedX = checks.find((x) => x.id === t.dataset.id);
+      write(c.no, { checks, updatedAt: nowIso(), status: next }).then(() => {
+        const n = propagateGroup(c, changedX, t.checked);
+        if (n) toast(t.checked ? '同じ効果の確認事項（' + n + '枚）にも自動で✅を付けました' : '自動で付けた✅（' + n + '枚）も外しました');
+        else if (next === 'ok' && normStatus(c.status) !== 'ok') toast('全ての確認事項が✅になったので「挙動OK」にしました');
+      });
+    } else if (t.matches('select[data-act="status"]')) {
+      write(t.dataset.card, { status: t.value, updatedAt: nowIso() }).then(() => toast('ステータスを更新しました'));
+    }
+  });
+  document.addEventListener('toggle', (e) => {
+    const d = e.target; if (!d.matches) return;
+    if (d.matches('details.addissue, details.addcheck, details.addnote')) { if (d.open) composeOpen.add(d.dataset.compose); else composeOpen.delete(d.dataset.compose); return; }
+    if (d.matches('details.logblock')) { if (d.open) logOpen.add(d.dataset.logblock); else logOpen.delete(d.dataset.logblock); saveLogOpen(); return; }
+    if (d.matches('details.chkblock')) { if (d.open) blockClosed.delete(d.dataset.chkblock); else blockClosed.add(d.dataset.chkblock); saveBlockClosed(); return; }
+    if (!d.matches('details.card')) return;
+    if (d.open) openSet.add(d.dataset.card); else openSet.delete(d.dataset.card);
+    saveOpen();
+  }, true);
+  $('q').addEventListener('input', (e) => { query = e.target.value.trim(); renderList(); });
+  // カードのテーマを移動する（「その他」→「シャンバラ」等）
+  document.addEventListener('change', (e) => {
+    const sel = e.target.closest && e.target.closest('select[data-move-card]');
+    if (!sel || !canWrite) return;
+    const c = cards[sel.dataset.moveCard]; if (!c) return;
+    const to = sel.value;
+    if (to === c.theme) return;
+    const toName = (themes.find((t) => t.id === to) || { name: '未分類' }).name;
+    // 移動先では一番後ろに並べる
+    const destList = themes.some((t) => t.id === to) ? themeCards({ id: to }) : otherCards();
+    const lastOrder = destList.reduce((m, x) => (typeof x.order === 'number' && x.order > m ? x.order : m), -1);
+    write(c.no, { theme: to, order: Math.max(lastOrder + 1, 1e9), updatedAt: nowIso() }).then(() => {
+      toast('「' + (c.name || c.no) + '」を「' + toName + '」に移動しました');
+      // 移動先のテーマでカードを開いたまま表示する
+      setTimeout(() => { const el = document.querySelector('details.card[data-card="' + CSS.escape(c.no) + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 300);
+    });
+  });
+  $('ac-save').addEventListener('click', () => {
+    if (!db || !canWrite) return;
+    const no = $('ac-no').value.trim().toUpperCase();
+    const name = $('ac-name').value.trim();
+    if (!no || !name) { toast('カードNoとカード名を入力してください'); return; }
+    if (!/^[A-Z0-9_.~:@+-]{1,60}$/.test(no)) { toast('カードNoは英数字とハイフンで入力してください（例: EX12-078）'); return; }
+    if (cards[no]) { toast(no + ' はもう台帳にあります'); return; }
+    const t = (v) => v.trim();
+    const doc = {
+      no, name, theme: $('ac-theme').value || '_other', type: $('ac-type').value, color: t($('ac-color').value), lv: t($('ac-lv').value), feature: t($('ac-feature').value),
+      effect: t($('ac-effect').value), evoEffect: t($('ac-evo').value), securityEffect: t($('ac-sec').value),
+      status: 'todo', checks: [], issues: [], notes: [], log: [], addedBy: 'user', updatedAt: nowIso(),
+    };
+    const btn = $('ac-save'); btn.disabled = true;
+    db.doc('cards/' + no).set(doc).then(() => {
+      ['ac-no', 'ac-name', 'ac-color', 'ac-lv', 'ac-feature', 'ac-effect', 'ac-evo', 'ac-sec'].forEach((id) => { $(id).value = ''; });
+      openSet.add(no); saveOpen();
+      toast('「' + name + '」を台帳に追加しました');
+    }).catch(() => toast('追加できませんでした。もう一度お試しください')).finally(() => { btn.disabled = false; });
+  });
+
+  renderFilters();
+
+  (async () => {
+    // パスワードが通ると、Firebase の台帳の場所につないだ db が届く（ページ下の module）
+    db = await window.__ledgerDbP;
+    if (!db) { $('list').innerHTML = '<div class="notice">データを読み込めませんでした。ページを開き直してください。</div>'; return; }
+    db.doc('meta/info').onSnapshot((snap) => {
+      const d = snap.exists ? snap.data() : null;
+      themes = d && Array.isArray(d.themes) ? d.themes : [];
+      renderAll();
+    }, () => {});
+    db.collection('cards').onSnapshot((snap) => {
+      const next = {};
+      snap.docs.forEach((doc) => { const d = doc.data(); if (d) next[doc.id] = Object.assign({ no: doc.id }, d); });
+      // 入力中のテキストを保ったまま再描画する
+      const drafts = {};
+      document.querySelectorAll('textarea[id^="ta-"]').forEach((ta) => { if (ta.value) drafts[ta.id] = ta.value; });
+      const focusId = document.activeElement && document.activeElement.id;
+      cards = next; renderAll();
+      Object.entries(drafts).forEach(([id, v]) => { const ta = document.getElementById(id); if (ta) ta.value = v; });
+      if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
+    }, () => { $('list').innerHTML = '<div class="notice">データの読み込みが止まりました。ページを開き直してください。</div>'; });
+  })();
+})();
+</script>
+
+<script type="module">
+// ===== Firebase Realtime Database につなぐ（パスワードから計算した場所 ledger/<key> に台帳を置く） =====
+// パスワードそのものはどこにも保存しない。場所は「パスワードの SHA-256」なので、パスワードを知らない人はデータに届かない
+// （データベースのルールで ledger の一覧は読めず、ledger/<64文字> だけ読み書きできる）
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+import { getDatabase, ref, update, set, remove, onValue, get } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCdb4gErcaGQy8xmWKPUpHF5gU60VVRTZA",
+  authDomain: "digimon-tcg-app.firebaseapp.com",
+  databaseURL: "https://digimon-tcg-app-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "digimon-tcg-app",
+};
+const app = initializeApp(firebaseConfig, 'ledger');
+const rdb = getDatabase(app);
+const KEY_STORE = 'bl-key';
+const clean = (o) => JSON.parse(JSON.stringify(o));
+
+// claude.ai のデータベースと同じ形（doc().update/set/delete/onSnapshot, collection().onSnapshot）
+function makeDb(base) {
+  return {
+    doc(path) {
+      const r = ref(rdb, base + '/' + path);
+      return {
+        update: (p) => update(r, clean(p)),
+        set: (d) => set(r, clean(d)),
+        delete: () => remove(r),
+        onSnapshot: (ok, ng) => onValue(r, (snap) => ok({ exists: snap.exists(), data: () => snap.val() }), ng),
+      };
+    },
+    collection(path) {
+      const r = ref(rdb, base + '/' + path);
+      return {
+        onSnapshot: (ok, ng) => onValue(r, (snap) => {
+          const v = snap.val() || {};
+          ok({ docs: Object.keys(v).map((id) => ({ id, data: () => v[id] })) });
+        }, ng),
+      };
+    },
+  };
+}
+
+async function keyOf(pw) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('digimon-ledger:v1:' + pw));
+  return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function tryKey(key) {
+  try {
+    const snap = await get(ref(rdb, 'ledger/' + key + '/meta/info'));
+    return snap.exists();
+  } catch (_) { return false; }
+}
+function open(key) {
+  document.getElementById('gate').hidden = true;
+  document.getElementById('ledger-wrap').hidden = false;
+  window.__ledgerDbResolve(makeDb('ledger/' + key));
+}
+
+const form = document.getElementById('gate-form');
+const err = document.getElementById('gate-err');
+const btn = document.getElementById('gate-btn');
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = document.getElementById('gate-pw').value;
+  if (!pw) return;
+  btn.disabled = true; err.textContent = '確認しています…';
+  const key = await keyOf(pw);
+  if (await tryKey(key)) {
+    err.textContent = '';
+    try { if (document.getElementById('gate-rem').checked) localStorage.setItem(KEY_STORE, key); else localStorage.removeItem(KEY_STORE); } catch (_) {}
+    open(key);
+  } else {
+    err.textContent = 'パスワードが違います';
+    btn.disabled = false;
+  }
+});
+document.getElementById('logout').addEventListener('click', () => {
+  try { localStorage.removeItem(KEY_STORE); } catch (_) {}
+  location.reload();
+});
+
+// このブラウザで覚えていれば、そのまま開く
+(async () => {
+  let saved = null;
+  try { saved = localStorage.getItem(KEY_STORE); } catch (_) {}
+  if (saved && await tryKey(saved)) { open(saved); return; }
+  if (saved) { try { localStorage.removeItem(KEY_STORE); } catch (_) {} }
+  document.getElementById('gate-pw').focus();
+})();
+</script>
+
+
+</body></html>

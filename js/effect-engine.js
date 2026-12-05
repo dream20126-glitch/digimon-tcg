@@ -9750,6 +9750,13 @@ if (typeof window !== 'undefined') {
       if (_ruleNowAgain.length > 0) { const nx = _ruleNowAgain.splice(0); window._runRuleDestroyCheckNow(() => nx.forEach(f => { try { f && f(); } catch (_) {} })); }
     };
     const b = window._lastBattleState;
+    // ルールチェック: 自分のデジモンで DP が0以下のものは全て消滅させる。相手の「相手のデジモン全てをDP-」（継続する全体処理）を
+    // 受け取った時点でいたデジモンには消滅の印を付けていない（相手の端末が頼んでくる）ので、頼まれたここで付ける
+    // （スサノオモン EX12-076 で DP-5000 になったガルルモンが消滅しなかった）
+    if (b) (b.player.battleArea || []).forEach((c) => {
+      if (c && !c._pendingDestroy && !c._destroyInProgress && (!c.type || c.type === 'デジモン' || c.type === 'デュアル')
+          && c.dp != null && c.dp !== '' && (parseInt(c.dp, 10) || 0) <= 0) c._pendingDestroy = true;
+    });
     const has = !!(b && ['player', 'ai'].some(sd => (b[sd].battleArea || []).some(c => c && c._pendingDestroy)));
     if (b) b._dp0HeldForAttack = false;
     // 相手の効果が終わった知らせなので、相手の効果で DP0 になったデジモンの保留を外す
@@ -21879,32 +21886,47 @@ function executeRecipeStep(step, ctx, store, callback) {
           break;
         }
         const _esPay = step.cost_free ? null : Math.max(0, _cardPlayCostOf(_esCands[0]) + _effectPlayCostDelta(step, ctx));
-        const _esDo = (chosen) => {
-          if (!chosen) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); callback(); return; }
+        const _esDo = (chosen, done) => {
+          done = done || callback;
+          if (!chosen) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); done(); return; }
           const _esZ = _esZoneOf.get(chosen) || 'evo_source';
           if (_esZ === 'evo_source') {
             const _esH = _esHolderOf.get(chosen) || _esHost;
             const _si = _esH && Array.isArray(_esH.stack) ? _esH.stack.indexOf(chosen) : -1;
-            if (_si === -1) { callback(); return; }
+            if (_si === -1) { done(); return; }
             _esH.stack.splice(_si, 1);
             ctx.addLog && ctx.addLog('🌟 「' + _esH.name + '」の進化元から「' + chosen.name + '」を登場');
           } else {
             const _zi = (_esOwnP[_esZ] || []).indexOf(chosen);
-            if (_zi === -1) { callback(); return; }
+            if (_zi === -1) { done(); return; }
             _esOwnP[_esZ].splice(_zi, 1);
             ctx.addLog && ctx.addLog('🌟 ' + (_esZ === 'hand' ? '手札' : 'トラッシュ') + 'から「' + chosen.name + '」を登場');
           }
           _summonCardFromEffect(chosen, ctx, { payCost: step.cost_free ? null : Math.max(0, _cardPlayCostOf(chosen) + _effectPlayCostDelta(step, ctx)),
             enterSuspended: !!step.enter_suspended, skipOnPlay: !!step.skip_on_play }, () => {
             if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
-            callback();
+            done();
           });
         };
+        // 「〜カード2枚を登場できる」（対象の :N。セイテンゴクウモン EX12-048 の「進化元からLv.5の〜2枚」）: N 枚まで選んで順に登場させる。
+        // 以前は枚数を見ずに1枚しか選べなかった
+        const _esN = (() => { const m = /:(\d+)$/.exec(String(step.target || '')); return m ? Math.max(1, parseInt(m[1], 10) || 1) : 1; })();
+        const _esDoMany = (list) => {
+          const arr = (Array.isArray(list) ? list : []).filter(Boolean);
+          if (arr.length === 0) { _esDo(null); return; }
+          let k = 0;
+          const next = () => { if (k >= arr.length) { callback(); return; } _esDo(arr[k++], next); };
+          next();
+        };
         const _esAllEvo = _esCands.every((c) => _esZoneOf.get(c) === 'evo_source');
-        if (ctx.side === 'ai' || (_esCands.length === 1 && !step.optional && _esAllEvo)) { _esDo(_esCands[0]); break; }
+        if (ctx.side === 'ai') { _esDoMany(_esCands.slice(0, _esN)); break; }
+        if (_esN <= 1 && _esCands.length === 1 && !step.optional && _esAllEvo) { _esDo(_esCands[0]); break; }
         void _esPay;
-        showTrashCardPicker(_esCands, 1, _pickOptional(ctx, step, !!step.optional), _esAllEvo ? '🌟 進化元から登場させるカードを選んでください' : '🌟 登場させるカードを選んでください', (picked) => _esDo(picked && picked[0]), _esCands,
-          _esAllEvo ? undefined : { labelOf: (c) => ({ hand: '手札', trash: 'トラッシュ', evo_source: '進化元' })[_esZoneOf.get(c)] || '' });
+        const _esWant = Math.min(_esN, _esCands.length);
+        showTrashCardPicker(_esCands, _esWant, _pickOptional(ctx, step, !!step.optional),
+          (_esAllEvo ? '🌟 進化元から登場させるカードを選んでください' : '🌟 登場させるカードを選んでください') + (_esWant > 1 ? '（' + _esWant + '枚まで）' : ''),
+          (picked) => _esDoMany(picked), _esCands,
+          Object.assign(_esWant > 1 ? { upTo: true } : {}, _esAllEvo ? {} : { labelOf: (c) => ({ hand: '手札', trash: 'トラッシュ', evo_source: '進化元' })[_esZoneOf.get(c)] || '' }));
         break;
       }
       // Security effect: summon self (tamer/digimon) to field at no cost

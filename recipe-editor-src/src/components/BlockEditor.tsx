@@ -7549,7 +7549,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           onChange={(v) => updateEffect({ evolveInto: v === 'self_card' ? 'self_card' : undefined })}
                           accentColor="#1976d2"
                         />
-                        {into === 'self_card' && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未実装</span>}
+
                       </div>
                     );
                   })()}

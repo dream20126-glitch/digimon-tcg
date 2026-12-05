@@ -10801,8 +10801,10 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
         const chain: ConditionChainEntry[] = (step.conditionChain && step.conditionChain.length > 1)
           ? step.conditionChain
           : [{ conditions: step.conditions || [] }];
+        // 共通条件（AND/OR でつないだ全部の条件欄に AND で付く。「タイプ 全カード」等）。条件欄が1つに戻ったら、その欄にまとめる
+        const common: ConditionPair[] = step.commonConditions || [];
         const setChain = (next: ConditionChainEntry[]) => {
-          if (next.length <= 1) onChange({ conditions: (next[0] && next[0].conditions) || [], conditionChain: undefined });
+          if (next.length <= 1) onChange({ conditions: [...(chain.length > 1 ? common : []), ...((next[0] && next[0].conditions) || [])], conditionChain: undefined, ...(chain.length > 1 ? { commonConditions: undefined } : {}) });
           else onChange({ conditionChain: next, conditions: [] });
         };
         const updateEntry = (ei: number, patch: Partial<ConditionChainEntry>) => {
@@ -10812,6 +10814,21 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
         };
         return (
           <div style={{ marginTop: 8 }}>
+            {chain.length > 1 && (
+              <div style={{ marginBottom: 8, paddingBottom: 8, borderBottom: '1px dashed #90caf9' }}>
+                <ConditionsHybridEditor
+                  conditions={common}
+                  onChange={(next) => onChange({ commonConditions: next.length > 0 ? next : undefined })}
+                  dict={dict}
+                  title="共通条件"
+                  hint="（下の全部の条件欄に AND で付く。例: タイプ「全カード」）"
+                  theme="action"
+                  defaultSubject=""
+                  showSubjectSelector={false}
+                  attackContextActive={!!isAttackTrigger}
+                />
+              </div>
+            )}
             {chain.map((entry, ei) => (
               <div key={ei}>
                 {ei > 0 && (

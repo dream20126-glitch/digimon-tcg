@@ -144,8 +144,10 @@ function ruleFilter(rule: MiniStep, filterConds: ConditionPair[]): { filter: Rec
     if (rule.type && !f.type) f.type = rule.type;
     return { filter: f, orChain: false };
   }
+  // 共通条件（commonConditions）: どの区間にも AND で付ける（「全カード」等）
+  const common = Array.isArray(rule.commonConditions) ? rule.commonConditions : [];
   const fs = segs.map((s) => {
-    const f = condsToFilter(splitConds(s).filterConds);
+    const f = condsToFilter(splitConds([...common, ...s]).filterConds);
     if (rule.type && !f.type) f.type = rule.type;
     return f;
   }).filter((f) => Object.keys(f).length > 0);
@@ -154,7 +156,9 @@ function ruleFilter(rule: MiniStep, filterConds: ConditionPair[]): { filter: Rec
   return { filter: { or: fs }, orChain: true };
 }
 function ruleAllConds(rule: MiniStep): ConditionPair[] {
-  return ruleChainSegments(rule) ? (rule.conditionChain || []).flatMap((e) => e.conditions || []) : (rule.conditions || []);
+  return ruleChainSegments(rule)
+    ? [...(Array.isArray(rule.commonConditions) ? rule.commonConditions : []), ...(rule.conditionChain || []).flatMap((e) => e.conditions || [])]
+    : (rule.conditions || []);
 }
 
 function applyDeckOpenRule(step: any, rule: MiniStep): void {
@@ -529,10 +533,23 @@ function selectionToRule(sel: any, legacyKinds: RuleActionKind[] | null): MiniSt
   // 条件チェーン（「AかB」をルール条件の AND/OR で書いたもの。or_chain の印）: 条件の並びに戻す
   if (sel.or_chain === true && sel.filter && Array.isArray(sel.filter.or) && Object.keys(sel.filter).length === 1) {
     const chain: { conditions: ConditionPair[]; op?: 'and' | 'or' }[] = [];
-    for (const sub of sel.filter.or) {
-      const conds = filterToConds(sub);
+    // どの区間にも同じ値で入っている項目は共通条件に戻す（各区間に1つ以上の項目が残るときだけ）
+    const subs: Record<string, any>[] = sel.filter.or.map((x: any) => (x && typeof x === 'object' ? x : {}));
+    const commonKeys = Object.keys(subs[0] || {}).filter((k) => subs.every((x) => k in x && JSON.stringify(x[k]) === JSON.stringify(subs[0][k])));
+    const useCommon = commonKeys.length > 0 && subs.every((x) => Object.keys(x).some((k) => !commonKeys.includes(k)));
+    for (const sub of subs) {
+      const rest: Record<string, any> = {};
+      Object.keys(sub).forEach((k) => { if (!useCommon || !commonKeys.includes(k)) rest[k] = sub[k]; });
+      const conds = filterToConds(rest);
       if (!conds) return null;
       chain.push(chain.length === 0 ? { conditions: conds } : { conditions: conds, op: 'or' });
+    }
+    if (useCommon) {
+      const cf: Record<string, any> = {};
+      commonKeys.forEach((k) => { cf[k] = subs[0][k]; });
+      const cc = filterToConds(cf);
+      if (!cc) return null;
+      rule.commonConditions = cc;
     }
     rule.conditionChain = chain;
   // filter: filter.or のみ（他のキーと併用していない）なら「OR」グループとして復元

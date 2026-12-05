@@ -11268,7 +11268,7 @@ const NO_VALUE_CONDS = new Set([
   'cond_name_same_self', 'cond_lv_same',
   'cond_attack_target_player', 'cond_attack_target_digimon', 'cond_no_evo',
   'cond_jogress', 'cond_in_battle', 'cond_during_own_turn', 'cond_during_opp_turn',
-  'cond_during_any_turn', 'cond_self_active', 'cond_self_rest', 'cond_opp_no_attack_this_turn',
+  'cond_during_any_turn', 'cond_self_active', 'cond_self_rest', 'cond_self_attacking', 'cond_opp_no_attack_this_turn',
   'cond_evolved_this_turn', 'cond_no_tamer_evo', 'cond_not_own_effect', 'cond_has_evo_digimon',
   'cond_attack_target_highest_dp', 'cond_attack_target_lowest_dp',
   'cond_dp_highest', 'cond_dp_lowest', 'cond_cost_highest', 'cond_cost_lowest',
@@ -11653,6 +11653,8 @@ const CATEGORY_VARIANTS: Partial<Record<CondCategory, { value: string; label: st
   state: [
     { value: 'cond_self_rest', label: 'レスト状態' },
     { value: 'cond_self_active', label: 'アクティブ状態' },
+    // 「アタック中なら」（そのデジモンがいまアタックしている。アタック中に進化していても続く）
+    { value: 'cond_self_attacking', label: 'アタック中' },
   ],
   name: [
     { value: 'cond_name_contains', label: '含む' },
@@ -11733,7 +11735,7 @@ function baseToCategory(base: string): CondCategory {
   if (base === 'cond_name' || base === 'cond_name_not' || base === 'cond_name_contains' || base === 'cond_name_distinct' || base === 'cond_name_same_self') return 'name';
   if (base === 'cond_description' || base === 'cond_description_contains' || base === 'cond_description_distinct') return 'name';
   if (base === 'cond_zone') return 'zone';
-  if (base === 'cond_self_rest' || base === 'cond_self_active') return 'state';
+  if (base === 'cond_self_rest' || base === 'cond_self_active' || base === 'cond_self_attacking') return 'state';
   if (REF_CODE_TO_ZONE_QUANT[base] || isRefFaceCond(base) || base === 'cond_same_state') return 'ref';
   if (base === 'cond_security_decreased' || base === 'cond_hand_decreased' || base === 'cond_deck_decreased') return 'decrease';
   if (base === DESIGNATED_NAME_COND) return 'designated';
@@ -11817,7 +11819,7 @@ function ConditionsHybridEditor({
     'cond_cost_ge', 'cond_cost_le', 'cond_cost', 'cond_cost_mod', 'cond_cost_highest', 'cond_cost_lowest', 'cond_cost_sum_le',
     'cond_memory_ge', 'cond_memory_le',
     'cond_name', 'cond_name_not', 'cond_name_contains', 'cond_description', 'cond_description_contains', 'cond_zone', 'cond_name_same_self',
-    'cond_self_rest', 'cond_self_active',
+    'cond_self_rest', 'cond_self_active', 'cond_self_attacking',
     'cond_name_distinct', 'cond_lv_distinct', 'cond_description_distinct', 'cond_color_distinct',
     // トリガーボックス側の専用「アタック対象」ボタンで管理するため、その他の追加候補にも出さない
     'cond_attack_target_player', 'cond_attack_target_digimon',

@@ -8220,6 +8220,8 @@ function cardMatchesFilter(card, filter, bs, side, sourceCard) {
   }
   // suspended: レスト/アクティブ状態でのフィルタ（true=レスト状態のみ、false=アクティブ状態のみ）
   if (filter.suspended === true && !card.suspended) return false;
+  // 「アタック中の」（cond_self_attacking を対象の条件にしたとき。filter.attacking）
+  if (filter.attacking === true && !checkConditions([{ code: 'cond_self_attacking' }], card, bs, side)) return false;
   if (filter.suspended === false && card.suspended) return false;
   // same_state_ref: 参照カードと同じ表示形式（レスト/アクティブ）か（例: バッカスモン「このデジモンと
   // 同じ表示形式の相手のデジモン1体を消滅」= 'self'）。参照カードが分からなければ絞り込まない
@@ -11663,6 +11665,18 @@ function checkConditions(conditions, card, bs, side) {
       case 'cond_self_active': {
         // 自身がアクティブ状態（レストしていない）の時 true
         if (card && card.suspended) return false;
+        break;
+      }
+      case 'cond_self_attacking': {
+        // 「アタック中なら」（エディタの状態「アタック中」）: いまアタックの処理中で、そのアタックしているデジモンが
+        // このカードのとき true。アタック中に進化していれば進化後のデジモンもアタック中（進化元にアタックしたカードがある）。
+        // 自分の画面のアタックは window._isAttackInProgress、オンラインで相手のアタックは bs._oppAttackInProgress
+        const _abs = bs || (typeof window !== 'undefined' ? window._lastBattleState : null);
+        const _atkNow = (typeof window !== 'undefined' && typeof window._isAttackInProgress === 'function' && window._isAttackInProgress())
+          || !!(_abs && _abs._oppAttackInProgress);
+        const _atkC = _abs && _abs._attackingCard;
+        if (!_atkNow || !_atkC || !card) return false;
+        if (card !== _atkC && !(Array.isArray(card.stack) && card.stack.includes(_atkC))) return false;
         break;
       }
       case 'cond_rest': {
@@ -18337,7 +18351,7 @@ const TARGET_FILTER_COND_CODES = new Set([
   'cond_play_cost', 'cond_play_cost_le', 'cond_play_cost_ge', 'cond_use_cost', 'cond_use_cost_le', 'cond_use_cost_ge',
   'cond_feature', 'cond_feature_contains', 'cond_name', 'cond_name_contains',
   'cond_description', 'cond_description_contains',
-  'cond_keyword', 'cond_self_active', 'cond_self_rest', 'cond_self_suspended',
+  'cond_keyword', 'cond_self_active', 'cond_self_rest', 'cond_self_suspended', 'cond_self_attacking',
   'cond_blocker', 'cond_rest', 'cond_no_evo', 'cond_has_evo', 'cond_evolve_to_lv',
   'cond_same_as_picked', 'cond_digicross', 'cond_jogress',
 ]);

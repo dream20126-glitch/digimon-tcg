@@ -978,6 +978,7 @@ function buildFilterObject(pairs: ConditionPair[] | undefined): Record<string, a
       // true/falseで判定する。例:「レスト状態の相手のデジモン全て」「アクティブ状態の相手のデジモン」）
       case 'cond_self_rest':   f.suspended = true; break;
       case 'cond_self_active': f.suspended = false; break;
+      case 'cond_self_attacking': f.attacking = true; break;
     }
   });
   // 「特徴（完全一致）」と「特徴に〜を含む」が両方ある場合は OR（「特徴に『水棲』を含むか特徴『TB』を持つ」）。
@@ -1049,6 +1050,7 @@ function parseFilterObject(f: any): ConditionPair[] {
   if (f.same_state_ref)       out.push({ base: 'cond_same_state',           value: String(f.same_state_ref) });
   if (f.suspended === true)   out.push({ base: 'cond_self_rest' });
   else if (f.suspended === false) out.push({ base: 'cond_self_active' });
+  if (f.attacking === true)   out.push({ base: 'cond_self_attacking' });
   if (Array.isArray(f.distinct_by)) {
     f.distinct_by.forEach((attr: string) => { if (DISTINCT_ATTR_TO_MARKER[attr]) out.push({ base: DISTINCT_ATTR_TO_MARKER[attr] }); });
   }

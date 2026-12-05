@@ -161,7 +161,7 @@ export const IMPLEMENTED_CONDITIONS = new Set<string>([
   // お互いのターン中（常時true・ゲートとして実質no-op）
   'cond_during_any_turn',
   // タイプ完全一致 / 自身レスト判定
-  'cond_type', 'cond_self_rest', 'cond_self_suspended',
+  'cond_type', 'cond_self_rest', 'cond_self_suspended', 'cond_self_attacking',
   // メモリー以下
   'cond_memory_le',
   // 名前（完全一致）

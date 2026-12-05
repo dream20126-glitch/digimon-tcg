@@ -18786,6 +18786,8 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
       if (!_dgFeasible(c, bs[side], bs, side)) return true;
     }
     if (c.action === 'rest' && (c.target === 'self' || c.target === 'self_card' || !c.target) && carrier.suspended) return true;
+    // 「メモリーを-N することで」「Nコスト支払うことで」: 支払うと相手側の10を超えるなら払えない（公式ルール 1-4-2-2 / 7-1-2-3）
+    if (c.action === 'memory_minus' && bs && !_canPayMemCtx({ bs, side }, parseInt(c.value, 10) || 1)) return true;
     // 「このデジモンをアクティブにすることで」は、レスト状態でないと払えない（メガドラモン EX12-064 の進化元効果）
     if (c.action === 'active' && (c.target === 'self' || c.target === 'self_card' || !c.target) && !carrier.suspended) return true;
     if (c.action === 'unlink') {
@@ -21465,6 +21467,12 @@ function executeRecipeStep(step, ctx, store, callback) {
     return;
   }
 
+  // コストの「メモリーを-N」（「Nコスト支払うことで」）: 支払うと相手側の10を超えるなら払えない（公式ルール 1-4-2-2 / 7-1-2-3）
+  if (step.action === 'memory_minus' && _COST_STEP_SET.has(step) && !_canPayMemCtx(ctx, parseInt(step.value, 10) || 1)) {
+    ctx.addLog && ctx.addLog('💨 メモリーが足りないため、コストを支払えません');
+    callback(false);
+    return;
+  }
   // 「空いている自分の育成エリアに登場」（options に 'breed_only'）: 育成エリアが空いていなければ、候補を選ぶ前に登場できない
   // （手札等から取り出してから気づくとカードが消えるので、手順の入口で止める）
   if (/^summon/.test(String(step.action || '')) && step.action !== 'summon_token' && Array.isArray(step.options) && step.options.includes('breed_only')

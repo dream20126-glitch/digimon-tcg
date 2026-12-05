@@ -432,6 +432,10 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
   const logOpen = new Set();
   try { (JSON.parse(localStorage.getItem('bl-log-open') || '[]')).forEach((x) => logOpen.add(x)); } catch (_) {}
   const saveLogOpen = () => { try { localStorage.setItem('bl-log-open', JSON.stringify([...logOpen])); } catch (_) {} };
+  // testsOpen: 「テストに使うカード」を開いているカードNo（既定は畳む）
+  const testsOpen = new Set();
+  try { (JSON.parse(localStorage.getItem('bl-tests-open') || '[]')).forEach((x) => testsOpen.add(x)); } catch (_) {}
+  const saveTestsOpen = () => { try { localStorage.setItem('bl-tests-open', JSON.stringify([...testsOpen])); } catch (_) {} };
   const chkDefaultOpen = (x) => {
     const cis = Array.isArray(x.issues) ? x.issues : [];
     if (cis.some((y) => y.status === 'open')) return true;
@@ -627,13 +631,13 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
   function testCardsHtml(c) {
     const tcs = Array.isArray(c.testCards) ? c.testCards : [];
     if (!tcs.length) return '';
-    return `<div class="block tests"><h3><span class="hi" aria-hidden="true">🧪</span>テストに使うカード <span class="meta">（レシピが入っているカード）</span></h3><ul class="tcards">${tcs.map((t, i) => {
+    return `<details class="block tests chkblock testsblock" data-testsblock="${esc(c.no)}" ${testsOpen.has(c.no) ? 'open' : ''}><summary><h3><span class="hi" aria-hidden="true">🧪</span>テストに使うカード <span class="prog">${tcs.length}枚</span> <span class="meta">（レシピが入っているカード。押すと開閉）</span></h3></summary><ul class="tcards">${tcs.map((t, i) => {
       const inLedger = !!cards[t.no];
       const no = inLedger ? `<a href="#" data-goto="${esc(t.no)}" class="no tlink">${esc(t.no)}</a>` : `<span class="no">${esc(t.no)}</span>`;
       const tkey = c.no + '__' + i;
       const del = canWrite ? `<button type="button" class="mini danger${tcDelArmed === tkey ? ' armed' : ''}" data-act="tc-del" data-card="${esc(c.no)}" data-idx="${i}" aria-label="テストに使うカード「${esc(t.name || t.no)}」を削除">${tcDelArmed === tkey ? '本当に削除' : '削除'}</button>${tcDelArmed === tkey ? `<button type="button" class="mini" data-act="del-cancel" data-card="${esc(c.no)}">やめる</button>` : ''}` : '';
       return `<li>${no}<b class="tname2">${esc(t.name || '')}</b>${del}<span class="why">${esc(t.why || '')}</span></li>`;
-    }).join('')}</ul></div>`;
+    }).join('')}</ul></details>`;
   }
 
   function cardHtml(c) {
@@ -1021,6 +1025,7 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
   document.addEventListener('toggle', (e) => {
     const d = e.target; if (!d.matches) return;
     if (d.matches('details.addissue, details.addcheck, details.addnote')) { if (d.open) composeOpen.add(d.dataset.compose); else composeOpen.delete(d.dataset.compose); return; }
+    if (d.matches('details.testsblock')) { if (d.open) testsOpen.add(d.dataset.testsblock); else testsOpen.delete(d.dataset.testsblock); saveTestsOpen(); return; }
     if (d.matches('details.logblock')) { if (d.open) logOpen.add(d.dataset.logblock); else logOpen.delete(d.dataset.logblock); saveLogOpen(); return; }
     if (d.matches('details.chkblock')) { if (d.open) blockClosed.delete(d.dataset.chkblock); else blockClosed.add(d.dataset.chkblock); saveBlockClosed(); return; }
     if (!d.matches('details.card')) return;

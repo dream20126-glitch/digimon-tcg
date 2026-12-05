@@ -114,6 +114,10 @@ textarea{resize:vertical;min-height:64px}
     <div><b id="req-count">確認依頼 0 枚</b><div class="hint" id="req-state"></div></div>
     <button class="btn" id="req-btn" type="button">確認依頼をする</button>
   </div>
+  <div class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div><b>挙動確認台帳への追加</b><div class="hint">レシピ修正・エンジン追加が終わったら押してください。カード情報一覧で挙動OKに✅が無いレシピ入りのカードを全部見て、挙動確認台帳に追加します（✅が付いたカードは台帳から外します）。</div><div class="hint" id="bl-state"></div></div>
+    <button class="btn ok" id="bl-btn" type="button">挙動確認台帳への追加を依頼</button>
+  </div>
 
   <div class="panel">
     <h2>確認してほしいカードを追加</h2>
@@ -222,6 +226,12 @@ function renderCard(k, c) {
   const acts = [];
   if (!isReq(c)) acts.push('<button class="btn fixed small" data-act="again" data-k="' + esc(k) + '" type="button">確認依頼に入れる</button>');
   else if (c.prevStatus && STATUS[c.prevStatus]) acts.push('<button class="btn ghost small" data-act="undo" data-k="' + esc(k) + '" type="button">確認依頼から外す</button>');
+  // エンジンの追加が必要なカード: 「エンジン追加を依頼」（押すと Claude がエンジンを追加する）
+  if (eng.needed) {
+    const er = c.engineReq || {};
+    if (er.at && !(er.doneAt && er.doneAt >= er.at)) acts.push('<span class="hint">🔧 エンジン追加を依頼済み（' + esc(fmt(er.at)) + '）</span>');
+    else acts.push('<button class="btn small" style="background:var(--warn)" data-act="engine" data-k="' + esc(k) + '" type="button">🔧 エンジン追加を依頼</button>');
+  }
   acts.push('<button class="btn danger small" data-act="del" data-k="' + esc(k) + '" type="button">台帳から消す</button>');
   body += '<div class="actions">' + acts.join('') + '</div>';
   const log = Array.isArray(c.log) ? c.log.slice().reverse() : [];
@@ -265,6 +275,7 @@ $('list').addEventListener('click', (e) => {
   const k = b.dataset.k;
   if (b.dataset.act === 'again') setStatus(k, 'requested', '確認依頼に入れた');
   else if (b.dataset.act === 'undo') setStatus(k, cards[k].prevStatus, '確認依頼から外した');
+  else if (b.dataset.act === 'engine') requestEngine(k, b);
   else if (b.dataset.act === 'del') delCard(k);
   else if (b.dataset.act === 'note') sendNote(k, b);
 });
@@ -280,6 +291,27 @@ async function sendNote(k, b) {
   } catch (err) { const m = $('nm-' + k); if (m) m.textContent = '送れませんでした: ' + err.message; b.disabled = false; }
 }
 $('add-btn').addEventListener('click', () => { addCards().catch((err) => { $('add-msg').textContent = '追加できませんでした: ' + err.message; }); });
+// 「エンジン追加を依頼」: カードに engineReq、meta/engineRequest に時刻とカードNo（Claude はこれを見てエンジンを追加する）
+async function requestEngine(k, b) {
+  const c = cards[k]; if (!c) return;
+  b.disabled = true;
+  const at = now();
+  try {
+    await update(ref(rdb, base), JSON.parse(JSON.stringify({
+      ['cards/' + k + '/engineReq']: { at },
+      ['cards/' + k + '/updatedAt']: at,
+      ['cards/' + k + '/log']: addLog(c, 'エンジン追加を依頼'),
+      'meta/engineRequest': { at, no: c.no || k },
+    })));
+  } catch (err) { alert('依頼できませんでした: ' + err.message); b.disabled = false; }
+}
+// 「挙動確認台帳への追加を依頼」: meta/blRequest（Claude がカード情報一覧の挙動OK✅無しを全部見て挙動確認台帳を更新する）
+$('bl-btn').addEventListener('click', async () => {
+  if (!confirm('挙動確認台帳への追加を依頼しますか？\n（カード情報一覧で挙動OKに✅が無い、レシピ入りのカード全部が対象です）')) return;
+  $('bl-btn').disabled = true;
+  try { await update(ref(rdb, base + '/meta/blRequest'), { at: now() }); }
+  catch (err) { $('bl-state').textContent = '依頼できませんでした: ' + err.message; $('bl-btn').disabled = false; }
+});
 // 「確認依頼をする」: meta/request に時刻と枚数を書く（Claude はこれを見て、確認依頼のカードだけをまとめて確認する）
 $('req-btn').addEventListener('click', async () => {
   const n = Object.values(cards).filter(isReq).length;
@@ -298,6 +330,13 @@ function openLedger(key) {
   base = 'ledger/' + key;
   $('gate').hidden = true; $('app').hidden = false;
   onValue(ref(rdb, base + '/meta/request'), (snap) => { reqMeta = snap.val(); render(); });
+  onValue(ref(rdb, base + '/meta/blRequest'), (snap) => {
+    const r = snap.val() || {};
+    const busy = r.at && !(r.doneAt && r.doneAt >= r.at);
+    $('bl-btn').disabled = !!busy;
+    $('bl-state').textContent = !r.at ? '' : busy ? ('依頼中（' + fmt(r.at) + '）… Claude が作業しています')
+      : ('前回: ' + fmt(r.at) + ' 依頼 → ' + fmt(r.doneAt) + ' 完了' + (r.summary ? '（' + r.summary + '）' : ''));
+  });
   onValue(ref(rdb, base + '/cards'), (snap) => { cards = snap.val() || {}; render(); },
     () => { $('list').innerHTML = '<div class="empty">データの読み込みが止まりました。ページを開き直してください。</div>'; });
 }

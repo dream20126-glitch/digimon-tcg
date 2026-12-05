@@ -15468,6 +15468,11 @@ export function tryCancelViaLeaveBattle(card, side, bs, ctxBase, returnTo, callb
   // 旧形式（returnTo 無し）: (card, side, bs, ctxBase, callback)
   if (typeof returnTo === 'function' && callback === undefined) { callback = returnTo; returnTo = null; }
   if (!card) { callback(false); return; }
+  // 効果で離れる（効果で消滅・手札/デッキに戻す等。ctxBase._cause が効果）ときは「バトルで離れる」ではない。前のバトルの
+  // 「バトルで離れる」の印（bs._leaveByBattle）が残っていると【デコード】等「バトル以外で離れるとき」が発揮されなかった
+  // （マリンブルモン EX12-031 をガイアフォースで消滅させても【デコード】の確認が出なかった）
+  { const _lc = (ctxBase && ctxBase._cause) || (bs && bs._leaveCause);
+    if (bs && bs._leaveByBattle && _lc && _lc.type && _lc.type !== 'battle') bs._leaveByBattle = false; }
   // 離れる原因（「相手の効果で離れるとき」【守護】等が見る _leaveCause）が未設定なら、呼び出し側が渡した効果の主（ctxBase._cause）で
   // 設定し、判定が終わったら戻す。消滅（doDestroy）以外の「手札に戻す」「デッキに戻す」で原因が無く、メタルエンパイア EX12-072 の
   // 【守護】がデッキの下に戻されるときに発動しなかった
@@ -18885,7 +18890,7 @@ function recipeWillExecuteAnything(recipe, ctx) {
     // summon/evolve（手札から登場/進化）で手札に候補が無ければ不発なので演出ポップアップも出さない
     // （詳細は _stepLacksHandCandidate。トラッシュを含む指定は判定しない）
     // ≪デコード≫は「バトル以外でバトルエリアを離れるとき」の効果。バトルで負けて離れるときは発揮しない
-    if (step._kwFlag === 'decode' && ctx.bs && ctx.bs._leaveByBattle) continue;
+    if (step._kwFlag === 'decode' && ctx.bs && ctx.bs._leaveByBattle) { console.log('[recipeWillExecute] reactor=' + _reactor + ' decode: バトルで離れるので発揮しない'); continue; }
     // 進化元から登場（≪デコード≫等）: condition / from_filter / filter は登場させる進化元カードの条件。
     // このカード自身では判定せず、条件を満たす進化元があるかで判定する（ゾンビプルートモン BT26-079 の
     // 【デコード「プルートモン」】が、自身の名前で cond_name:プルートモン を判定して不発になっていた）

@@ -10394,6 +10394,7 @@ const COMMON_CONDS: CommonCondDef[] = [
   { code: 'cond_feature',          label: '特徴（完全一致）', input: 'text' },
   { code: 'cond_name',             label: '名前（完全一致）', input: 'text' },
   { code: 'cond_name_not',         label: '名前（完全一致・除外）', input: 'text' },
+  { code: 'cond_name_not_contains', label: '名前を含まない（除外）', input: 'text' },
   { code: 'cond_name_contains',    label: '名前を含む',   input: 'text' },
   // 「記述」= カード上のどこか（名前/特徴/効果テキスト/進化元テキスト/セキュリティテキスト）に
   // 指定文字列があるか（公式ルールの「「XXX」の記述がある」表記に対応。名前限定の
@@ -11753,6 +11754,8 @@ const CATEGORY_VARIANTS: Partial<Record<CondCategory, { value: string; label: st
     { value: 'cond_name_contains', label: '含む' },
     { value: 'cond_name', label: '完全一致' },
     { value: 'cond_name_not', label: '完全一致・除外' },
+    // 「名称に「〇〇」を含まず」（アルファモン EX13-060）
+    { value: 'cond_name_not_contains', label: '含む・除外' },
     { value: 'cond_description_contains', label: '記述' },
   ],
 };
@@ -11803,7 +11806,7 @@ function ColorSameEditor({ value, onChange, accent }: { value?: string; onChange
 }
 // 条件コード → カテゴリ の逆引き（既存レシピ読込時・行の見た目復元用）
 // 名称/記述の値を特徴と同じタグ入力（カンマ区切り・OR）にする条件。⚠ カンマ区切りのOR判定はエンジン未対応
-const OR_TAG_BASES = new Set(['cond_name', 'cond_name_contains', 'cond_name_not', 'cond_description_contains']);
+const OR_TAG_BASES = new Set(['cond_name', 'cond_name_contains', 'cond_name_not', 'cond_name_not_contains', 'cond_description_contains']);
 // options（複数のフラグを持つ配列）のうち、指定したグループのフラグだけを入れ替える
 // （以前は options を丸ごと [v] で上書きしており、同じ options に入っている他の設定が消えていた）
 const FACE_OPTS = ['face_up', 'face_down'];
@@ -11825,7 +11828,7 @@ function baseToCategory(base: string): CondCategory {
     || base === 'cond_cost_highest' || base === 'cond_cost_lowest' || base === 'cond_cost_sum_le') return 'cost';
   if (base === 'cond_memory_ge' || base === 'cond_memory_le') return 'memory';
   if (base === 'cond_cost_mod') return 'cost_mod';
-  if (base === 'cond_name' || base === 'cond_name_not' || base === 'cond_name_contains' || base === 'cond_name_distinct' || base === 'cond_name_same_self') return 'name';
+  if (base === 'cond_name' || base === 'cond_name_not' || base === 'cond_name_not_contains' || base === 'cond_name_contains' || base === 'cond_name_distinct' || base === 'cond_name_same_self') return 'name';
   if (base === 'cond_description' || base === 'cond_description_contains' || base === 'cond_description_distinct') return 'name';
   if (base === 'cond_zone') return 'zone';
   if (base === 'cond_self_rest' || base === 'cond_self_active' || base === 'cond_self_attacking' || base === 'cond_self_security_checking') return 'state';
@@ -11911,7 +11914,7 @@ function ConditionsHybridEditor({
     'cond_attack_target_highest_dp', 'cond_attack_target_lowest_dp',
     'cond_cost_ge', 'cond_cost_le', 'cond_cost', 'cond_cost_mod', 'cond_cost_highest', 'cond_cost_lowest', 'cond_cost_sum_le',
     'cond_memory_ge', 'cond_memory_le',
-    'cond_name', 'cond_name_not', 'cond_name_contains', 'cond_description', 'cond_description_contains', 'cond_zone', 'cond_name_same_self',
+    'cond_name', 'cond_name_not', 'cond_name_not_contains', 'cond_name_contains', 'cond_description', 'cond_description_contains', 'cond_zone', 'cond_name_same_self',
     'cond_self_rest', 'cond_self_active', 'cond_self_attacking', 'cond_self_security_checking',
     'cond_name_distinct', 'cond_lv_distinct', 'cond_description_distinct', 'cond_color_distinct',
     // トリガーボックス側の専用「アタック対象」ボタンで管理するため、その他の追加候補にも出さない
@@ -12843,7 +12846,7 @@ function ConditionsHybridEditor({
                           accentColor={colors.accent}
                         />
                         <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>
-                          {c.base === 'cond_name_not' ? '複数入れると、どれにも当てはまらないもの' : '複数入れると OR（どれか1つに当てはまれば OK）'}
+                          {(c.base === 'cond_name_not' || c.base === 'cond_name_not_contains') ? '複数入れると、どれにも当てはまらないもの' : '複数入れると OR（どれか1つに当てはまれば OK）'}
                         </div>
                       </div>
                     ) : (

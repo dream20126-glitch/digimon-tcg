@@ -8169,6 +8169,8 @@ function cardMatchesFilter(card, filter, bs, side, sourceCard) {
   if (filter.name_not && cardHasName(card, filter.name_not, true)) return false;
   const _nameInc = filter.name_includes || filter.name_contains;
   if (_nameInc && !cardHasName(card, _nameInc, false)) return false;
+  // 「名称に「〇〇」を含まず」（アルファモン EX13-060）。カンマ区切りはどれも含まないもの
+  if (filter.name_not_contains && cardHasName(card, filter.name_not_contains, false)) return false;
   if (filter.description || filter.description_contains) {
     const _descText = [card.effect, card.evoSourceEffect, card.securityEffect].filter(Boolean).join('\n');
     if (filter.description && _descText !== filter.description) return false;
@@ -12279,6 +12281,11 @@ function checkConditions(conditions, card, bs, side) {
       case 'cond_name_contains': {
         // 名称に指定文字列を含む（エイリアス名も対象）
         if (cond.value && !cardHasName(card, cond.value, false)) return false;
+        break;
+      }
+      case 'cond_name_not_contains': {
+        // 名称に指定文字列を含まない（「名称に「アルファモン」を含まず」EX13-060）
+        if (cond.value && cardHasName(card, cond.value, false)) return false;
         break;
       }
       case 'cond_feature_contains': {
@@ -18349,7 +18356,7 @@ const TARGET_FILTER_COND_CODES = new Set([
   'cond_color', 'cond_type', 'cond_lv', 'cond_lv_le', 'cond_lv_ge',
   'cond_dp', 'cond_dp_le', 'cond_dp_ge', 'cond_cost', 'cond_cost_le', 'cond_cost_ge',
   'cond_play_cost', 'cond_play_cost_le', 'cond_play_cost_ge', 'cond_use_cost', 'cond_use_cost_le', 'cond_use_cost_ge',
-  'cond_feature', 'cond_feature_contains', 'cond_name', 'cond_name_contains',
+  'cond_feature', 'cond_feature_contains', 'cond_name', 'cond_name_contains', 'cond_name_not_contains',
   'cond_description', 'cond_description_contains',
   'cond_keyword', 'cond_self_active', 'cond_self_rest', 'cond_self_suspended', 'cond_self_attacking',
   'cond_blocker', 'cond_rest', 'cond_no_evo', 'cond_has_evo', 'cond_evolve_to_lv',

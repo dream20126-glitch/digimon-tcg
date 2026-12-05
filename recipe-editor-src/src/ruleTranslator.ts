@@ -43,6 +43,7 @@ function condsToFilter(conds?: ConditionPair[]): Record<string, any> {
       // 「『イクト』か特徴『セイバーズ』を持つカード」の名前条件が保存時に消えていた。ファルコモン BT26-065）
       case 'cond_name':             if (v) f.name = String(v); break;
       case 'cond_name_not':         if (v) f.name_not = String(v); break;
+      case 'cond_name_not_contains': if (v) f.name_not_contains = String(v); break;
       case 'cond_description_contains': if (v) f.description_contains = String(v); break;
       case 'cond_color_not':        if (v) f.color_not = String(v); break;
       // 【ブロッカー】等のキーワードを持つカード（複数はOR。LM-014 エスピモン）
@@ -90,7 +91,7 @@ const FILTER_COND_CODES = new Set([
   'cond_lv', 'cond_lv_le', 'cond_lv_ge',
   'cond_dp', 'cond_dp_le', 'cond_dp_ge',
   'cond_cost', 'cond_cost_le', 'cond_cost_ge',
-  'cond_name', 'cond_name_contains', 'cond_name_not', 'cond_description_contains', 'cond_color_not',
+  'cond_name', 'cond_name_contains', 'cond_name_not', 'cond_name_not_contains', 'cond_description_contains', 'cond_color_not',
   'cond_has_keyword', 'cond_color_count', 'cond_color_count_ge', 'cond_color_count_le',
 ]);
 
@@ -510,6 +511,7 @@ function filterToConds(f: any): ConditionPair[] | null {
   if (f.name_contains !== undefined) out.push({ base: 'cond_name_contains', value: String(take('name_contains')) });
   if (f.name !== undefined) out.push({ base: 'cond_name', value: String(take('name')) });
   if (f.name_not !== undefined) out.push({ base: 'cond_name_not', value: String(take('name_not')) });
+  if (f.name_not_contains !== undefined) out.push({ base: 'cond_name_not_contains', value: String(take('name_not_contains')) });
   if (f.description_contains !== undefined) out.push({ base: 'cond_description_contains', value: String(take('description_contains')) });
   if (f.color_not !== undefined) out.push({ base: 'cond_color_not', value: String(take('color_not')) });
   if (f.keyword !== undefined) { const v = take('keyword'); out.push({ base: 'cond_has_keyword', value: Array.isArray(v) ? v.join(',') : String(v) }); }

@@ -948,6 +948,7 @@ function buildFilterObject(pairs: ConditionPair[] | undefined): Record<string, a
       }
       case 'cond_name':             f.name = c.value; break;
       case 'cond_name_not':         f.name_not = c.value; break;
+      case 'cond_name_not_contains': f.name_not_contains = c.value; break;
       case 'cond_name_contains':    f.name_contains = c.value; break;
       // 「このカードと同じ名称の〜」（対象の条件 → 名前/記述 → このカードと同じ）
       case 'cond_name_same_self':   f.same_name_as_self = true; break;
@@ -1042,6 +1043,7 @@ function parseFilterObject(f: any): ConditionPair[] {
   }
   if (f.name)             out.push({ base: 'cond_name',             value: String(f.name) });
   if (f.name_not)         out.push({ base: 'cond_name_not',         value: String(f.name_not) });
+  if (f.name_not_contains) out.push({ base: 'cond_name_not_contains', value: String(f.name_not_contains) });
   if (f.name_contains)    out.push({ base: 'cond_name_contains',    value: String(f.name_contains) });
   if (f.same_name_as_self) out.push({ base: 'cond_name_same_self' });
   if (f.description)          out.push({ base: 'cond_description',          value: String(f.description) });

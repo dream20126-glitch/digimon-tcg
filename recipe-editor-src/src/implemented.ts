@@ -123,7 +123,7 @@ export const IMPLEMENTED_CONDITIONS = new Set<string>([
   'cond_feature', 'cond_feature_contains', 'cond_has_evo', 'cond_evo_count_ge', 'cond_evo_count_le', 'cond_evo_count_eq', 'cond_evo_count_gt', 'cond_evo_count_lt', 'cond_evo_lowest', 'cond_evo_highest',
   'cond_in_battle', 'cond_jogress', 'cond_link_eligible', 'cond_link_state',
   'cond_lv_ge', 'cond_lv_le', 'cond_memory_opponent',
-  'cond_name_contains', 'cond_no_evo', 'cond_no_tamer_evo',
+  'cond_name_contains', 'cond_name_not_contains', 'cond_no_evo', 'cond_no_tamer_evo',
   'cond_opp_no_attack_this_turn',
   'cond_own_security_ge', 'cond_own_security_le', 'cond_own_trash_ge',
   'cond_self_active', 'cond_self_keyword', 'cond_when_opp_rest',

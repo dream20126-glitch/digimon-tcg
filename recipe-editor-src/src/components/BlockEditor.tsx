@@ -297,16 +297,32 @@ function ActionParamsPanel({ action, params, onChange }: { action: string; param
   );
 }
 
-// 「エリアの〜」: 通常は効果の対象にならない育成エリアも含める（step.options に 'include_breed'）。
-// エンジンは「エリアに登場」（育成エリアが空いていれば置き先を選べる）だけ対応。育成エリアのデジモンを効果の対象にするのは未対応
-function BreedAreaToggle({ options, onChange }: { options: string[]; onChange: (next: string[]) => void }) {
-  const on = options.includes('include_breed');
+// 登場・進化の場所（step.options）: 指定なし＝バトルエリアだけ / 'breed_only'＝育成エリア（「空いている自分の育成エリアに登場」
+// 「育成エリアのデジモンを進化」）/ 'include_breed'＝エリア（バトルエリア・育成エリアのどちらも。「エリアに登場」LM-068）。
+// アクションが登場・進化のときだけ出す（BREED_AREA_ACTIONS）
+const BREED_AREA_ACTIONS = new Set(['summon', 'summon_appear', 'summon_use', 'evolve']);
+function BreedAreaSelect({ options, onChange, isEvolve }: { options: string[]; onChange: (next: string[]) => void; isEvolve: boolean }) {
+  const cur = options.includes('breed_only') ? 'breed_only' : options.includes('include_breed') ? 'include_breed' : '';
+  const set = (v: string) => {
+    const rest = options.filter((o) => o !== 'breed_only' && o !== 'include_breed');
+    onChange(v ? [...rest, v] : rest);
+  };
+  const note = cur === 'breed_only'
+    ? (isEvolve ? '育成エリアのデジモンだけを進化させます（【進化時】は育成エリアを指定していなければ発揮しません）' : '空いている育成エリアに登場します（育成エリアが埋まっていれば登場しません。【登場時】は発揮しません）')
+    : cur === 'include_breed'
+      ? (isEvolve ? 'バトルエリアと育成エリアのデジモンから選んで進化させます' : '育成エリアが空いていれば、バトルエリアか育成エリアかを選んで登場します')
+      : 'バトルエリアのみ';
   return (
-    <label style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: '#555', cursor: 'pointer' }}>
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked ? [...options, 'include_breed'] : options.filter((o) => o !== 'include_breed'))} style={{ margin: 0 }} />
-      育成エリアも対象に含める（「エリアの〜」）
-      {on && <span style={{ color: '#666', marginLeft: 4 }}>（エンジンは登場の置き先のみ対応）</span>}
-    </label>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4, padding: '6px 8px', border: '1px solid #c9d3e0', borderRadius: 6, background: '#f5f8fc' }}>
+      <span style={{ fontSize: 10, fontWeight: 'bold', color: '#555', whiteSpace: 'nowrap' }}>📍 {isEvolve ? '進化させるデジモンのエリア' : '登場させるエリア'}</span>
+      <ButtonGroup
+        options={[{ code: '', label: '指定なし（バトルエリア）' }, { code: 'breed_only', label: '育成エリア' }, { code: 'include_breed', label: 'エリア（育成・バトル）' }]}
+        value={cur}
+        onChange={set}
+        accentColor="#2e7d32"
+      />
+      <span style={{ fontSize: 10, color: '#666' }}>{note}</span>
+    </div>
   );
 }
 
@@ -7386,6 +7402,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   {/* summon / summon_from_trash / evolve / summon_from_evo_source 専用:
                       コストを支払わず / 登場時効果は発揮しない
                       （裏向きで、は対象欄の右側「🂠裏表」に統合済み） */}
+                  {BREED_AREA_ACTIONS.has(effectAction || '') && (
+                    <BreedAreaSelect options={effectOptions} onChange={(next) => updateEffect({ options: next })} isEvolve={effectAction === 'evolve'} />
+                  )}
                   {showCostCheckboxes && (
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 4, padding: '6px 8px', border: '1px solid #c9d3e0', borderRadius: 6, background: '#f5f8fc' }}>
                       <span style={{ fontSize: 10, fontWeight: 'bold', color: '#555', whiteSpace: 'nowrap' }}>⚙ {effectAction === 'evolve' ? '進化のしかた' : '登場のしかた'}</span>
@@ -9100,9 +9119,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       </div>
                     );
                   })()}
-                  {['own', 'opp', 'other_own', 'both', 'both_other'].includes(eCurTgt.l1) && ['digimon', 'card', 'tamer'].includes(eCurTgt.l2) && (
-                    <BreedAreaToggle options={effectOptions} onChange={(next) => updateEffect({ options: next })} />
-                  )}
                   {eIsUnimplemented && (
                     <div style={{ marginTop: 4, fontSize: 11, color: '#c62828', background: '#fdecea', border: '1px solid #f5c6cb', borderRadius: 4, padding: '4px 8px' }}>
                       ⚠ {eIsOrMode ? '複数対象（OR）は' : 'この対象は'}エンジン未実装です（保存はできますが動作しません）
@@ -9557,9 +9573,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       accentColor="#b76e00"
                     />
                   </div>
-                )}
-                {['own', 'opp', 'other_own', 'both', 'both_other'].includes(curTgt.l1) && ['digimon', 'card', 'tamer'].includes(curTgt.l2) && (
-                  <BreedAreaToggle options={effectOptions} onChange={(next) => updateEffect({ options: next })} />
                 )}
                 {isUnimplemented && (
                   <div style={{ marginTop: 4, fontSize: 11, color: '#c62828', background: '#fdecea', border: '1px solid #f5c6cb', borderRadius: 4, padding: '4px 8px' }}>

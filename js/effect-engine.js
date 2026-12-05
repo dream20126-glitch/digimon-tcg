@@ -8305,6 +8305,13 @@ function _srcCardFilterOf(step) {
   if (Object.keys(extra).length > 0) out.and = (Array.isArray(out.and) ? out.and : []).concat([extra]);
   return out;
 }
+// 進化させるデジモンの場所（レシピエディタの「📍 エリア」。登場・進化だけで選べる）:
+// 'only'＝育成エリアのデジモンだけ（options に 'breed_only'）/ 'both'＝バトルエリアと育成エリア（'include_breed'）/
+// null＝バトルエリアだけ（既定）
+function _evoBreedMode(step) {
+  const o = step && Array.isArray(step.options) ? step.options : [];
+  return o.includes('breed_only') ? 'only' : o.includes('include_breed') ? 'both' : null;
+}
 function _isEvoSourceSummonStep(step) {
   if (!step || !(step.action === 'summon' || step.action === 'summon_appear' || step.action === 'summon_use')) return false;
   const f = step.from;
@@ -18553,8 +18560,10 @@ function _stepLacksHandCandidate(step, card, bs, side) {
     const ign = _effectEvoIgnoresCondition(step);
     // 「自分のデジモン1体を手札の〜に進化できる」（own / own:N）: 場のどれかのデジモンに進化できる手札のカードがあるか
     // （オフェンス・トレーニング P-103 の【ディレイ】で、進化できるカードが無いのに発動して「進化先がありません」になっていた）
+    // 「育成エリアの」（breed_only）/「エリアの」（include_breed）: 育成エリアのデジモンも進化元の候補（_evoBreedMode）
+    const _brM = _evoBreedMode(step);
     const ownBases = (!selfBase && /^own(:\d+)?$/.test(String(step.target || '')))
-      ? (p.battleArea || []).filter(b => b && (b.type === 'デジモン' || b.type === 'デュアル') && !b.cantEvolve
+      ? [...(_brM === 'only' ? [] : (p.battleArea || [])), ...(_brM ? [p.ikusei] : [])].filter(b => b && (b.type === 'デジモン' || b.type === 'デュアル') && !b.cantEvolve
           && !(Array.isArray(b.buffs) && b.buffs.some(x => x && x.type === 'cant_evolve'))
           && (!step.filter || cardMatchesFilter(b, step.filter, bs, side, card)))
       : null;
@@ -18965,6 +18974,12 @@ function recipeWillExecuteAnything(recipe, ctx) {
     // 確認・発揮待ちにも出さない（ドリモゲモン P-143）
     if (step.action === 'move_to_breed' && ctx.bs && ctx.bs[ctx.side] && ctx.bs[ctx.side].ikusei) {
       console.log('[recipeWillExecute] reactor=' + _reactor + ' breed area occupied → skip');
+      continue;
+    }
+    // 「空いている自分の育成エリアに登場」（breed_only）も同じ。育成エリアが埋まっていれば発揮しない
+    if (/^summon/.test(String(step.action || '')) && Array.isArray(step.options) && step.options.includes('breed_only')
+        && ctx.bs && ctx.bs[ctx.side] && ctx.bs[ctx.side].ikusei) {
+      console.log('[recipeWillExecute] reactor=' + _reactor + ' breed area occupied (summon) → skip');
       continue;
     }
     if (_attackStepImpossible(step, ctx.card, ctx.bs, ctx.side)) {
@@ -20075,6 +20090,14 @@ function _summonCardFromEffect(c, ctx, opts, done) {
   // 「エリアに登場」（step.options に 'include_breed'。ヘヴィーメタルドラモン＆ブラックサバス LM-068）: 育成エリアが
   // 空いていれば（育成エリアは1体だけ。公式ルール 3-4-7-2）バトルエリアか育成エリアかを選ぶ。CPU はバトルエリア。
   // 呼び出し元が opts.includeBreed を渡さなければ、いま処理している登場の手順（_curStepForLabel）の options を見る
+  // 「空いている自分の育成エリアに登場」（options に 'breed_only'）: 育成エリアだけ。空いていなければ登場しない
+  if (opts.toBreed === undefined && String(c.type || '') === 'デジモン' && ctx && ctx.bs) {
+    const _boStep = _curStepForLabel;
+    if (_boStep && /^summon/.test(String(_boStep.action || '')) && Array.isArray(_boStep.options) && _boStep.options.includes('breed_only')) {
+      if (player.ikusei) { ctx.addLog && ctx.addLog('💨 育成エリアが空いていないため、「' + c.name + '」は登場できない'); done && done(); return; }
+      opts = Object.assign({}, opts, { toBreed: true });
+    }
+  }
   if (opts.toBreed === undefined && String(c.type || '') === 'デジモン' && ctx && ctx.bs && !player.ikusei) {
     const _brStep = _curStepForLabel;
     const _brOn = opts.includeBreed !== undefined ? !!opts.includeBreed
@@ -21428,6 +21451,16 @@ function executeRecipeStep(step, ctx, store, callback) {
     return;
   }
 
+  // 「空いている自分の育成エリアに登場」（options に 'breed_only'）: 育成エリアが空いていなければ、候補を選ぶ前に登場できない
+  // （手札等から取り出してから気づくとカードが消えるので、手順の入口で止める）
+  if (/^summon/.test(String(step.action || '')) && step.action !== 'summon_token' && Array.isArray(step.options) && step.options.includes('breed_only')
+      && ctx.bs && ctx.bs[ctx.side] && ctx.bs[ctx.side].ikusei && !_COST_STEP_SET.has(step)) {
+    ctx.addLog && ctx.addLog('💨 育成エリアが空いていないため、登場できない');
+    if (step.optional) { callback(step._andHead ? false : undefined); return; }
+    showEffectFailed(EFFECT_FAILED_NO_TARGET, callback);
+    return;
+  }
+
   switch (step.action) {
 
     // === ディレイ（バトルエリアのこのカードを破棄すると効果2以降を発動） ===
@@ -22424,18 +22457,23 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (_evoOptional) { callback(step._andHead ? false : undefined); return; }
         showEffectFailed(EFFECT_FAILED_NO_TARGET, callback);
       };
-      // --- 進化元の候補（battleArea の添字） ---
+      // --- 進化元の候補（battleArea の添字。-1 は育成エリアのデジモン） ---
+      // 「育成エリアの」（breed_only）/「エリアの」（include_breed）なら育成エリアのデジモンも候補（_evoBreedMode）
+      const _evoBrMode = _evoBreedMode(step);
+      const _evoBaseAt = (slot) => slot === -1 ? player.ikusei : player.battleArea[slot];
       let _evoBaseIdxs = [];
       if (ctx._forceTargetIdx !== undefined && _evoTgtBase === 'own') {
         if (player.battleArea[ctx._forceTargetIdx]) _evoBaseIdxs = [ctx._forceTargetIdx];
       } else if (_evoChooseOwn) {
-        player.battleArea.forEach((c, i) => {
-          if (!c) return;
-          if (c.type && c.type !== 'デジモン') return;
-          if ((_evoTgtBase === 'other_own' || _evoTgtBase === 'target_other_own') && c === ctx.card) return;
-          if (_evoBaseFilter && !cardMatchesFilter(c, _evoBaseFilter, ctx.bs, ctx.side, ctx.card)) return;
-          _evoBaseIdxs.push(i);
-        });
+        const _evoBaseOk = (c) => {
+          if (!c) return false;
+          if (c.type && c.type !== 'デジモン') return false;
+          if ((_evoTgtBase === 'other_own' || _evoTgtBase === 'target_other_own') && c === ctx.card) return false;
+          if (_evoBaseFilter && !cardMatchesFilter(c, _evoBaseFilter, ctx.bs, ctx.side, ctx.card)) return false;
+          return true;
+        };
+        if (_evoBrMode !== 'only') player.battleArea.forEach((c, i) => { if (_evoBaseOk(c)) _evoBaseIdxs.push(i); });
+        if (_evoBrMode && _evoBaseOk(player.ikusei)) _evoBaseIdxs.push(-1);
       } else {
         const _si = ctx.card ? player.battleArea.indexOf(ctx.card) : -1;
         if (_si !== -1) _evoBaseIdxs = [_si];
@@ -22448,7 +22486,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (_evoCands.length === 0) { _evoFail('進化先にできるカードが' + (_evoZones.includes('trash') ? (_evoZones.includes('hand') ? '手札・トラッシュ' : 'トラッシュ') : '手札') + 'にありません'); break; }
       // 進化条件: 進化元×進化先の組み合わせで判定し、相手のいない候補を両側から外す
       const _evoIgnoreCond = _effectEvoIgnoresCondition(step);
-      const _evoOk = (evoC, slot) => _evoIgnoreCond || _effectEvoAllowed(evoC, player.battleArea[slot], false);
+      const _evoOk = (evoC, slot) => _evoIgnoreCond || _effectEvoAllowed(evoC, _evoBaseAt(slot), false);
       _evoBaseIdxs = _evoBaseIdxs.filter(i => _evoCands.some(c => _evoOk(c, i)));
       for (let _k = _evoCands.length - 1; _k >= 0; _k--) {
         if (!_evoBaseIdxs.some(i => _evoOk(_evoCands[_k], i))) _evoCands.splice(_k, 1);
@@ -22460,7 +22498,18 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _evoFixed = (step.fixed_cost !== undefined && step.fixed_cost !== null && step.fixed_cost !== '') ? parseInt(step.fixed_cost, 10) : NaN;
       const _evoCostFor = (c, slot) => step.cost_free ? 0
         : !isNaN(_evoFixed) ? Math.max(0, _evoFixed)
-        : Math.max(0, _effectEvolveBaseCost(c, player.battleArea[slot], ctx.bs, ctx.side) + (parseInt(step.value, 10) || 0));
+        : Math.max(0, _effectEvolveBaseCost(c, _evoBaseAt(slot), ctx.bs, ctx.side) + (parseInt(step.value, 10) || 0));
+      // 進化させるデジモンを選ぶ。育成エリアのデジモン（-1）が候補に入っているときは、場所と名前のボタンで選ぶ
+      // （場の上で直接選ぶ画面はバトルエリアだけを扱うため）。cb(null) は戻る/使わない
+      const _evoChooseBase = (bases, label, cb, cancelLabel) => {
+        if (!bases.includes(-1)) {
+          showTargetSelection(ctx.side === 'player' ? 'pl' : 'ai', bases, null, '#00fbff', (idx) => cb(idx === undefined ? null : idx), label);
+          return;
+        }
+        const _bl = bases.map(i => (i === -1 ? '🥚 育成エリアの「' : '⚔ バトルエリアの「') + ((_evoBaseAt(i) || {}).name || '?') + '」');
+        if (cancelLabel) _bl.push(cancelLabel);
+        showAltActionChoice(_bl, (bi) => cb(bi < bases.length ? bases[bi] : null), '⬆ 進化させるデジモンを選んでください' + label);
+      };
       const _doEvolveWith = (chosen, slotIdx) => {
         if (!chosen) {
           if (_evoOptional || _evoIsCost) ctx.addLog && ctx.addLog('☓ 「使わない」を選択');
@@ -22531,16 +22580,16 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _handEvo = () => _handInPlacePick(_evoCands, {
           title: '⬆ 進化させるカードを選んでください', wantCount: 1,
           optional: _evoOptional || _evoIsCost, onSkip: () => _doEvolveWith(null),
-          drag: { mode: 'evolve', slots: _basesFor },
+          drag: { mode: 'evolve', slots: (c) => _basesFor(c).filter(i => i >= 0) },
           onDropped: (c, slot) => _doEvolveWith(c, slot),
           onPicked: (p) => {
             const c = p[0];
             const bases = _basesFor(c);
             if (bases.length === 1) { _doEvolveWith(c, bases[0]); return; }
-            showTargetSelection(ctx.side === 'player' ? 'pl' : 'ai', bases, null, '#00fbff', (idx) => {
+            _evoChooseBase(bases, '（「' + c.name + '」に進化させるデジモン）', (idx) => {
               if (idx === null || idx === undefined) { _handEvo(); return; }
               _doEvolveWith(c, idx);
-            }, '（「' + c.name + '」に進化させるデジモン）');
+            }, '↩ 戻る');
           },
         });
         if (_handEvo()) break;
@@ -22549,7 +22598,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (_evoBaseIdxs.length === 1 || effectiveSide === 'ai') {
         _pickEvoCard(_evoBaseIdxs[0]);
       } else {
-        showTargetSelection(ctx.side === 'player' ? 'pl' : 'ai', _evoBaseIdxs, null, '#00fbff', (idx) => {
+        _evoChooseBase(_evoBaseIdxs, '（進化させるデジモン）', (idx) => {
           if (idx === null || idx === undefined) {
             if (_evoIsCost) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); callback(false); }
             else if (_evoOptional) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); callback(); }
@@ -22557,7 +22606,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             return;
           }
           _pickEvoCard(idx);
-        }, '（進化させるデジモン）');
+        }, (_evoOptional || _evoIsCost) && !(_confirmedCostDepth > 0 || _curStepConfirmed) ? '使わない' : null);
       }
       break;
     }

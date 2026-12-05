@@ -2812,7 +2812,9 @@ if (typeof window !== 'undefined') window._flushDeferredEvoTriggers = flushDefer
 export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback) {
   if (!canPayMemory(side === 'ai' ? 'ai' : 'player', cost)) { addLog('🚨 進化の' + memoryShortText(side === 'ai' ? 'ai' : 'player', cost)); callback && callback(false); return; }
   const p = side === 'player' ? bs.player : bs.ai;
-  const base = p.battleArea[slotIdx];
+  // slotIdx -1 は育成エリアのデジモン（レシピの「📍 エリア」で育成エリアを含めた進化。effect-engine の evolve）
+  const inBreed = slotIdx === -1;
+  const base = inBreed ? p.ikusei : p.battleArea[slotIdx];
   if (!base || !card) { callback && callback(false); return; }
   const evolved = Object.assign({}, card, {
     type: card.type === 'デュアル' ? 'デジモン' : card.type,
@@ -2825,7 +2827,7 @@ export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback)
   });
   evolved.dp = evolved.baseDp + evolved.dpModifier;
   _carryRestrictionFlags(evolved);
-  p.battleArea[slotIdx] = evolved;
+  if (inBreed) p.ikusei = evolved; else p.battleArea[slotIdx] = evolved;
   const _hi = p.hand.indexOf(card);
   if (_hi !== -1) p.hand.splice(_hi, 1);
   if (side === 'player') bs.selHand = null;
@@ -2847,7 +2849,12 @@ export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback)
       };
       // 「離れるとき」等の置き換えの処理中の進化なら、【進化時】は保留して元の処理の後に発揮する
       // （flushDeferredEvoTriggers。effect-engine.js の _tryCancelLeaveLocal 参照）
-      if (hasKeyword(evolved, '【進化時】') && (bs._deferEvoTriggerDepth || 0) > 0) {
+      // 育成エリアで進化したデジモンの【進化時】は、育成エリアを指定していない限り誘発しない（公式ルール 3-4-7-4）
+      if (inBreed && !_ikuEvolveEffectAllowed(evolved)) {
+        if (side === 'player' && _onlineMode && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
+        renderAll(true);
+        finish();
+      } else if (hasKeyword(evolved, '【進化時】') && (bs._deferEvoTriggerDepth || 0) > 0) {
         if (!Array.isArray(bs._deferredEvoTriggers)) bs._deferredEvoTriggers = [];
         bs._deferredEvoTriggers.push({ card: evolved, side });
         addLog('⏳ 「' + evolved.name + '」の【進化時】は、消滅等の処理が終わってから発揮します');

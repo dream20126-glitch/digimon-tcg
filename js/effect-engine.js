@@ -19940,6 +19940,13 @@ function _useOptionCardFromEffect(card, ctx, callback) {
   else setTimeout(afterAnim, 300);
 }
 
+// 支払えるか（公式ルール 1-4-2-2: メモリーゲージは左右とも10まで。7-1-2-3: 支払うと相手側の10を超えるコストは支払えない）。
+// battle-state.js canPayMemory と同じ判定を効果の支払いでも使う
+function _canPayMemCtx(ctx, cost) {
+  const c = parseInt(cost, 10) || 0;
+  if (c <= 0 || !ctx || !ctx.bs) return true;
+  return ctx.side === 'ai' ? (ctx.bs.memory + c <= 10) : (ctx.bs.memory - c >= -10);
+}
 // 効果で登場/使用するカードのコストを支払う。payCost=null なら何もしない（コストを支払わず）。
 // costDelta はログ表示用（基本コストからの増減量）
 function _payEffectPlayCost(payCost, costDelta, ctx) {
@@ -21885,6 +21892,15 @@ function executeRecipeStep(step, ctx, store, callback) {
           _ptPickNext();
           break;
         }
+        // コストを支払って登場させるなら、支払うとメモリーが相手側の10を超えるカードは選べない（公式ルール 7-1-2-3）
+        if (!step.cost_free) {
+          const _esAff = _esCands.filter((c) => _canPayMemCtx(ctx, Math.max(0, _cardPlayCostOf(c) + _effectPlayCostDelta(step, ctx))));
+          if (_esAff.length < _esCands.length) {
+            ctx.addLog && ctx.addLog('💨 コストを支払うとメモリーが相手側の10を超えるカードは選べません');
+            _esCands.splice(0, _esCands.length, ..._esAff);
+            if (_esCands.length === 0) { callback(_COST_STEP_SET.has(step) ? false : undefined); break; }
+          }
+        }
         const _esPay = step.cost_free ? null : Math.max(0, _cardPlayCostOf(_esCands[0]) + _effectPlayCostDelta(step, ctx));
         const _esDo = (chosen, done) => {
           done = done || callback;
@@ -22087,6 +22103,19 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (_costSumLe != null) {
             _handCands = _handCands.filter(c => _cardPlayCostOf(c) <= _costSumLe);
             _trashCands = _trashCands.filter(c => _cardPlayCostOf(c) <= _costSumLe);
+          }
+          // 支払うとメモリーが相手側の10を超えるカードは登場/使用できない（公式ルール 1-4-2-2 / 7-1-2-3。全ての支払いで共通）
+          {
+            const _payOk = (c) => {
+              if (!(((typeof step.value === 'number' && step.value !== 0) || (_sumIsCost && !step.cost_free)))) return true; // 支払わない
+              let base = _cardPlayCostOf(c);
+              if (player.hand.includes(c)) { try { base = getEffectivePlayCost(c, ctx.bs, ctx.side); } catch (_) {} }
+              return _canPayMemCtx(ctx, Math.max(0, base + _effectPlayCostDelta(step, ctx)));
+            };
+            const _nH = _handCands.length + _trashCands.length;
+            _handCands = _handCands.filter(_payOk);
+            _trashCands = _trashCands.filter(_payOk);
+            if (_handCands.length + _trashCands.length < _nH) ctx.addLog('💨 コストを支払うとメモリーが相手側の10を超えるカードは選べません');
           }
           if (_handCands.length === 0 && _trashCands.length === 0) {
             ctx.addLog('💨 条件を満たすカードが手札・トラッシュにありません');
@@ -27554,6 +27583,14 @@ function executeRecipeStep(step, ctx, store, callback) {
             if (s && cardMatchesFilter(s, _linkFilter)) _linkCands.push({ card: s, zone: 'evo_source', holder });
           });
         });
+      }
+      // リンクコストを支払うと、メモリーが相手側の10を超えるカードは選べない（公式ルール 7-1-2-3）
+      if (!step.cost_free) {
+        const _lDelta = (typeof step.value === 'number' && step.value !== 0) ? step.value : 0;
+        const _lPay = (c) => Math.max(0, (parseInt(c.linkCost != null ? c.linkCost : (c.playCost != null ? c.playCost : (c.cost || 0)), 10) || 0) + _lDelta);
+        const _n0 = _linkCands.length;
+        for (let i = _linkCands.length - 1; i >= 0; i--) { if (!_canPayMemCtx(ctx, _lPay(_linkCands[i].card))) _linkCands.splice(i, 1); }
+        if (_linkCands.length < _n0) ctx.addLog('💨 リンクコストを支払うとメモリーが相手側の10を超えるカードは選べません');
       }
 
       if (_linkCands.length === 0) {

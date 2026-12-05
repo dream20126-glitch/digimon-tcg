@@ -15220,6 +15220,22 @@ function _fireSidedReactionTriggers(reactSide, recipeKey, bs, ctxBase, done, ste
   // 呼び出し側が用意した反応（手札の［手札］【カウンター】【ブラスト進化】等。場の【カウンター】と同じ
   // カウンタータイミングの候補として一緒に選ばせる）
   if (Array.isArray(opts.extraReactions)) opts.extraReactions.forEach((r) => { if (r && r.card) reactions.push(r); });
+  // 「【自分のターン】」「【相手のターン】」の発動条件（cond_during_own_turn / cond_during_opp_turn だけの trigger_conditions）を
+  // 満たさないステップしか無い反応は、ここで外す（同時に誘発した効果の「どれから発動しますか」等の選択・確認に出さない）。
+  // 以前は選択の画面に出て、選んでも何も起きなかった（シシマモン EX12-046【自分のターン】「相手のセキュリティが減ったとき」が相手のターンに）
+  {
+    const _turnOnly = (st) => st && Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
+      && st.trigger_conditions.every((cs) => /^cond_during_(own|opp)_turn$/.test(String(cs)));
+    const _turnOk = (st) => {
+      const myTurn = (reactSide === 'player' && bs.isPlayerTurn) || (reactSide === 'ai' && !bs.isPlayerTurn);
+      const one = (cs) => (String(cs) === 'cond_during_own_turn') ? myTurn : !myTurn;
+      return st.trigger_conditions_op === 'or' ? st.trigger_conditions.some(one) : st.trigger_conditions.every(one);
+    };
+    for (let i = reactions.length - 1; i >= 0; i--) {
+      const rec = reactions[i] && reactions[i].recipe;
+      if (Array.isArray(rec) && rec.length > 0 && rec.every((st) => _turnOnly(st) && !_turnOk(st))) reactions.splice(i, 1);
+    }
+  }
   if (reactions.length === 0) { finish(); return; }
   // 原因（bs._lastDestroyCause）はスキャン時点の値を各反応の実行直前に書き戻す
   // （先に解決した反応の中で別の消滅チェーン等が走ると、その終了時にクリアされてしまい、

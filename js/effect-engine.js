@@ -12546,6 +12546,10 @@ function _reactionCanStillRun(r, side, bs, code) {
 }
 function _snapPendingReactions(bs) { return new Set((bs && Array.isArray(bs._pendingReactions)) ? bs._pendingReactions : []); }
 function _drainDerivedAfterReaction(bs, ctxBase, snap, cb) {
+  // 「離れるとき」（即時型効果）の処理中は、その中で誘発した効果（【デコード】で登場したデジモンの【登場時】・「登場したとき」等）を
+  // ここでは発揮せず、離れる処理（消滅等）が終わってから発揮する（公式ルール 15-8-3-2 / 15-4-4-3。以前はここで発揮してしまい、
+  // 【デコード】で離れていくリュウグウモン EX12-036 の「自分のデジモンが登場したとき」が、まだ場にいる扱いで発揮されていた）
+  if (bs && (bs._deferEvoTriggerDepth || 0) > 0) { cb(); return; }
   const list = bs && bs._pendingReactions;
   const fresh = Array.isArray(list) ? list.filter((r) => !snap.has(r)) : [];
   if (fresh.length === 0 || !ctxBase) { _drainAfterReaction(bs, ctxBase, cb); return; }
@@ -12565,6 +12569,8 @@ function _drainAfterReaction(bs, ctxBase, cb) {
   const hasPend = !!bs && ((Array.isArray(bs._pendingReactions) && bs._pendingReactions.length > 0)
     || ['player', 'ai'].some(sd => bs[sd] && (bs[sd].battleArea || []).some(c => c && c._pendingDestroy)));
   if (_queueResolveDepth > 0 || !hasPend || !ctxBase) { cb(); return; }
+  // 「離れるとき」の処理中は、離れる処理が終わるまで発揮しない（_drainDerivedAfterReaction と同じ）
+  if (bs && (bs._deferEvoTriggerDepth || 0) > 0) { cb(); return; }
   _queueResolveDepth++;
   try {
     checkPendingDestroys(Object.assign({}, ctxBase, { bs }), () => { _queueResolveDepth = Math.max(0, _queueResolveDepth - 1); cb(); });

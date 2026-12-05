@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>レシピ確認台帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* レシピ確認台帳: カードNoを入れる → Claude がレシピとエンジン対応を確認して直し方を書く → 直したら「修正した」→ Claude が再確認して「問題なし」 */
+:root{
+  --paper:#f7f5f2; --surface:#ffffff; --sunk:#f1eee9; --ink:#2a2730; --muted:#6e6878; --line:#e6e1da;
+  --accent:#5b7cfa; --ok:#2f9e63; --warn:#d98a00; --ng:#e0524a; --wait:#3d7be0; --fixed:#9a5fd6; --busy:#6e6878;
+  --shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.06);
+  --f-body:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --paper:#16151b; --surface:#211f28; --sunk:#1b1a21; --ink:#ece9f2; --muted:#a59fb2; --line:#35323f;
+    --accent:#8ea4ff; --ok:#5fd394; --warn:#ffbe55; --ng:#ff8178; --wait:#7fa9ff; --fixed:#c79bff; --busy:#a59fb2;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#16151b; --surface:#211f28; --sunk:#1b1a21; --ink:#ece9f2; --muted:#a59fb2; --line:#35323f;
+  --accent:#8ea4ff; --ok:#5fd394; --warn:#ffbe55; --ng:#ff8178; --wait:#7fa9ff; --fixed:#c79bff; --busy:#a59fb2;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.7}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 16px 64px}
+h1{font-weight:800;font-size:26px;margin:0;letter-spacing:.02em}
+.sub{color:var(--muted);margin:4px 0 16px;font-size:14px;max-width:72ch}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:12px}
+.btn{font:inherit;font-weight:700;font-size:14px;border:0;border-radius:999px;padding:7px 16px;cursor:pointer;background:var(--accent);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:var(--sunk);color:var(--ink)}
+.btn.small{font-size:12px;padding:4px 12px}
+.btn.ok{background:var(--ok)}
+.btn.fixed{background:var(--fixed)}
+.btn.danger{background:transparent;color:var(--ng);border:1px solid color-mix(in srgb,var(--ng) 50%,transparent)}
+.panel{background:var(--surface);border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:16px}
+.panel h2{font-size:15px;margin:0 0 8px}
+textarea,input[type=text],input[type=password]{font:inherit;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--surface);color:var(--ink)}
+textarea{resize:vertical;min-height:64px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hint{font-size:12px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.chip{font:inherit;font-size:13px;font-weight:700;border-radius:999px;padding:4px 12px;cursor:pointer;border:2px solid transparent;
+  background:color-mix(in srgb,var(--sc) 12%,var(--surface));color:color-mix(in srgb,var(--sc) 80%,var(--ink))}
+.chip b{font-family:var(--f-mono);margin-left:4px}
+.chip.on{border-color:var(--sc)}
+.card{background:var(--surface);border-radius:18px;box-shadow:var(--shadow);margin-bottom:12px;border-left:6px solid var(--sc);overflow:hidden}
+.card > summary{list-style:none;cursor:pointer;padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.card > summary::-webkit-details-marker{display:none}
+.no{font-family:var(--f-mono);font-weight:500;font-size:14px}
+.name{font-weight:700}
+.badge{font-size:12px;font-weight:800;border-radius:999px;padding:1px 10px;background:color-mix(in srgb,var(--sc) 16%,var(--surface));color:color-mix(in srgb,var(--sc) 85%,var(--ink))}
+.badge.eng{--sc:var(--warn)}
+.when{margin-left:auto;font-size:12px;color:var(--muted)}
+.body{padding:0 16px 16px}
+.sec{margin-top:12px}
+.sec h3{font-size:13px;margin:0 0 6px;color:var(--muted);letter-spacing:.05em}
+.issue{background:var(--sunk);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.issue .p{font-weight:700}
+.issue .p::before{content:"⚠ ";color:var(--ng)}
+.issue .f{margin-top:4px;white-space:pre-wrap}
+.issue .f::before{content:"✏ エディタでの直し方: ";font-weight:700;color:var(--accent)}
+.eng{background:color-mix(in srgb,var(--warn) 10%,var(--surface));border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.okmsg{background:color-mix(in srgb,var(--ok) 10%,var(--surface));border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.comment{white-space:pre-wrap}
+.log{font-size:12px;color:var(--muted);margin:0;padding-left:18px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.empty{color:var(--muted);text-align:center;padding:32px}
+.gate{min-height:100vh;display:grid;place-items:center;padding:16px}
+.gate-box{background:var(--surface);border-radius:20px;box-shadow:var(--shadow);padding:24px;width:min(360px,100%);display:grid;gap:10px}
+.gate-box h1{font-size:22px}
+.gate-err{color:var(--ng);font-size:13px;min-height:1.2em}
+.rem{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.flow{display:flex;flex-wrap:wrap;gap:4px;font-size:12px;color:var(--muted);margin-bottom:12px}
+.flow span{background:var(--surface);border-radius:999px;padding:2px 10px;box-shadow:var(--shadow)}
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <form class="gate-box" id="gate-form" autocomplete="on">
+    <h1>🧪 レシピ確認台帳</h1>
+    <p class="hint">パスワードを入力してください。</p>
+    <input type="text" name="username" value="digimon-recipe-ledger" autocomplete="username" hidden>
+    <input type="password" id="gate-pw" autocomplete="current-password" aria-label="パスワード" required>
+    <label class="rem"><input type="checkbox" id="gate-rem" checked>このブラウザで覚える</label>
+    <div class="gate-err" id="gate-err" role="alert"></div>
+    <button type="submit" class="btn" id="gate-btn">開く</button>
+  </form>
+</div>
+
+<div class="wrap" id="app" hidden>
+  <div class="top">
+    <div>
+      <h1>🧪 レシピ確認台帳</h1>
+      <p class="sub">カードNoを入れると、Claude が効果テキストとレシピを突き合わせ、エディタでの直し方とエンジンの追加が必要かを書きます。直したら「修正した」を押してください。もう一度確認して問題なければ「問題なし」になります。</p>
+    </div>
+    <button class="btn ghost small" id="logout" type="button">ログアウト</button>
+  </div>
+  <div class="flow"><span>① カードNoを入れる</span><span>② Claude が確認</span><span>③ 直し方を見て修正</span><span>④「修正した」を押す</span><span>⑤ Claude が再確認 → 問題なし</span></div>
+
+  <div class="panel">
+    <h2>確認してほしいカードを追加</h2>
+    <textarea id="add-nos" placeholder="例: BT20-018 BT20-056&#10;（空白・改行・カンマ区切りで何枚でも）"></textarea>
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="add-note" placeholder="メモ（任意。例: クロニクルのレシピを入れた）" style="flex:1;min-width:200px">
+      <button class="btn" id="add-btn" type="button">追加する</button>
+    </div>
+    <div class="hint" id="add-msg"></div>
+  </div>
+
+  <div class="chips" id="chips"></div>
+  <div id="list"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+import { getDatabase, ref, update, remove, onValue, get } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js';
+
+// データは ledger/<SHA-256("digimon-recipe-ledger:v1:"+パスワード)> に置く（挙動確認台帳と同じルールで読み書きできる場所）
+const firebaseConfig = {
+  apiKey: "AIzaSyCdb4gErcaGQy8xmWKPUpHF5gU60VVRTZA",
+  authDomain: "digimon-tcg-app.firebaseapp.com",
+  databaseURL: "https://digimon-tcg-app-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "digimon-tcg-app",
+};
+const fb = initializeApp(firebaseConfig, 'recipe-ledger');
+const rdb = getDatabase(fb);
+const KEY_STORE = 'rl-key';
+
+// ステータス: requested 確認待ち → reviewing 確認中 → needs_fix 要修正 / engine エンジン対応待ち / ok 問題なし。
+// 利用者が直したら fixed 修正済み（再確認待ち）→ Claude が再確認
+const STATUS = {
+  requested: { label: '確認待ち', color: 'var(--wait)', order: 2 },
+  reviewing: { label: '確認中', color: 'var(--busy)', order: 3 },
+  needs_fix: { label: '要修正', color: 'var(--ng)', order: 0 },
+  fixed:     { label: '修正済み（再確認待ち）', color: 'var(--fixed)', order: 4 },
+  engine:    { label: 'エンジン対応待ち', color: 'var(--warn)', order: 1 },
+  ok:        { label: '問題なし', color: 'var(--ok)', order: 5 },
+};
+const FILTERS = ['all', 'needs_fix', 'engine', 'requested', 'fixed', 'ok'];
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const now = () => new Date().toISOString();
+const keyOfNo = (no) => String(no).trim().replace(/[.#$\[\]\/]/g, '_');
+
+let base = null, cards = {}, filter = 'all';
+const openSet = new Set();
+try { filter = localStorage.getItem('rl-filter') || 'all'; } catch (_) {}
+
+function addLog(c, text) { const l = Array.isArray(c.log) ? c.log.slice(-29) : []; l.push({ at: now(), by: 'user', text }); return l; }
+
+async function addCards() {
+  const nos = [...new Set($('add-nos').value.split(/[\s,、，]+/).map((s) => s.trim().toUpperCase()).filter(Boolean))];
+  if (!nos.length) return;
+  const note = $('add-note').value.trim();
+  const patch = {};
+  let added = 0, again = 0, skipped = 0;
+  nos.forEach((no) => {
+    const k = keyOfNo(no);
+    const cur = cards[k];
+    if (cur && (cur.status === 'requested' || cur.status === 'reviewing' || cur.status === 'fixed')) { skipped++; return; }
+    const c = Object.assign({}, cur || {}, { no, status: 'requested', requestedAt: now(), updatedAt: now() });
+    if (note) c.note = note;
+    c.log = addLog(cur || {}, cur ? '確認をもう一度依頼' : '確認を依頼');
+    patch['cards/' + k] = c;
+    cur ? again++ : added++;
+  });
+  if (Object.keys(patch).length) await update(ref(rdb, base), JSON.parse(JSON.stringify(patch)));
+  $('add-nos').value = ''; $('add-note').value = '';
+  $('add-msg').textContent = '追加 ' + added + ' 枚' + (again ? '・再依頼 ' + again + ' 枚' : '') + (skipped ? '・確認待ちのため変更なし ' + skipped + ' 枚' : '');
+}
+
+async function setStatus(k, status, logText) {
+  const c = cards[k]; if (!c) return;
+  await update(ref(rdb, base + '/cards/' + k), { status, updatedAt: now(), log: addLog(c, logText), ...(status === 'fixed' || status === 'requested' ? { requestedAt: now() } : {}) });
+}
+async function saveNote(k, v) { await update(ref(rdb, base + '/cards/' + k), { note: v, updatedAt: now() }); }
+async function delCard(k) { if (confirm((cards[k] && cards[k].no) + ' を台帳から消しますか？')) await remove(ref(rdb, base + '/cards/' + k)); }
+
+function renderCard(k, c) {
+  const st = STATUS[c.status] || STATUS.requested;
+  const rv = c.review || {};
+  const issues = Array.isArray(rv.issues) ? rv.issues : [];
+  const eng = rv.engine || {};
+  let body = '';
+  if (c.note) body += '<div class="sec"><h3>メモ（依頼時）</h3><div class="comment">' + esc(c.note) + '</div></div>';
+  if (rv.at) {
+    if (rv.summary) body += '<div class="sec"><h3>確認結果（' + esc(fmt(rv.at)) + '）</h3><div class="comment">' + esc(rv.summary) + '</div></div>';
+    if (issues.length) {
+      body += '<div class="sec"><h3>レシピの修正（' + issues.length + '件）</h3>' + issues.map((it) =>
+        '<div class="issue"><div class="p">' + esc(it.problem) + '</div>' + (it.fix ? '<div class="f">' + esc(it.fix) + '</div>' : '') + '</div>').join('') + '</div>';
+    } else if (c.status !== 'requested' && c.status !== 'reviewing') {
+      body += '<div class="sec"><h3>レシピ</h3><div class="okmsg">✅ 効果テキストどおりです</div></div>';
+    }
+    body += '<div class="sec"><h3>エンジン</h3>' + (eng.needed
+      ? '<div class="eng">🔧 追加・修正が必要' + (eng.text ? '\n' + esc(eng.text) : '') + '</div>'
+      : '<div class="okmsg">✅ 対応済み（追加は不要）' + (eng.text ? '\n' + esc(eng.text) : '') + '</div>') + '</div>';
+  } else {
+    body += '<div class="sec"><div class="hint">Claude の確認待ちです。</div></div>';
+  }
+  body += '<div class="sec"><h3>こちらのメモ</h3><textarea id="ta-' + esc(k) + '" data-k="' + esc(k) + '" placeholder="Claude への補足・質問など">' + esc(c.userNote || '') + '</textarea></div>';
+  const acts = [];
+  if (c.status === 'needs_fix' || c.status === 'engine') acts.push('<button class="btn fixed small" data-act="fixed" data-k="' + esc(k) + '" type="button">修正した（再確認を依頼）</button>');
+  if (c.status === 'ok' || c.status === 'needs_fix' || c.status === 'engine') acts.push('<button class="btn ghost small" data-act="again" data-k="' + esc(k) + '" type="button">もう一度確認して</button>');
+  acts.push('<button class="btn danger small" data-act="del" data-k="' + esc(k) + '" type="button">台帳から消す</button>');
+  body += '<div class="actions">' + acts.join('') + '</div>';
+  const log = Array.isArray(c.log) ? c.log.slice().reverse() : [];
+  if (log.length) body += '<div class="sec"><h3>記録</h3><ul class="log">' + log.map((l) => '<li>' + esc(fmt(l.at)) + ' ' + (l.by === 'claude' ? '🤖' : '🙂') + ' ' + esc(l.text) + '</li>').join('') + '</ul></div>';
+  const engBadge = eng.needed && c.status !== 'engine' ? '<span class="badge eng">🔧 エンジン要</span>' : '';
+  return '<details class="card" style="--sc:' + st.color + '" data-k="' + esc(k) + '"' + (openSet.has(k) ? ' open' : '') + '>'
+    + '<summary><span class="no">' + esc(c.no || k) + '</span><span class="name">' + esc(c.name || '') + '</span>'
+    + '<span class="badge">' + esc(st.label) + '</span>' + engBadge
+    + (issues.length && c.status === 'needs_fix' ? '<span class="hint">修正 ' + issues.length + ' 件</span>' : '')
+    + '<span class="when">' + esc(fmt(c.updatedAt)) + '</span></summary><div class="body">' + body + '</div></details>';
+}
+
+function render() {
+  const all = Object.entries(cards);
+  const count = (s) => all.filter(([, c]) => s === 'all' || c.status === s || (s === 'requested' && c.status === 'reviewing')).length;
+  $('chips').innerHTML = FILTERS.map((s) => {
+    const meta = s === 'all' ? { label: 'すべて', color: 'var(--accent)' } : STATUS[s];
+    return '<button class="chip' + (filter === s ? ' on' : '') + '" style="--sc:' + meta.color + '" data-f="' + s + '" type="button">' + esc(meta.label) + '<b>' + count(s) + '</b></button>';
+  }).join('');
+  const list = all.filter(([, c]) => filter === 'all' || c.status === filter || (filter === 'requested' && c.status === 'reviewing'))
+    .sort((a, b) => ((STATUS[a[1].status] || {}).order ?? 9) - ((STATUS[b[1].status] || {}).order ?? 9) || String(b[1].updatedAt || '').localeCompare(String(a[1].updatedAt || '')));
+  const drafts = {};
+  document.querySelectorAll('textarea[data-k]').forEach((ta) => { if (document.activeElement === ta) drafts[ta.dataset.k] = ta.value; });
+  $('list').innerHTML = list.length ? list.map(([k, c]) => renderCard(k, c)).join('') : '<div class="empty">まだカードがありません。上の欄にカードNoを入れて追加してください。</div>';
+  Object.entries(drafts).forEach(([k, v]) => { const ta = document.querySelector('textarea[data-k="' + CSS.escape(k) + '"]'); if (ta) { ta.value = v; ta.focus(); } });
+}
+
+$('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  filter = b.dataset.f; try { localStorage.setItem('rl-filter', filter); } catch (_) {}
+  render();
+});
+$('list').addEventListener('toggle', (e) => { const d = e.target; if (d.dataset && d.dataset.k) d.open ? openSet.add(d.dataset.k) : openSet.delete(d.dataset.k); }, true);
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const k = b.dataset.k;
+  if (b.dataset.act === 'fixed') setStatus(k, 'fixed', '修正した（再確認を依頼）');
+  else if (b.dataset.act === 'again') setStatus(k, 'requested', '確認をもう一度依頼');
+  else if (b.dataset.act === 'del') delCard(k);
+});
+$('list').addEventListener('change', (e) => {
+  const ta = e.target.closest('textarea[data-k]'); if (!ta) return;
+  update(ref(rdb, base + '/cards/' + ta.dataset.k), { userNote: ta.value, updatedAt: now() });
+});
+$('add-btn').addEventListener('click', () => { addCards().catch((err) => { $('add-msg').textContent = '追加できませんでした: ' + err.message; }); });
+
+async function keyOf(pw) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('digimon-recipe-ledger:v1:' + pw));
+  return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function tryKey(key) { try { return (await get(ref(rdb, 'ledger/' + key + '/meta/info'))).exists(); } catch (_) { return false; } }
+function openLedger(key) {
+  base = 'ledger/' + key;
+  $('gate').hidden = true; $('app').hidden = false;
+  onValue(ref(rdb, base + '/cards'), (snap) => { cards = snap.val() || {}; render(); },
+    () => { $('list').innerHTML = '<div class="empty">データの読み込みが止まりました。ページを開き直してください。</div>'; });
+}
+$('gate-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('gate-pw').value; if (!pw) return;
+  $('gate-btn').disabled = true; $('gate-err').textContent = '確認しています…';
+  const key = await keyOf(pw);
+  if (await tryKey(key)) {
+    $('gate-err').textContent = '';
+    try { if ($('gate-rem').checked) localStorage.setItem(KEY_STORE, key); else localStorage.removeItem(KEY_STORE); } catch (_) {}
+    openLedger(key);
+  } else { $('gate-err').textContent = 'パスワードが違います'; $('gate-btn').disabled = false; }
+});
+$('logout').addEventListener('click', () => { try { localStorage.removeItem(KEY_STORE); } catch (_) {} location.reload(); });
+(async () => {
+  let saved = null; try { saved = localStorage.getItem(KEY_STORE); } catch (_) {}
+  if (saved && await tryKey(saved)) { openLedger(saved); return; }
+  if (saved) { try { localStorage.removeItem(KEY_STORE); } catch (_) {} }
+  $('gate-pw').focus();
+})();
+</script>
+</body>
+</html>

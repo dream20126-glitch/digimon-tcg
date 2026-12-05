@@ -22496,6 +22496,12 @@ function executeRecipeStep(step, ctx, store, callback) {
         };
         if (_evoBrMode !== 'only') player.battleArea.forEach((c, i) => { if (_evoBaseOk(c)) _evoBaseIdxs.push(i); });
         if (_evoBrMode && _evoBaseOk(player.ikusei)) _evoBaseIdxs.push(-1);
+      } else if (_evoTgtBase === 'same_target' || _evoTgtBase === 'picked') {
+        // 「そのデジモンを〜に進化できる」: 直前の処理（コストの移動・選んだデジモン等）のデジモン（希望をつなぐ仲間 BT20-095）
+        const _evoSame = ctx.bs && ctx.bs._lastPickedCard;
+        const _si = _evoSame ? player.battleArea.indexOf(_evoSame) : -1;
+        if (_si !== -1) _evoBaseIdxs = [_si];
+        else if (_evoSame && player.ikusei === _evoSame) _evoBaseIdxs = [-1];
       } else {
         const _si = ctx.card ? player.battleArea.indexOf(ctx.card) : -1;
         if (_si !== -1) _evoBaseIdxs = [_si];
@@ -23806,14 +23812,28 @@ function executeRecipeStep(step, ctx, store, callback) {
     }
     // === 育成エリアからバトルエリアに移動 (breed → battle, 進化なし) ===
     case 'battle_area_make': {
-      if (!player.ikusei) { ctx.addLog && ctx.addLog('⚠ 育成エリアにカードがありません'); callback(); break; }
+      // コストとして実行される移動（「育成エリアのLv.3以上の自分のデジモン1体をバトルエリアに移動させることで」希望をつなぐ仲間 BT20-095）:
+      // 移動できなければコストを支払えない（callback(false)）。コスト欄の条件（condition/when/extra_conditions）は移動させるデジモンの条件
+      const _bamIsCost = _COST_STEP_SET.has(step);
+      const _bamFail = (msg) => {
+        ctx.addLog && ctx.addLog(msg);
+        if (_bamIsCost) { ctx.addLog && ctx.addLog('💨 コストを支払えません'); callback(false); return; }
+        callback();
+      };
+      if (!player.ikusei) { _bamFail('⚠ 育成エリアにカードがありません'); break; }
       // 移動できるデジモンの絞り込み（大和田ルイ P-130「育成エリアのLv.3以上の自分のデジモン」）。デジタマ等も移動できない
       {
         const _bamC = player.ikusei;
         const _bamDigi = !_bamC.type || _bamC.type === 'デジモン' || _bamC.type === 'デュアル';
-        if (!_bamDigi || (step.filter && !cardMatchesFilter(_bamC, step.filter, ctx.bs, ctx.side, ctx.card))) {
-          ctx.addLog && ctx.addLog('💨 育成エリアに移動できるデジモンがいません');
-          callback();
+        const _bamConds = [];
+        if (_bamIsCost) {
+          if (step.condition) _bamConds.push(...parseRecipeCondition(step.condition));
+          if (step.when) _bamConds.push(...parseRecipeCondition(step.when));
+          if (Array.isArray(step.extra_conditions)) step.extra_conditions.forEach(ec => { if (ec) _bamConds.push(...parseRecipeCondition(ec)); });
+        }
+        if (!_bamDigi || (step.filter && !cardMatchesFilter(_bamC, step.filter, ctx.bs, ctx.side, ctx.card))
+            || (_bamConds.length > 0 && !checkConditions(_bamConds, _bamC, ctx.bs, ctx.side))) {
+          _bamFail('💨 育成エリアに移動できるデジモンがいません');
           break;
         }
       }
@@ -23827,6 +23847,8 @@ function executeRecipeStep(step, ctx, store, callback) {
       player.battleArea[slot] = _bamMoved;
       ctx.addLog && ctx.addLog('🐾 「' + _bamMoved.name + '」をバトルエリアへ');
       player.ikusei = null;
+      // 続く効果の「そのデジモン」（same_target）＝移動させたデジモン（「〜移動させることで、そのデジモンを進化できる」BT20-095）
+      if (ctx.bs) { ctx.bs._lastPickedCard = _bamMoved; ctx.bs._lastActionCount = 1; }
       ctx.renderAll && ctx.renderAll();
       // オンライン: 育成エリア／バトルエリアの変化を相手画面へ同期
       if (window._isOnlineMode && window._isOnlineMode() && window._onlineSendStateSync) {

@@ -212,7 +212,9 @@ function renderCard(k, c) {
   } else {
     body += '<div class="sec"><div class="hint">Claude の確認待ちです。</div></div>';
   }
-  body += '<div class="sec"><h3>こちらのメモ</h3><textarea id="ta-' + esc(k) + '" data-k="' + esc(k) + '" placeholder="Claude への補足・質問など">' + esc(c.userNote || '') + '</textarea></div>';
+  body += '<div class="sec"><h3>こちらのメモ（Claude への補足・質問）</h3><textarea id="ta-' + esc(k) + '" data-k="' + esc(k) + '" placeholder="書いたら「メモを送る」を押してください">' + esc(c.userNote || '') + '</textarea>'
+    + '<div class="row" style="margin-top:6px"><button class="btn small" data-act="note" data-k="' + esc(k) + '" type="button">メモを送る</button>'
+    + '<span class="hint" id="nm-' + esc(k) + '">' + (c.userNoteAt ? '送信済み ' + esc(fmt(c.userNoteAt)) : '') + '</span></div></div>';
   const acts = [];
   if (c.status === 'needs_fix' || c.status === 'engine') acts.push('<button class="btn fixed small" data-act="fixed" data-k="' + esc(k) + '" type="button">修正した（再確認を依頼）</button>');
   if (c.status === 'ok' || c.status === 'needs_fix' || c.status === 'engine') acts.push('<button class="btn ghost small" data-act="again" data-k="' + esc(k) + '" type="button">もう一度確認して</button>');
@@ -255,11 +257,19 @@ $('list').addEventListener('click', (e) => {
   if (b.dataset.act === 'fixed') setStatus(k, 'fixed', '修正した（再確認を依頼）');
   else if (b.dataset.act === 'again') setStatus(k, 'requested', '確認をもう一度依頼');
   else if (b.dataset.act === 'del') delCard(k);
+  else if (b.dataset.act === 'note') sendNote(k, b);
 });
-$('list').addEventListener('change', (e) => {
-  const ta = e.target.closest('textarea[data-k]'); if (!ta) return;
-  update(ref(rdb, base + '/cards/' + ta.dataset.k), { userNote: ta.value, updatedAt: now() });
-});
+// メモは「メモを送る」で保存する（Claude に届く）。送ったら記録にも残す
+async function sendNote(k, b) {
+  const ta = document.querySelector('textarea[data-k="' + CSS.escape(k) + '"]'); if (!ta) return;
+  const c = cards[k] || {};
+  const v = ta.value.trim();
+  if (v === (c.userNote || '').trim()) { const m = $('nm-' + k); if (m) m.textContent = '変更がありません'; return; }
+  b.disabled = true;
+  try {
+    await update(ref(rdb, base + '/cards/' + k), { userNote: v, userNoteAt: now(), updatedAt: now(), log: addLog(c, v ? 'メモを送信: ' + v.slice(0, 60) : 'メモを消去') });
+  } catch (err) { const m = $('nm-' + k); if (m) m.textContent = '送れませんでした: ' + err.message; b.disabled = false; }
+}
 $('add-btn').addEventListener('click', () => { addCards().catch((err) => { $('add-msg').textContent = '追加できませんでした: ' + err.message; }); });
 
 async function keyOf(pw) {

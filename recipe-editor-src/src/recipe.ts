@@ -3,7 +3,8 @@ import type { AltAction, CardLevelSettings, ConditionPair, ConditionChainEntry, 
 import { applyRulesToStep, hasRuleTranslator, rulesFromStep, RULE_OUTPUT_KEYS } from './ruleTranslator';
 
 // 「効果を発揮」(negate) の対象タイミング（target_trigger）として読み込むもの
-const NEGATE_TRIGGERS: unknown[] = ['on_play', 'on_evolve', 'on_attack', 'main'];
+// 'security'＝【セキュリティ】効果（「チェックしたオプションカードの【セキュリティ】効果は発揮しない」。エンジン未対応）
+const NEGATE_TRIGGERS: unknown[] = ['on_play', 'on_evolve', 'on_attack', 'main', 'security'];
 
 // 原因コード（バトルで/効果で/バトル以外で/効果以外で）
 // アクションの値の数え方（value_mode。旧 value_up_to:true は「〜まで」）
@@ -979,6 +980,7 @@ function buildFilterObject(pairs: ConditionPair[] | undefined): Record<string, a
       case 'cond_self_rest':   f.suspended = true; break;
       case 'cond_self_active': f.suspended = false; break;
       case 'cond_self_attacking': f.attacking = true; break;
+      case 'cond_self_security_checking': f.security_checking = true; break;
     }
   });
   // 「特徴（完全一致）」と「特徴に〜を含む」が両方ある場合は OR（「特徴に『水棲』を含むか特徴『TB』を持つ」）。
@@ -1051,6 +1053,7 @@ function parseFilterObject(f: any): ConditionPair[] {
   if (f.suspended === true)   out.push({ base: 'cond_self_rest' });
   else if (f.suspended === false) out.push({ base: 'cond_self_active' });
   if (f.attacking === true)   out.push({ base: 'cond_self_attacking' });
+  if (f.security_checking === true) out.push({ base: 'cond_self_security_checking' });
   if (Array.isArray(f.distinct_by)) {
     f.distinct_by.forEach((attr: string) => { if (DISTINCT_ATTR_TO_MARKER[attr]) out.push({ base: DISTINCT_ATTR_TO_MARKER[attr] }); });
   }

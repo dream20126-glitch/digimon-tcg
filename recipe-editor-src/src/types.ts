@@ -958,4 +958,4 @@ export interface CardLevelSettings {
 }
 
 // 「効果を発揮」(negate) で対象にできるタイミング
-export type NegateTrigger = 'on_play' | 'on_evolve' | 'on_attack' | 'main';
+export type NegateTrigger = 'on_play' | 'on_evolve' | 'on_attack' | 'main' | 'security';

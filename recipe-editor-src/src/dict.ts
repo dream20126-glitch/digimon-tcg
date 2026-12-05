@@ -313,6 +313,7 @@ export const CONDITIONS: DictEntry[] = [
   { code: 'cond_self_active', kind: 'condition', label: 'このデジモンがアクティブの間' },
   { code: 'cond_self_rest', kind: 'condition', label: 'このデジモンがレスト状態' },
   { code: 'cond_self_attacking', kind: 'condition', label: 'このデジモンがアタック中' },
+  { code: 'cond_self_security_checking', kind: 'condition', label: 'このデジモンがセキュリティチェックの間' },
   // コスト対象（進化元/テイマーの下のカード）の裏表判定。エンジン未実装（カードの
   // 表裏状態自体が現状どこにも保持されていないため、将来の状態管理追加とセットで対応要）
   { code: 'cond_face_down', kind: 'condition', label: '裏向きである' },

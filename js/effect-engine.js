@@ -20868,6 +20868,9 @@ function executeRecipeStep(step, ctx, store, callback) {
     ctx.addLog && ctx.addLog('📊 ' + _psLabel + ' ' + _psCount + ' → ' + step.per_count + 'ごとに' + (Number(step.value_step) >= 0 ? '+' : '') + step.value_step + '×' + _psN
       + ' = ' + (_psCap ? '上限' : '数値') + (_psDelta >= 0 ? '+' : '') + _psDelta + (!_psCap && _ps.action === 'dp_minus' ? '（DP-' + _ps.value + '）' : ''));
     step = _ps;
+    // 対象を選ぶ画面の見出し（「DP-17000する」等）も、計算した後の数値で出す（セイテンゴクウモン EX12-048 で
+    // 「DP-8000」と出ていた。見出しは手順の入口で覚えたステップから作るため）
+    if (step && step.action) _curStepForLabel = step;
   }
 
   // 合計予算つきの対象選択（filter.dp_sum_le / lv_sum_le / cost_sum_le。アグモン-勇気の絆-ACE LM-021
@@ -20968,6 +20971,7 @@ function executeRecipeStep(step, ctx, store, callback) {
     const _sStepObj = Object.assign({}, step, { value: Math.max(0, _sVal) });
     ['per_count', 'per_count_mode', 'value_step', 'ref', 'ref_filter', 'ref_state'].forEach((k) => delete _sStepObj[k]);
     step = _sStepObj;
+    if (step && step.action) _curStepForLabel = step; // 対象を選ぶ画面の見出しも計算した後の数値で
   }
 
   // Lvの条件の比べる値（エディタ「比べる値」: 'trigger_source_lv'＝そのデジモン（トリガーの発生元）のLv /

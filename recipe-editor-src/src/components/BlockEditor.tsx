@@ -10794,21 +10794,74 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
       {/* === ルール条件: トリガー条件 / 発動条件と同じハイブリッドUI ===
           「条件ごとに枚数を分ける」がOFFのときだけ表示（ONのときは下の対象グループ内で
           グループごとに条件を持つため、こちらは使わない） */}
-      {!hasDesignatedGroups && (
-        <div style={{ marginTop: 8 }}>
-          <ConditionsHybridEditor
-            conditions={step.conditions || []}
-            onChange={(next) => onChange({ conditions: next })}
-            dict={dict}
-            title="ルール条件"
-            hint="（このルールが発動する条件・cond_picked_color 等で直前選択を参照可・複数 AND）"
-            theme="action"
-            defaultSubject=""
-            showSubjectSelector={false}
-            attackContextActive={!!isAttackTrigger}
-          />
-        </div>
-      )}
+      {!hasDesignatedGroups && (() => {
+        // 条件どうしを AND/OR でつなぐ（「「X抗体」か特徴「クロニクル」を持つカード1枚」）。
+        // 条件が1つ（チェーン無し）のときは従来どおり conditions。「＋条件を追加」で2つ目からチェーン（conditionChain）になる。
+        // 1つの条件欄の中に複数入れたものは AND。条件欄どうしの間のボタンで AND/OR を選ぶ（AND が OR より優先＝積和）
+        const chain: ConditionChainEntry[] = (step.conditionChain && step.conditionChain.length > 1)
+          ? step.conditionChain
+          : [{ conditions: step.conditions || [] }];
+        const setChain = (next: ConditionChainEntry[]) => {
+          if (next.length <= 1) onChange({ conditions: (next[0] && next[0].conditions) || [], conditionChain: undefined });
+          else onChange({ conditionChain: next, conditions: [] });
+        };
+        const updateEntry = (ei: number, patch: Partial<ConditionChainEntry>) => {
+          const next = chain.slice();
+          next[ei] = { ...next[ei], ...patch };
+          setChain(next);
+        };
+        return (
+          <div style={{ marginTop: 8 }}>
+            {chain.map((entry, ei) => (
+              <div key={ei}>
+                {ei > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0' }}>
+                    <ButtonGroup
+                      options={[{ code: 'and', label: 'AND（かつ）' }, { code: 'or', label: 'OR（または）' }]}
+                      value={entry.op === 'and' ? 'and' : 'or'}
+                      onChange={(v) => updateEntry(ei, { op: v === 'and' ? 'and' : 'or' })}
+                      accentColor="#1976d2"
+                    />
+                    <span style={{ fontSize: 10, color: '#666' }}>上の条件と{entry.op === 'and' ? '両方を満たす' : 'どちらかを満たす'}カード</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
+                  <div style={{ flex: 1 }}>
+                    <ConditionsHybridEditor
+                      conditions={entry.conditions || []}
+                      onChange={(next) => (chain.length === 1 ? onChange({ conditions: next }) : updateEntry(ei, { conditions: next }))}
+                      dict={dict}
+                      title={ei === 0 ? 'ルール条件' : `ルール条件${ei + 1}`}
+                      hint={ei === 0 ? '（このルールが発動する条件・cond_picked_color 等で直前選択を参照可・1つの欄の中は AND）' : '（1つの欄の中は AND）'}
+                      theme="action"
+                      defaultSubject=""
+                      showSubjectSelector={false}
+                      attackContextActive={!!isAttackTrigger}
+                    />
+                  </div>
+                  {chain.length > 1 && (
+                    <button
+                      type="button"
+                      title="この条件欄を消す"
+                      onClick={() => setChain(chain.filter((_, idx) => idx !== ei).map((e, idx) => (idx === 0 ? { conditions: e.conditions } : e)))}
+                      style={{ border: '1px solid #d33', color: '#d33', background: 'white', borderRadius: 4, padding: '1px 7px', cursor: 'pointer', fontSize: 11 }}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setChain([...chain, { conditions: [], op: 'or' }])}
+              style={{ marginTop: 6, padding: '2px 8px', border: '1px dashed #1976d2', background: 'white', color: '#1976d2', borderRadius: 4, cursor: 'pointer', fontSize: 11 }}
+            >
+              ＋ 条件を追加（AND/OR でつなぐ。例:「「X抗体」か特徴「クロニクル」」）
+            </button>
+          </div>
+        );
+      })()}
 
       {/* === 条件ごとに枚数を分ける（designatedGroups）===
           例:「特徴TBを持つカード1枚と、緑のカード1枚」のように、1つのルールの中で

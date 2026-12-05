@@ -738,6 +738,9 @@ export interface MiniStep {
   type?: string;                    // タイプ（デジモン / テイマー / オプション / 全カード = ''）
   value?: number | string;          // 値（枚数 / variant コード / 'all' / 任意の文字列）
   conditions?: ConditionPair[];     // フィルタ条件（複数 AND）
+  // 条件どうしを AND/OR でつなぐとき（「「X抗体」か特徴「クロニクル」を持つカード1枚」）: 2つ以上あれば conditions の代わりに使う。
+  // 先頭の op は無視。AND がつなぐ区間をまとめ、OR で区切る（積和）。JSON では selections[].filter.or ＋ or_chain:true（読込で戻すための印）
+  conditionChain?: ConditionChainEntry[];
   options?: string[];               // 修飾子コード配列（'face_down' 等）
   // 「残ったカード全てに対して」フラグ。例: deck_open 時は return_to の指定として解釈される
   isRemaining?: boolean;

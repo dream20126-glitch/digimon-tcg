@@ -124,9 +124,42 @@ function pairToString(p: ConditionPair): string {
 //   action='place_on_security_top'  → selections.push({...destination:'security_top'})
 //   action='return_deck'            → return_to を value から決定
 //   action='use_main_effect'        → use_main_effect: true (option 系)
+// ルールの条件チェーン（conditionChain が2つ以上）を、AND 区間ごとの条件の配列にする（OR で区切る）。チェーンが無ければ null
+function ruleChainSegments(rule: MiniStep): ConditionPair[][] | null {
+  const chain = Array.isArray(rule.conditionChain) ? rule.conditionChain : [];
+  if (chain.length < 2) return null;
+  const segs: ConditionPair[][] = [[]];
+  chain.forEach((e, i) => {
+    const conds = Array.isArray(e.conditions) ? e.conditions : [];
+    if (i > 0 && e.op !== 'and' && segs[segs.length - 1].length > 0) segs.push(conds.slice());
+    else segs[segs.length - 1] = [...segs[segs.length - 1], ...conds];
+  });
+  return segs.filter((s) => s.length > 0);
+}
+// ルールの条件をフィルタにする（チェーンがあれば OR の filter.or。区間が1つなら普通のフィルタ）
+function ruleFilter(rule: MiniStep, filterConds: ConditionPair[]): { filter: Record<string, any>; orChain: boolean } {
+  const segs = ruleChainSegments(rule);
+  if (!segs) {
+    const f = condsToFilter(filterConds);
+    if (rule.type && !f.type) f.type = rule.type;
+    return { filter: f, orChain: false };
+  }
+  const fs = segs.map((s) => {
+    const f = condsToFilter(splitConds(s).filterConds);
+    if (rule.type && !f.type) f.type = rule.type;
+    return f;
+  }).filter((f) => Object.keys(f).length > 0);
+  if (fs.length === 0) return { filter: {}, orChain: false };
+  if (fs.length === 1) return { filter: fs[0], orChain: false };
+  return { filter: { or: fs }, orChain: true };
+}
+function ruleAllConds(rule: MiniStep): ConditionPair[] {
+  return ruleChainSegments(rule) ? (rule.conditionChain || []).flatMap((e) => e.conditions || []) : (rule.conditions || []);
+}
+
 function applyDeckOpenRule(step: any, rule: MiniStep): void {
   // 条件を「フィルタ系」「文脈系」に分割
-  const { filterConds, contextConds } = splitConds(rule.conditions);
+  const { filterConds, contextConds } = splitConds(ruleAllConds(rule));
 
   // 文脈条件あり → このルールは post_actions として展開（選択完了後の条件付き追加処理）
   if (contextConds.length > 0) {
@@ -146,9 +179,8 @@ function applyDeckOpenRule(step: any, rule: MiniStep): void {
     return;
   }
 
-  const filter = condsToFilter(filterConds);
-  // rule.type が指定されていれば filter.type にマージ（条件側との重複は条件側が勝つ）
-  if (rule.type && !filter.type) filter.type = rule.type;
+  // rule.type が指定されていれば filter.type にマージ（条件側との重複は条件側が勝つ）。条件チェーンなら filter.or
+  const { filter, orChain } = ruleFilter(rule, filterConds);
 
   // === 「残ったカード」フラグが立っている場合: return_to の指定として解釈 ===
   // フィルタや count は無視し、rule.action と rule.value から戻し先を決定
@@ -302,7 +334,10 @@ function applyDeckOpenRule(step: any, rule: MiniStep): void {
   }
 
   const count = asNumberOrPass(rule.value) ?? 1;
+  const _n0 = Array.isArray(step.selections) ? step.selections.length : 0;
   applyOneSelection(step, rule, filter, count);
+  // 条件チェーン（AかB）で保存したことを残す（読込でグループの OR ではなく条件の AND/OR に戻す）
+  if (orChain && Array.isArray(step.selections) && step.selections.length > _n0) step.selections[step.selections.length - 1].or_chain = true;
 }
 
 // filter/count 1組分を、rule.action に応じて selections[]（または return_to）へ反映する。
@@ -424,8 +459,7 @@ export function applyRulesToStep(mainAction: string, rules: MiniStep[] | undefin
       if (r.value !== undefined && r.value !== '') out.value = asNumberOrPass(r.value);
       if (Array.isArray(r.options) && r.options.length > 0) out.options = r.options.slice();
       if (r.isRemaining) out.is_remaining = true;
-      const f = condsToFilter(r.conditions);
-      if (r.type && !f.type) f.type = r.type;
+      const { filter: f } = ruleFilter(r, splitConds(ruleAllConds(r)).filterConds);
       if (Object.keys(f).length > 0) out.filter = f;
       return out;
     });
@@ -492,8 +526,17 @@ function selectionToRule(sel: any, legacyKinds: RuleActionKind[] | null): MiniSt
   if (sel.count !== undefined) rule.value = sel.count;
   if (Array.isArray(sel.options) && sel.options.length > 0) rule.options = sel.options.slice();
   if (sel.optional === true) rule.optional = true;
+  // 条件チェーン（「AかB」をルール条件の AND/OR で書いたもの。or_chain の印）: 条件の並びに戻す
+  if (sel.or_chain === true && sel.filter && Array.isArray(sel.filter.or) && Object.keys(sel.filter).length === 1) {
+    const chain: { conditions: ConditionPair[]; op?: 'and' | 'or' }[] = [];
+    for (const sub of sel.filter.or) {
+      const conds = filterToConds(sub);
+      if (!conds) return null;
+      chain.push(chain.length === 0 ? { conditions: conds } : { conditions: conds, op: 'or' });
+    }
+    rule.conditionChain = chain;
   // filter: filter.or のみ（他のキーと併用していない）なら「OR」グループとして復元
-  if (sel.filter && Array.isArray(sel.filter.or)) {
+  } else if (sel.filter && Array.isArray(sel.filter.or)) {
     if (Object.keys(sel.filter).length !== 1) return null;
     const groups: RuleGroup[] = [];
     for (const sub of sel.filter.or) {

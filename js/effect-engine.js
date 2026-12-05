@@ -355,6 +355,20 @@ function addToQueue(card, block, side, priority, actualSide) {
   // 誘発した時点で場にいたか（発揮する前に場を離れたら発揮できない判定 _entryStillValid に使う）
   const _bsNow = (typeof window !== 'undefined' && window._lastBattleState) || null;
   const _onField = !!(_bsNow && (_cardOnField(_bsNow, card) || (block._recipeCard && _evoSourceOnField(_bsNow, block._recipeCard))));
+  // 場の効果（［トラッシュ］のゾーン効果ではない）を持つカードが、もうトラッシュにある（発揮待ちになる前に場を離れた）なら発揮できない
+  // （公式ルール 15-4-4-3）。【デコード】で登場したデジモンの【登場時】等は、離れる処理が終わってから誘発を集めるので、その時点で
+  // 離れたカード自身（リュウグウモン EX12-036「自分のデジモンが登場/進化したとき」）も拾われ、場にいなかった扱いで発揮されていた
+  // （「破棄されたとき」等、トラッシュに置かれたこと自体で誘発する効果は対象外）
+  if (!_onField && _bsNow && triggerCode && !_LEAVING_TRIGGER_CODES.has(triggerCode) && !/discard|trash/.test(String(triggerCode))
+      && ['player', 'ai'].some((sd) => _bsNow[sd] && (_bsNow[sd].trash || []).includes(card))) {
+    let _steps = null;
+    try { _steps = blockGrantedSteps || getRecipeForTrigger(blockRecipeCard || card, triggerCode, !!blockRecipeCard); } catch (_) { _steps = null; }
+    const _zoneEff = Array.isArray(_steps) && _steps.some((st) => st && _stepZone(st) === 'trash');
+    if (!_zoneEff) {
+      try { const _b = _buildBaseCtx(null, _bsNow); _b.addLog && _b.addLog('💨 「' + (card.name || '?') + '」は場を離れたため、効果を発揮できない'); } catch (_) {}
+      return;
+    }
+  }
   _effectQueue.push({ card, block, side, priority: priority || 'normal', status: 'waiting', actualSide, _onFieldAtTrigger: _onField });
 }
 

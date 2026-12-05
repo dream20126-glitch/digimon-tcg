@@ -104,11 +104,16 @@ textarea{resize:vertical;min-height:64px}
   <div class="top">
     <div>
       <h1>🧪 レシピ確認台帳</h1>
-      <p class="sub">カードNoを入れると、Claude が効果テキストとレシピを突き合わせ、エディタでの直し方とエンジンの追加が必要かを書きます。直したら「修正した」を押してください。もう一度確認して問題なければ「問題なし」になります。</p>
+      <p class="sub">カードNoを追加したり、直したカードを「確認依頼に入れる」と「確認依頼」に溜まります。全部そろったら「確認依頼をする」を押してください。Claude が確認依頼のカードだけをまとめて確認し、問題なければ「問題なし」、直すところがあれば直し方を書いて「要修正」にします。</p>
     </div>
     <button class="btn ghost small" id="logout" type="button">ログアウト</button>
   </div>
-  <div class="flow"><span>① カードNoを入れる</span><span>② Claude が確認</span><span>③ 直し方を見て修正</span><span>④「修正した」を押す</span><span>⑤ Claude が再確認 → 問題なし</span></div>
+  <div class="flow"><span>① カードNoを追加（確認依頼に溜まる）</span><span>②「確認依頼をする」を押す</span><span>③ Claude がまとめて確認</span><span>④ 要修正を直して「確認依頼に入れる」</span><span>⑤ また「確認依頼をする」→ 問題なし</span></div>
+
+  <div class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div><b id="req-count">確認依頼 0 枚</b><div class="hint" id="req-state"></div></div>
+    <button class="btn" id="req-btn" type="button">確認依頼をする</button>
+  </div>
 
   <div class="panel">
     <h2>確認してほしいカードを追加</h2>
@@ -139,17 +144,16 @@ const fb = initializeApp(firebaseConfig, 'recipe-ledger');
 const rdb = getDatabase(fb);
 const KEY_STORE = 'rl-key';
 
-// ステータス: requested 確認待ち → reviewing 確認中 → needs_fix 要修正 / engine エンジン対応待ち / ok 問題なし。
-// 利用者が直したら fixed 修正済み（再確認待ち）→ Claude が再確認
+// ステータス: requested 確認依頼（利用者が溜める）→「確認依頼をする」（meta/request）で Claude がまとめて確認 →
+// needs_fix 要修正 / engine エンジン対応待ち / ok 問題なし。直したら「確認依頼に入れる」で requested に戻す
 const STATUS = {
-  requested: { label: '確認待ち', color: 'var(--wait)', order: 2 },
-  reviewing: { label: '確認中', color: 'var(--busy)', order: 3 },
+  requested: { label: '確認依頼', color: 'var(--wait)', order: 2 },
   needs_fix: { label: '要修正', color: 'var(--ng)', order: 0 },
-  fixed:     { label: '修正済み（再確認待ち）', color: 'var(--fixed)', order: 4 },
   engine:    { label: 'エンジン対応待ち', color: 'var(--warn)', order: 1 },
   ok:        { label: '問題なし', color: 'var(--ok)', order: 5 },
 };
-const FILTERS = ['all', 'needs_fix', 'engine', 'requested', 'fixed', 'ok'];
+const FILTERS = ['all', 'needs_fix', 'engine', 'requested', 'ok'];
+const isReq = (c) => !!c && (c.status === 'requested' || c.status === 'fixed' || c.status === 'reviewing');
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -157,7 +161,7 @@ const fmt = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNa
 const now = () => new Date().toISOString();
 const keyOfNo = (no) => String(no).trim().replace(/[.#$\[\]\/]/g, '_');
 
-let base = null, cards = {}, filter = 'all';
+let base = null, cards = {}, filter = 'all', reqMeta = null;
 const openSet = new Set();
 try { filter = localStorage.getItem('rl-filter') || 'all'; } catch (_) {}
 
@@ -172,21 +176,21 @@ async function addCards() {
   nos.forEach((no) => {
     const k = keyOfNo(no);
     const cur = cards[k];
-    if (cur && (cur.status === 'requested' || cur.status === 'reviewing' || cur.status === 'fixed')) { skipped++; return; }
+    if (isReq(cur)) { skipped++; return; }
     const c = Object.assign({}, cur || {}, { no, status: 'requested', requestedAt: now(), updatedAt: now() });
     if (note) c.note = note;
-    c.log = addLog(cur || {}, cur ? '確認をもう一度依頼' : '確認を依頼');
+    c.log = addLog(cur || {}, cur ? '確認依頼に入れた' : '追加（確認依頼に入れた）');
     patch['cards/' + k] = c;
     cur ? again++ : added++;
   });
   if (Object.keys(patch).length) await update(ref(rdb, base), JSON.parse(JSON.stringify(patch)));
   $('add-nos').value = ''; $('add-note').value = '';
-  $('add-msg').textContent = '追加 ' + added + ' 枚' + (again ? '・再依頼 ' + again + ' 枚' : '') + (skipped ? '・確認待ちのため変更なし ' + skipped + ' 枚' : '');
+  $('add-msg').textContent = '確認依頼に追加 ' + added + ' 枚' + (again ? '・入れ直し ' + again + ' 枚' : '') + (skipped ? '・すでに確認依頼 ' + skipped + ' 枚' : '') + '。そろったら「確認依頼をする」を押してください';
 }
 
 async function setStatus(k, status, logText) {
   const c = cards[k]; if (!c) return;
-  await update(ref(rdb, base + '/cards/' + k), { status, updatedAt: now(), log: addLog(c, logText), ...(status === 'fixed' || status === 'requested' ? { requestedAt: now() } : {}) });
+  await update(ref(rdb, base + '/cards/' + k), { status, updatedAt: now(), log: addLog(c, logText), ...(status === 'requested' ? { requestedAt: now(), prevStatus: c.status } : { prevStatus: null }) });
 }
 async function saveNote(k, v) { await update(ref(rdb, base + '/cards/' + k), { note: v, updatedAt: now() }); }
 async function delCard(k) { if (confirm((cards[k] && cards[k].no) + ' を台帳から消しますか？')) await remove(ref(rdb, base + '/cards/' + k)); }
@@ -216,8 +220,8 @@ function renderCard(k, c) {
     + '<div class="row" style="margin-top:6px"><button class="btn small" data-act="note" data-k="' + esc(k) + '" type="button">メモを送る</button>'
     + '<span class="hint" id="nm-' + esc(k) + '">' + (c.userNoteAt ? '送信済み ' + esc(fmt(c.userNoteAt)) : '') + '</span></div></div>';
   const acts = [];
-  if (c.status === 'needs_fix' || c.status === 'engine') acts.push('<button class="btn fixed small" data-act="fixed" data-k="' + esc(k) + '" type="button">修正した（再確認を依頼）</button>');
-  if (c.status === 'ok' || c.status === 'needs_fix' || c.status === 'engine') acts.push('<button class="btn ghost small" data-act="again" data-k="' + esc(k) + '" type="button">もう一度確認して</button>');
+  if (!isReq(c)) acts.push('<button class="btn fixed small" data-act="again" data-k="' + esc(k) + '" type="button">確認依頼に入れる</button>');
+  else if (c.prevStatus && STATUS[c.prevStatus]) acts.push('<button class="btn ghost small" data-act="undo" data-k="' + esc(k) + '" type="button">確認依頼から外す</button>');
   acts.push('<button class="btn danger small" data-act="del" data-k="' + esc(k) + '" type="button">台帳から消す</button>');
   body += '<div class="actions">' + acts.join('') + '</div>';
   const log = Array.isArray(c.log) ? c.log.slice().reverse() : [];
@@ -232,12 +236,17 @@ function renderCard(k, c) {
 
 function render() {
   const all = Object.entries(cards);
-  const count = (s) => all.filter(([, c]) => s === 'all' || c.status === s || (s === 'requested' && c.status === 'reviewing')).length;
+  const count = (s) => all.filter(([, c]) => s === 'all' || c.status === s || (s === 'requested' && isReq(c))).length;
+  const nReq = count('requested');
+  $('req-count').textContent = '確認依頼 ' + nReq + ' 枚';
+  $('req-btn').disabled = nReq === 0;
+  const rq = reqMeta || {};
+  $('req-state').textContent = rq.at ? ('最後に依頼: ' + fmt(rq.at) + '（' + (rq.count || 0) + '枚）' + (rq.doneAt && rq.doneAt >= rq.at ? ' → Claude 確認済み ' + fmt(rq.doneAt) : ' → Claude が確認中です')) : 'まだ依頼していません';
   $('chips').innerHTML = FILTERS.map((s) => {
     const meta = s === 'all' ? { label: 'すべて', color: 'var(--accent)' } : STATUS[s];
     return '<button class="chip' + (filter === s ? ' on' : '') + '" style="--sc:' + meta.color + '" data-f="' + s + '" type="button">' + esc(meta.label) + '<b>' + count(s) + '</b></button>';
   }).join('');
-  const list = all.filter(([, c]) => filter === 'all' || c.status === filter || (filter === 'requested' && c.status === 'reviewing'))
+  const list = all.filter(([, c]) => filter === 'all' || c.status === filter || (filter === 'requested' && isReq(c)))
     .sort((a, b) => ((STATUS[a[1].status] || {}).order ?? 9) - ((STATUS[b[1].status] || {}).order ?? 9) || String(b[1].updatedAt || '').localeCompare(String(a[1].updatedAt || '')));
   const drafts = {};
   document.querySelectorAll('textarea[data-k]').forEach((ta) => { if (document.activeElement === ta) drafts[ta.dataset.k] = ta.value; });
@@ -254,8 +263,8 @@ $('list').addEventListener('toggle', (e) => { const d = e.target; if (d.dataset 
 $('list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const k = b.dataset.k;
-  if (b.dataset.act === 'fixed') setStatus(k, 'fixed', '修正した（再確認を依頼）');
-  else if (b.dataset.act === 'again') setStatus(k, 'requested', '確認をもう一度依頼');
+  if (b.dataset.act === 'again') setStatus(k, 'requested', '確認依頼に入れた');
+  else if (b.dataset.act === 'undo') setStatus(k, cards[k].prevStatus, '確認依頼から外した');
   else if (b.dataset.act === 'del') delCard(k);
   else if (b.dataset.act === 'note') sendNote(k, b);
 });
@@ -271,6 +280,14 @@ async function sendNote(k, b) {
   } catch (err) { const m = $('nm-' + k); if (m) m.textContent = '送れませんでした: ' + err.message; b.disabled = false; }
 }
 $('add-btn').addEventListener('click', () => { addCards().catch((err) => { $('add-msg').textContent = '追加できませんでした: ' + err.message; }); });
+// 「確認依頼をする」: meta/request に時刻と枚数を書く（Claude はこれを見て、確認依頼のカードだけをまとめて確認する）
+$('req-btn').addEventListener('click', async () => {
+  const n = Object.values(cards).filter(isReq).length;
+  if (!n) return;
+  $('req-btn').disabled = true;
+  try { await update(ref(rdb, base + '/meta/request'), { at: now(), count: n }); }
+  catch (err) { $('req-state').textContent = '依頼できませんでした: ' + err.message; $('req-btn').disabled = false; }
+});
 
 async function keyOf(pw) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('digimon-recipe-ledger:v1:' + pw));
@@ -280,6 +297,7 @@ async function tryKey(key) { try { return (await get(ref(rdb, 'ledger/' + key + 
 function openLedger(key) {
   base = 'ledger/' + key;
   $('gate').hidden = true; $('app').hidden = false;
+  onValue(ref(rdb, base + '/meta/request'), (snap) => { reqMeta = snap.val(); render(); });
   onValue(ref(rdb, base + '/cards'), (snap) => { cards = snap.val() || {}; render(); },
     () => { $('list').innerHTML = '<div class="empty">データの読み込みが止まりました。ページを開き直してください。</div>'; });
 }

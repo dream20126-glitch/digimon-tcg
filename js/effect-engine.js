@@ -16627,17 +16627,20 @@ function _blastStepsFor(card, p) {
       steps.push({ action: 'evolve', target: 'own:1', cost_free: true, optional: true, from: 'hand', evolve_into: 'self_card',
         display_text: '［手札］【カウンター】【ブラスト進化】自分のデジモン1体を、手札のこのカードにコストを支払わずに進化できる' });
     } else if (m === 'jogress') {
+      // ≪ブラストジョグレス≫は「自分のデジモン（場）と手札のカード」の2枚でジョグレス進化する（公式ルール 16-31-1 / 16-31-6。
+      // 以前は場のデジモン2体で判定・進化していた。アルファモン：王竜剣ACE BT20-060）
       let ok = false;
+      const handMats = (p.hand || []).filter(c => c && c !== card && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type));
       try {
         getJogressConditions(card).forEach((jc) => {
-          digimons.forEach(a => digimons.forEach(b => {
-            if (a !== b && jogressSlotMatches(a, jc.slots[0]) && jogressSlotMatches(b, jc.slots[1])) ok = true;
+          digimons.forEach(a => handMats.forEach(h => {
+            if ((jogressSlotMatches(a, jc.slots[0]) && jogressSlotMatches(h, jc.slots[1])) || (jogressSlotMatches(h, jc.slots[0]) && jogressSlotMatches(a, jc.slots[1]))) ok = true;
           }));
         });
       } catch (_) {}
       if (!ok) return;
-      steps.push({ action: 'jogress_evolve', target: 'own:2', optional: true, from: 'hand', evolve_into: 'self_card',
-        display_text: '［手札］【カウンター】【ブラストジョグレス】自分のデジモン2体で、手札のこのカードにコストを支払ってジョグレス進化できる' });
+      steps.push({ action: 'jogress_evolve', target: 'own:1', partner_from: 'hand', optional: true, from: 'hand', evolve_into: 'self_card',
+        display_text: '［手札］【カウンター】【ブラストジョグレス】自分のデジモンと手札のカードで、手札のこのカードにコストを支払ってジョグレス進化できる' });
     }
   });
   return steps;
@@ -18760,7 +18763,10 @@ function _jogressFeasible(st, ctx, me) {
     if ((tb === 'self' || tb === 'self_card' || tb === 'target_trigger_source') && (!fixed || !(me.battleArea || []).includes(fixed))) return false;
     const other = Array.isArray(st.targets) && st.targets[0] ? st.targets[0] : null;
     const otherOk = (c) => !!c && (!other || !other.filter || cardMatchesFilter(c, other.filter, bs, ctx.side, ctx.card));
-    const mats = (me.battleArea || []).filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type));
+    const mats0 = (me.battleArea || []).filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type));
+    // ブラストジョグレス（partner_from:'hand'）: 手札のカードも素材の候補（場と手札の1枚ずつ）
+    const handM = st.partner_from === 'hand' ? (me.hand || []).filter(c => c && c !== ctx.card && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type)) : null;
+    const mats = handM ? mats0.concat(handM) : mats0;
     const zs = Array.isArray(st.from) ? st.from : (st.from ? [st.from] : ['hand']);
     const pool = [...(zs.includes('hand') ? (me.hand || []) : []), ...(zs.includes('trash') ? (me.trash || []) : [])];
     // 使っている最中のこのカード（デュアルの【メイン】）にジョグレス進化する（BT27-103。実行時の jogress_evolve と同じ）
@@ -18772,6 +18778,7 @@ function _jogressFeasible(st, ctx, me) {
       if (!cardMatchesFilter(card, f, bs, ctx.side, ctx.card)) return false;
       return (getJogressConditions(card) || []).some((jc) => mats.some((a) => mats.some((b) => {
         if (a === b) return false;
+        if (handM && (handM.includes(a) === handM.includes(b))) return false;
         if (!jogressSlotMatches(a, jc.slots[0], bs, ctx.side) || !jogressSlotMatches(b, jc.slots[1], bs, ctx.side)) return false;
         if (fixed) { if (a !== fixed && b !== fixed) return false; if (!otherOk(a === fixed ? b : a)) return false; }
         return true;
@@ -22810,10 +22817,17 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _jgPairsFor = (card) => {
         const conds = getJogressConditions(card);
         const pairs = [];
+        // ≪ブラストジョグレス≫（partner_from:'hand'。公式ルール 16-31-1）: 片方は場の自分のデジモン、もう片方は手札のカード
+        const _jgHandMats = step.partner_from === 'hand'
+          ? (player.hand || []).filter(c => c && c !== card && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type)) : null;
+        const _isHandM = (x) => !!_jgHandMats && _jgHandMats.includes(x);
+        const _poolA = _jgHandMats ? _jgMats.concat(_jgHandMats) : _jgMats;
         conds.forEach((jc) => {
-          _jgMats.forEach((a) => {
-            _jgMats.forEach((b) => {
+          _poolA.forEach((a) => {
+            _poolA.forEach((b) => {
               if (a === b) return;
+              // ブラストジョグレス: 場と手札の1枚ずつ（両方場・両方手札は不可）
+              if (_jgHandMats && (_isHandM(a) === _isHandM(b))) return;
               if (!jogressSlotMatches(a, jc.slots[0], ctx.bs, ctx.side) || !jogressSlotMatches(b, jc.slots[1], ctx.bs, ctx.side)) return;
               // 1体目が決まっているなら、そのデジモンを含み、もう1体は「もう1体」の条件に合うこと
               if (_jgFixed) {
@@ -22860,6 +22874,13 @@ function executeRecipeStep(step, ctx, store, callback) {
         const uniq = [];
         pairs.forEach(p => { if (!uniq.some(u => (u.left === p.left && u.right === p.right) || (u.left === p.right && u.right === p.left))) uniq.push(p); });
         if (uniq.length === 1 || effectiveSide === 'ai') { _jgDo(card, uniq[0]); return; }
+        // ブラストジョグレス: 場のデジモン＋手札のカードの組み合わせをボタンで選ぶ（手札のカードは場に枠が無いため）
+        if (step.partner_from === 'hand') {
+          const _lbl = uniq.map((u) => { const h = player.hand.includes(u.left) ? u.left : u.right; const f = h === u.left ? u.right : u.left; return '場の「' + f.name + '」＋手札の「' + h.name + '」'; });
+          if (_jgOptional) _lbl.push('使わない');
+          showAltActionChoice(_lbl, (bi) => _jgDo(card, bi < uniq.length ? uniq[bi] : null), '🔀 「' + card.name + '」にジョグレス進化する組み合わせを選んでください');
+          return;
+        }
         const rowId = ctx.side === 'player' ? 'pl' : 'ai';
         const idxOf = (c) => player.battleArea.indexOf(c);
         // 1体目が決まっていればもう1体を、決まっていなければ1体目→2体目の順に選ぶ

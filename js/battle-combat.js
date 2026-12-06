@@ -2988,8 +2988,13 @@ export function doJogressFromEffect(card, left, right, cost, side, callback, opt
   if (!canPayMemory(side === 'ai' ? 'ai' : 'player', cost)) { addLog('🚨 ジョグレス進化の' + memoryShortText(side === 'ai' ? 'ai' : 'player', cost)); callback && callback(false); return; }
   opts = opts || {};
   const p = side === 'player' ? bs.player : bs.ai;
-  const li = p.battleArea.indexOf(left), ri = p.battleArea.indexOf(right);
-  if (!card || li === -1 || ri === -1 || left === right) { callback && callback(false); return; }
+  let li = p.battleArea.indexOf(left), ri = p.battleArea.indexOf(right);
+  // ≪ブラストジョグレス≫（公式ルール 16-31-1 / 16-31-6）: 片方は場のデジモン、もう片方は手札のカード（公開して進化元にする）。
+  // 手札のカードは場に枠を持たないので、場のデジモンの枠に進化したデジモンを置く
+  const _handMat = (m) => li === -1 || ri === -1 ? (p.hand.includes(m) && m !== card) : false;
+  const _leftFromHand = li === -1 && _handMat(left), _rightFromHand = ri === -1 && _handMat(right);
+  if (!card || left === right || (li === -1 && !_leftFromHand) || (ri === -1 && !_rightFromHand) || (_leftFromHand && _rightFromHand)) { callback && callback(false); return; }
+  [left, right].forEach((m) => { const hi = p.hand.indexOf(m); if (hi !== -1 && m !== card) { p.hand.splice(hi, 1); addLog('👁 手札の「' + m.name + '」を公開して進化元にする'); } });
   [left, right].forEach((m) => {
     (m.linkedCards || []).forEach(lc => p.trash.push(lc));
     m.linkedCards = [];
@@ -3009,8 +3014,10 @@ export function doJogressFromEffect(card, left, right, cost, side, callback, opt
     cantAttack: false, _attackWithoutRest: undefined, _digicrossed: undefined,
   });
   evolved.dp = evolved.baseDp;
-  p.battleArea[li] = evolved;
-  p.battleArea[ri] = null;
+  // 進化したデジモンは場のデジモンの枠に置く（手札から加わった素材の枠は無い）
+  if (li !== -1) { p.battleArea[li] = evolved; if (ri !== -1) p.battleArea[ri] = null; }
+  else p.battleArea[ri] = evolved;
+  li = li !== -1 ? li : ri;
   const _hi = p.hand.indexOf(card);
   if (_hi !== -1) p.hand.splice(_hi, 1);
   else { const _ti = p.trash.indexOf(card); if (_ti !== -1) p.trash.splice(_ti, 1); }

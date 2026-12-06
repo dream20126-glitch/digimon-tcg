@@ -8775,6 +8775,7 @@ function _vsDefaultLayout(overlay) {
   overlay.style.pointerEvents = '';
   [row, label, result].forEach((e) => { if (e) { e.style.position = ''; e.style.left = ''; e.style.top = ''; e.style.transform = e === result ? e.style.transform : ''; } });
   if (label) label.style.transform = '';
+  if (row) { row.style.opacity = ''; row.style.transition = ''; } // 効果の間に薄くしたまま閉じた場合も戻す
   ['sec-atk-card-img', 'sec-check-card-img'].forEach((id) => { const e = document.getElementById(id); if (e) { e.style.width = '110px'; e.style.height = '154px'; } });
   const atkArea = document.getElementById('sec-atk-area');
   if (atkArea) { atkArea.style.transition = ''; }

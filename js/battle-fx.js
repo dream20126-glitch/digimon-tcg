@@ -2275,13 +2275,22 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
   const T3 = 1300, MIN_HOLD = 1100;
   setTimeout(() => { setT(atkEl, AT(-22, -7), '0.2s ease-out'); setT(defEl, AT(22, 7), '0.2s ease-out'); }, T3);
   setTimeout(() => { setT(atkEl, AT(push, 5), '0.18s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -5), '0.18s cubic-bezier(.55,0,.9,.35)'); }, T3 + 210);
-  let glow = null, jitterTimer = null, holdStart = 0, pendingFinish = null, finished = false;
+  let glow = null, jitterTimer = null, holdStart = 0, pendingFinish = null, finished = false, _clashDimmed = false;
   setTimeout(() => {
     flashAt(ix, iy, 0.9); sparks(60, 1.3); ringsAt(ix, iy, ['#ffffff', '#ffd84a', '#ff6a00'], 70); shake('fcShake', 380);
     holdSpark = true; holdStart = performance.now();
     glow = el('position:absolute;left:' + ix + 'px;top:' + iy + 'px;width:120px;height:180px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,255,255,0.95) 0%,rgba(255,216,74,0.7) 35%,rgba(255,106,0,0) 70%);animation:fcGlow 0.22s ease-in-out infinite;');
     jitterTimer = setInterval(() => {
       const u = Math.min(1, (performance.now() - holdStart) / MIN_HOLD);
+      // 押し合いの最低時間を過ぎても決着しない＝間に他の効果の処理（確認・対象選び等）が入っている（12/6）:
+      // 2枚を少し小さく・薄くし、火花と光を止めて、他の効果を見やすくする。決着に進むときに戻す（runFinish）
+      if (u >= 1 && !_clashDimmed && !finished) {
+        _clashDimmed = true;
+        holdSpark = false;
+        const row = atkEl.parentElement;
+        if (row) { row.style.transition = 'transform 0.35s ease, opacity 0.35s ease'; row.style.transform = 'scale(0.72)'; row.style.opacity = '0.45'; }
+        if (glow) { glow.style.transition = 'opacity 0.3s'; glow.style.opacity = '0'; }
+      }
       const lean = winner === 'atk' ? 1 : winner === 'def' ? -1 : 0;
       const shift = lean * 14 * u;
       const j = () => (Math.random() - 0.5) * 6;
@@ -2697,6 +2706,8 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     finished = true;
     const doFinish = () => {
       clearInterval(jitterTimer); holdSpark = false;
+      // 効果の間に小さく・薄くしていたら元に戻す
+      if (_clashDimmed) { const row = atkEl.parentElement; if (row) { row.style.transform = ''; row.style.opacity = ''; } }
       if (glow) glow.remove();
       flashAt(ix, iy, 1); sparks(90, 1.6); ringsAt(ix, iy, ['#ffffff', '#ffd84a', '#ff6a00', '#ff3b3b'], 80); shake('fcShake', 450);
       const o = outcomes || {};

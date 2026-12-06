@@ -1132,6 +1132,9 @@ function showCombatBackdrop() {
     bd.style.cssText = 'position:fixed;inset:0;background:#000;z-index:46999;';
     document.body.appendChild(bd);
   }
+  // 盤面上のバトル（12/6）: アタック中も盤面を見せる（背景は透明。操作を止める役目だけ残す）。チュートリアル中は従来どおり暗く
+  const _tut = typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active;
+  bd.style.background = _tut ? '#000' : 'transparent';
   bd.style.display = 'block';
 }
 
@@ -8736,6 +8739,93 @@ export function showOptionEffect(card, onDone) {
 
 // ----- セキュリティチェック演出 -----
 
+// ===== 盤面上のバトル（12/6 ユーザー指示: VS画面をやめ、盤面上で演出する） =====
+// VS画面の部品（#sec-vs-cards の2枚・ぶつかり合いの演出 fxBattleClashBegin・勝敗の処理）はそのまま使い、置き場所だけを
+// 盤面の上に移す: 相手のカード（めくったセキュリティならセキュリティ置き場の横、ブロック/アタックされたデジモンならその場所）
+// に2枚を並べ、アタックしているデジモンが自分の場所からそこへ飛んでいく。背景は暗くしない（盤面が見える）。
+// 負けたカードは盤面のそのプレイヤーのトラッシュ等へ飛ぶ（battle-fx.js binAt が window._vsBoardMode を見る）。
+// チュートリアル中・盤面が見つからないときは従来の中央の表示
+function _vsDefaultLayout(overlay) {
+  const row = document.getElementById('sec-vs-cards');
+  const label = document.getElementById('sec-check-label');
+  const result = document.getElementById('sec-check-result');
+  overlay.style.background = 'rgba(0,0,0,0.95)';
+  overlay.style.pointerEvents = '';
+  [row, label, result].forEach((e) => { if (e) { e.style.position = ''; e.style.left = ''; e.style.top = ''; e.style.transform = e === result ? e.style.transform : ''; } });
+  if (label) label.style.transform = '';
+  ['sec-atk-card-img', 'sec-check-card-img'].forEach((id) => { const e = document.getElementById(id); if (e) { e.style.width = '110px'; e.style.height = '154px'; } });
+  const atkArea = document.getElementById('sec-atk-area');
+  if (atkArea) { atkArea.style.transition = ''; }
+  window._vsBoardMode = false;
+}
+function _vsFindSlotEl(card, side) {
+  if (!card || !bs[side]) return null;
+  const area = bs[side].battleArea || [];
+  let idx = area.indexOf(card);
+  if (idx === -1) idx = area.findIndex((c) => c && c.cardNo && c.cardNo === card.cardNo && c.name === card.name);
+  if (idx === -1) return null;
+  const row = document.getElementById(side === 'player' ? 'pl-battle-row' : 'ai-battle-row');
+  const el = row ? row.querySelectorAll('.b-slot')[idx] : null;
+  const r = el ? el.getBoundingClientRect() : null;
+  return r && r.width ? r : null;
+}
+function _vsBoardLayout(overlay, secCard, atkCard) {
+  _vsDefaultLayout(overlay);
+  if (typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active) return;
+  const row = document.getElementById('sec-vs-cards');
+  const atkArea = document.getElementById('sec-atk-area'), defArea = document.getElementById('sec-def-area');
+  const label = document.getElementById('sec-check-label');
+  const result = document.getElementById('sec-check-result');
+  if (!row || !atkArea || !defArea) return;
+  // アタックするのはいつもターンプレイヤー（オンラインの相手の画面でも同じ）
+  const atkSide = bs.isPlayerTurn ? 'player' : 'ai';
+  const defSide = atkSide === 'player' ? 'ai' : 'player';
+  const defSlot = _vsFindSlotEl(secCard, defSide);
+  let anchor = null;
+  if (defSlot) anchor = { x: defSlot.left + defSlot.width / 2, y: defSlot.top + defSlot.height / 2 };
+  else {
+    const se = document.getElementById(defSide === 'player' ? 'pl-sec-area' : 'ai-sec-area');
+    const sr = se && se.getBoundingClientRect();
+    if (sr && sr.width) anchor = { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2, sec: sr };
+  }
+  if (!anchor) return;
+  window._vsBoardMode = true;
+  window._vsAtkSide = atkSide; window._vsDefSide = defSide;
+  overlay.style.background = 'transparent';
+  overlay.style.pointerEvents = 'none';
+  // カードの大きさ: 盤面のカードより少し大きく
+  const anySlot = document.querySelector('#pl-battle-row .b-slot, #ai-battle-row .b-slot');
+  const sw = anySlot ? anySlot.getBoundingClientRect().width : 70;
+  const cw = Math.round(Math.max(64, Math.min(100, sw * 1.25))), ch = Math.round(cw * 1.4);
+  ['sec-atk-card-img', 'sec-check-card-img'].forEach((id) => { const e = document.getElementById(id); if (e) { e.style.width = cw + 'px'; e.style.height = ch + 'px'; } });
+  row.style.position = 'fixed';
+  row.style.left = '0px'; row.style.top = '0px';
+  const W = window.innerWidth, H = window.innerHeight;
+  // めくったセキュリティは、セキュリティ置き場の横（盤面の内側）に出す
+  if (anchor.sec) {
+    const inward = anchor.sec.left + anchor.sec.width / 2 < W / 2 ? 1 : -1;
+    anchor.x = anchor.x + inward * (anchor.sec.width / 2 + cw * 0.7);
+  }
+  const rr = row.getBoundingClientRect(), dr = defArea.getBoundingClientRect();
+  let left = anchor.x - (dr.left - rr.left + dr.width / 2);
+  let top = anchor.y - (dr.top - rr.top + dr.height / 2);
+  left = Math.max(6, Math.min(W - rr.width - 6, left));
+  top = Math.max(40, Math.min(H - rr.height - 50, top));
+  row.style.left = left + 'px'; row.style.top = top + 'px';
+  if (label) { label.style.position = 'fixed'; label.style.left = (left + rr.width / 2) + 'px'; label.style.top = Math.max(4, top - 30) + 'px'; label.style.transform = 'translateX(-50%)'; label.style.whiteSpace = 'nowrap'; }
+  if (result) { result.style.position = 'fixed'; result.style.left = (left + rr.width / 2 - 100) + 'px'; result.style.top = (top + rr.height + 4) + 'px'; result.style.width = '200px'; result.style.textAlign = 'center'; }
+  // アタックしているデジモンが、自分の場所から飛んでくる
+  const atkSlot = _vsFindSlotEl(atkCard, atkSide);
+  if (atkSlot) {
+    const ar = atkArea.getBoundingClientRect();
+    const dx = (atkSlot.left + atkSlot.width / 2) - (ar.left + ar.width / 2), dy = (atkSlot.top + atkSlot.height / 2) - (ar.top + ar.height / 2);
+    atkArea.style.transition = 'none';
+    atkArea.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(0.8)';
+    void atkArea.offsetWidth;
+    setTimeout(() => { atkArea.style.transition = 'transform 0.45s cubic-bezier(.3,.7,.3,1)'; atkArea.style.transform = ''; }, 300);
+    setTimeout(() => { atkArea.style.transition = ''; }, 800);
+  }
+}
 export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpen) {
   // 対戦の振り返り: セキュリティチェック・バトル（VS画面）
   try {
@@ -8804,6 +8894,8 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
     _col('sec-check-card-img', 'sec-check-card-name', !!window._vsFlip);
   } catch (_) {}
   overlay.style.display = 'flex';
+  // 盤面上のバトル: VS画面の2枚を盤面の上に置く（12/6）
+  try { _vsBoardLayout(overlay, secCard, atkCard); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
   if (onOpen) onOpen();
 
   setTimeout(() => { label.style.opacity = '1'; }, 100);

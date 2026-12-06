@@ -2295,8 +2295,20 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
 
   // ---- 決着 ----
   const centerOf = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-  const binAt = (dir, icon, text, color) => {
-    const bx = dir < 0 ? Math.max(56, W * 0.13) : Math.min(W - 56, W * 0.87), by = H - Math.max(80, H * 0.14);
+  const binAt = (dir, icon, text, color, area, dest) => {
+    let bx = dir < 0 ? Math.max(56, W * 0.13) : Math.min(W - 56, W * 0.87), by = H - Math.max(80, H * 0.14);
+    // 盤面上のバトル（12/6）: 飛ばし先を、そのカードの持ち主の盤面のトラッシュ/手札/デッキ/セキュリティにする（画面の隅ではなく）
+    try {
+      const side = area && area.id === 'sec-atk-area' ? window._vsAtkSide : (area && area.id === 'sec-def-area' ? window._vsDefSide : null);
+      if (side && window._vsBoardMode) {
+        let p = null;
+        if (dest === 'to_hand') { const z = _boardZoneRect(side, 'hand'); if (z) p = [z.x, z.y]; }
+        else if (dest === 'to_deck') { const z = _boardZoneRect(side, 'deck'); if (z) p = [z.x, z.y]; }
+        else if (dest === 'to_security') { const e = document.getElementById(side === 'player' ? 'pl-sec-area' : 'ai-sec-area'); const r = e && e.getBoundingClientRect(); if (r && r.width) p = [r.left + r.width / 2, r.top + r.height / 2]; }
+        else { const r = _boardTrashRect(side); if (r) p = [r.left + r.width / 2, r.top + r.height / 2]; }
+        if (p) { bx = p[0]; by = p[1]; }
+      }
+    } catch (_) {}
     // 渦を巻いて口を開ける（トラッシュの入口）
     const vortex = el('position:absolute;left:' + bx + 'px;top:' + by + 'px;width:130px;height:130px;border-radius:50%;border:5px dashed ' + color + ';box-sizing:border-box;will-change:transform;animation:fcBin 0.3s ease-out, fcVortex 0.9s linear 0.3s infinite;opacity:0.85;');
     const b = el('position:absolute;left:' + bx + 'px;top:' + by + 'px;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle,' + color + '77 0%,#0a0a0a 72%);border:3px solid ' + color + ';box-shadow:0 0 30px ' + color + ',0 0 60px ' + color + '88,inset 0 0 20px ' + color + ';display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-size:30px;animation:fcBin 0.3s ease-out forwards;z-index:2;',
@@ -2308,7 +2320,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
   const blowTo = (area, dir, dest, after) => {
     const [cx0, cy0] = centerOf(area);
     const info = dest === 'to_hand' ? ['🖐', '手札', '#4ad8ff', 'HAND!'] : dest === 'to_deck' ? ['🂠', 'デッキ', '#a8ff4a', 'DECK!'] : dest === 'to_security' ? ['🛡', 'セキュリティ', '#ffd84a', 'SECURITY!'] : ['🗑', 'トラッシュ', '#ff4d4d', 'TRASH!'];
-    const { b, bx, by, vortex } = binAt(dir, info[0], info[1], info[2]);
+    const { b, bx, by, vortex } = binAt(dir, info[0], info[1], info[2], area, dest);
     const fire = dest === 'trash' ? ['#ffffff', '#ffe27a', '#ff9a00', '#ff4d1f', '#ff2a2a'] : ['#ffffff', info[2], info[2], '#ffffff'];
     // 発射の爆発
     flashAt(cx0, cy0, 0.85, 'rgba(255,120,60,0.7)');

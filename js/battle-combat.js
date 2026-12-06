@@ -135,6 +135,19 @@ function fireOwnDestroyedThen(destroyedSide, cb) {
 // 沢城キョウ BT26-089「効果で減っていたなら」は成立しない）
 // VS 画面の前に「セキュリティが減ったとき」を解決するようにした（12/6）ので、VS 画面のあとはそのまま進む
 function _passThenSec(f) { f(); }
+function _noopSec(sec, f) { f(); }
+// セキュリティチェック1枚の流れ（12/6 盤面上のバトル・公式ルール 13-1-8 / 15-16-10-2 の順番）:
+//  オプション・テイマー等: めくる → body（【セキュリティ】効果・登場。終わったら呼び出し側が _decThen で「減ったとき」）
+//  セキュリティデジモン : めくる → 【セキュリティ】効果（あれば）→「減ったとき」→ アタックしているデジモンが飛んでいってぶつかる → body（勝敗）
+function _secCheckFlow(sec, atk, ownerSide, decThen, getAtk, body) {
+  if (!_isSecurityDigimonCard(sec)) { showSecurityCheck(sec, atk, () => body()); return; }
+  showSecurityCheck(sec, atk, () => {
+    _secDigimonEffectFirst(sec, () => decThen(() => {
+      const a2 = (getAtk && getAtk()) || atk;
+      showSecurityCheck(sec, a2, () => body(), undefined, undefined, { clashOnly: true });
+    }), ownerSide);
+  }, undefined, undefined, { revealOnly: true });
+}
 function fireSecurityDecreaseThen(decreasedSide, cb) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
   const cause = { type: 'battle', causerSide: decreasedSide === 'player' ? 'ai' : 'player', causerCard: null };
@@ -4400,10 +4413,9 @@ export function resolveSecurityCheck(atk, atkIdx) {
     // （総合ルール13-1-8。以前はめくる演出より前に発動していた）。showSecurityCheck の完了時に呼ぶ
     // 「セキュリティが減ったとき」は VS 画面（めくる演出）に入る前に解決する（ユーザー指示 12/6。バトル・セキュリティ効果より前なのは
     // 総合ルール13-1-8 のとおり）。解決中に進化したら、進化後のデジモンで VS 画面に入る
-    fireSecurityDecreaseThen('ai', () => {
-      { const _na0 = _evolvedAttacker(atk, atkIdx); if (_na0 && _na0 !== atk) atk = _na0; }
-      doNextCheckAfterSecurityDecrease();
-    });
+    // 順番（公式ルール 13-1-8 / 15-16-10-2。12/6）: めくる → 【セキュリティ】効果 → 「セキュリティが減ったとき」→ バトル
+    // （_secCheckFlow と _decThen）
+    doNextCheckAfterSecurityDecrease();
     return;
 
     function doNextCheckAfterSecurityDecrease() {
@@ -4427,7 +4439,15 @@ export function resolveSecurityCheck(atk, atkIdx) {
       }
     }
 
-    showSecurityCheck(sec, atk, () => _passThenSec(() => _secDigimonEffectFirst(sec, () => {
+    // 「セキュリティが減ったとき」は【セキュリティ】効果のあと・バトルの前に1回だけ（_decThen。デジモンならぶつかる前、
+    // オプション・テイマーなら効果のあと次へ進む前）。解決中にアタックしているデジモンが進化したら、進化後でバトルする
+    let _secDecFired = false;
+    const _decThen = (k) => {
+      if (_secDecFired) { k(); return; }
+      _secDecFired = true;
+      fireSecurityDecreaseThen('ai', () => { { const _na0 = _evolvedAttacker(atk, atkIdx); if (_na0 && _na0 !== atk) atk = _na0; } k(); });
+    };
+    _secCheckFlow(sec, atk, 'ai', _decThen, () => atk, () => _passThenSec(() => _noopSec(sec, () => {
       // チェックで誘発した効果（「セキュリティが減ったとき」に進化する シシマモン EX12-046 等）でアタック中のデジモンが進化していたら、
       // 進化後のデジモンでバトルする。VS画面のカードも進化後に差し替える（両方の画面。以前は進化前の画像のままバトルしていた）
       { const _na = _evolvedAttacker(atk, atkIdx); if (_na && _na !== atk) { atk = _na; _refreshVsAttacker(atk); } }
@@ -4445,9 +4465,9 @@ export function resolveSecurityCheck(atk, atkIdx) {
               _fireSecurityBattleWin(atk, 'player', sec, () => {
               if (bs.ai.security.length <= 0) {
                 addLog('🛡 相手のセキュリティが0枚になった');
-                checkAttackEnd(atk, atkIdx);
-              } else if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-              else { checkAttackEnd(atk, atkIdx); }
+                _decThen(() => checkAttackEnd(atk, atkIdx));
+              } else if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+              else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
               });
             });
           }, 'Lose...', '#ff4444');
@@ -4459,8 +4479,8 @@ export function resolveSecurityCheck(atk, atkIdx) {
             addLog('🛡 【ジャミング】「' + atk.name + '」がセキュリティバトルで消滅回避');
             showBattleResult('ジャミング！', '#00fbff', '「' + atk.name + '」が消滅を回避', () => {
               showSecurityDigimonLeave(sec, _secTie, _secToHand, 'ai', () => {
-                if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-                else { checkAttackEnd(atk, atkIdx); }
+                if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+                else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
               });
             }, 'ジャミング！', '#00fbff');
             return;
@@ -4473,8 +4493,8 @@ export function resolveSecurityCheck(atk, atkIdx) {
             renderAll(); _dispatchStateSync();
             showBattleResult('回避！', '#00fbff', '「' + atk.name + '」が消滅を回避', () => {
               showSecurityDigimonLeave(sec, _secTie, _secToHand, 'ai', () => {
-                if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-                else { checkAttackEnd(atk, atkIdx); }
+                if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+                else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
               });
             }, '回避！', '#00fbff');
             return;
@@ -4505,8 +4525,8 @@ export function resolveSecurityCheck(atk, atkIdx) {
         }
         renderAll();
         const _afterSecTamer = () => {
-          if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-          else { checkAttackEnd(atk, atkIdx); }
+          if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+          else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
         };
         // セキュリティから登場したテイマーの【登場時】効果を発動（高石タケル等）。
         // オンラインでは「カード所有者(相手)」の機械で発動させる必要があるため
@@ -4571,8 +4591,8 @@ export function resolveSecurityCheck(atk, atkIdx) {
               bs.ai.trash.push(sec);
             }
             renderAll(); _dispatchStateSync();
-            if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-            else { checkAttackEnd(atk, atkIdx); }
+            if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+            else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
           };
 
           // ≪オプションのセキュリティ効果無効化≫（ウォーグレイモン等）:
@@ -4602,8 +4622,8 @@ export function resolveSecurityCheck(atk, atkIdx) {
               setTimeout(() => {
                 if (_seOv.parentNode) _seOv.parentNode.removeChild(_seOv);
                 hideCombatBackdrop();
-                if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-                else { checkAttackEnd(atk, atkIdx); }
+                if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+                else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
               }, 300);
             }, 2200);
             return;
@@ -4659,8 +4679,8 @@ export function resolveSecurityCheck(atk, atkIdx) {
           _hooks.checkAndTriggerEffect(sec, '【セキュリティ】', afterSecEffect, 'ai');
         } else {
           bs.ai.trash.push(sec); renderAll();
-          if (checksRemaining > 0) { setTimeout(() => doNextCheck(), 500); }
-          else { checkAttackEnd(atk, atkIdx); }
+          if (checksRemaining > 0) { _decThen(() => setTimeout(() => doNextCheck(), 500)); }
+          else { _decThen(() => checkAttackEnd(atk, atkIdx)); }
         }
       }, 500);
     })));
@@ -6930,7 +6950,9 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
     }
     // 「セキュリティが減ったとき」はチェック（公開）のあとに解決する（総合ルール13-1-8）
     {
-    fireSecurityDecreaseThen('player', () => showSecurityCheck(sec, atk, () => _passThenSec(() => _secDigimonEffectFirst(sec, () => {
+    let _secDecFiredP = false;
+    const _decThenP = (k) => { if (_secDecFiredP) { k(); return; } _secDecFiredP = true; fireSecurityDecreaseThen('player', () => k()); };
+    _secCheckFlow(sec, atk, 'player', _decThenP, () => atk, () => _passThenSec(() => _noopSec(sec, () => {
       if (_isSecurityDigimonCard(sec)) {
         if (atk.dp <= sec.dp) {
           // CPU のデジモンが負けた（相打ち含む）: 消滅回避（キーワード・「消滅するとき〜消滅しない」）を先に確認する
@@ -6942,7 +6964,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
             renderAll();
             addLog('🛡 【ジャミング】「' + atk.name + '」がセキュリティバトルで消滅回避');
             showBattleResult('ジャミング！', '#ff00fb', '相手「' + atk.name + '」が消滅を回避', () => {
-              showSecurityDigimonLeave(sec, _aiTie, _secToHandJ, 'player', () => { renderAll(); _afterOne(); });
+              showSecurityDigimonLeave(sec, _aiTie, _secToHandJ, 'player', () => { renderAll(); _decThenP(() => _afterOne()); });
             }, 'ジャミング！', '#ff00fb');
             return;
           }
@@ -6951,7 +6973,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
               const _secToHand = _secDigimonToZone(sec, bs.player, false);
               renderAll();
               showBattleResult('回避！', '#ff00fb', '相手「' + atk.name + '」が消滅を回避', () => {
-                showSecurityDigimonLeave(sec, _aiTie, _secToHand, 'player', () => { renderAll(); _afterOne(); });
+                showSecurityDigimonLeave(sec, _aiTie, _secToHand, 'player', () => { renderAll(); _decThenP(() => _afterOne()); });
               });
               return;
             }
@@ -6994,12 +7016,12 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
           if (bs._pendingNonTurnPlayerBattleTrigger) {
             const existingNonTurnPlayerPhase = bs._pendingNonTurnPlayerBattleTrigger;
             bs._pendingNonTurnPlayerBattleTrigger = (proceed) => { fireSecTamerOnPlay(() => existingNonTurnPlayerPhase(proceed)); };
-            _afterOne();
+            _decThenP(() => _afterOne());
           } else {
             fireSecTamerOnPlay(_afterOne);
           }
         } else {
-          _afterOne();
+          _decThenP(() => _afterOne());
         }
       } else {
         addLog('✦ セキュリティ効果：「' + sec.name + '」');
@@ -7012,7 +7034,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
           bs.player.trash.push(sec);
           renderAll();
           hideCombatBackdrop();
-          _showEffectAnnounce(atk, 'チェックしたオプションカード「' + sec.name + '」の【セキュリティ】効果は発揮しない', 'ai', () => _afterOne());
+          _showEffectAnnounce(atk, 'チェックしたオプションカード「' + sec.name + '」の【セキュリティ】効果は発揮しない', 'ai', () => _decThenP(() => _afterOne()));
           return;
         }
         if (hasSecField || hasSecInEffect) {
@@ -7035,7 +7057,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
                 bs.player.trash.push(sec);
               }
               renderAll();
-              _afterOne();
+              _decThenP(() => _afterOne());
             };
             // recipe の security に use_main_effect があれば既に main が実行済みなので二重発動防止
             let hasRecipe = false;
@@ -7055,10 +7077,10 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
           _hooks.checkAndTriggerEffect(sec, '【セキュリティ】', afterSec, 'player');
         } else {
           bs.player.trash.push(sec); renderAll();
-          _afterOne();
+          _decThenP(() => _afterOne());
         }
       }
-    }, 'player'))));
+    }, 'player')));
     }
   } else {
     const aiAtk = bs.ai.battleArea.find(c => c !== null) || { name: 'AI', dp: 0 };
@@ -8826,7 +8848,11 @@ function _vsBoardLayout(overlay, secCard, atkCard) {
     setTimeout(() => { atkArea.style.transition = ''; }, 800);
   }
 }
-export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpen) {
+// vsOpts（12/6 盤面上のバトル・セキュリティの順番をルールどおりに）:
+//   revealOnly: めくるだけ（セキュリティデジモンでもまだぶつからない。アタックしているカードは出さない）
+//   clashOnly : めくったあとのぶつかり合い（守る側のカードはもう表向きで置いてある）
+export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpen, vsOpts) {
+  vsOpts = vsOpts || {};
   // 対戦の振り返り: セキュリティチェック・バトル（VS画面）
   try {
     if (typeof window !== 'undefined' && window._replayEvent) {
@@ -8842,7 +8868,7 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
     // バフ付きカードを受信側でも「元値+バフ」表示できるよう、baseDpを送る
     const secBase = parseInt(secCard._origDp != null ? secCard._origDp : (secCard.baseDp != null ? secCard.baseDp : secCard.dp)) || 0;
     const atkBase = parseInt(atkCard._origDp != null ? atkCard._origDp : (atkCard.baseDp != null ? atkCard.baseDp : atkCard.dp)) || 0;
-    _sendCommand({ type: 'fx_securityCheck', secStack: Array.isArray(secCard.stack) ? secCard.stack.length : (typeof secCard._stackCount === 'number' ? secCard._stackCount : null), atkStack: Array.isArray(atkCard.stack) ? atkCard.stack.length : (typeof atkCard._stackCount === 'number' ? atkCard._stackCount : null), secName: secCard.name || '', secImg: cardImg(secCard), secCardNo: secCard.cardNo || '', secDp: parseInt(secCard.dp) || 0, secBaseDp: secBase, secType: secCard.type || '', atkName: atkCard.name || '', atkImg: cardImg(atkCard), atkCardNo: atkCard.cardNo || '', atkDp: parseInt(atkCard.dp) || 0, atkBaseDp: atkBase, customLabel: customLabel || '' });
+    _sendCommand({ type: 'fx_securityCheck', secStack: Array.isArray(secCard.stack) ? secCard.stack.length : (typeof secCard._stackCount === 'number' ? secCard._stackCount : null), atkStack: Array.isArray(atkCard.stack) ? atkCard.stack.length : (typeof atkCard._stackCount === 'number' ? atkCard._stackCount : null), secName: secCard.name || '', secImg: cardImg(secCard), secCardNo: secCard.cardNo || '', secDp: parseInt(secCard.dp) || 0, secBaseDp: secBase, secType: secCard.type || '', atkName: atkCard.name || '', atkImg: cardImg(atkCard), atkCardNo: atkCard.cardNo || '', atkDp: parseInt(atkCard.dp) || 0, atkBaseDp: atkBase, customLabel: customLabel || '', revealOnly: !!vsOpts.revealOnly, clashOnly: !!vsOpts.clashOnly });
   }
   const overlay = document.getElementById('security-check-overlay');
   if (!overlay) { callback && callback(); return; }
@@ -8872,10 +8898,11 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
   const src = cardImg(secCard);
   imgEl.innerHTML = src ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;">` : `<div style="color:#fff;padding:8px;">${secCard.name}</div>`;
   nameEl.innerText = secCard.name;
-  const isDigimon = _isSecurityDigimonCard(secCard);
+  const _isDigiCard = _isSecurityDigimonCard(secCard);
+  const isDigimon = _isDigiCard && !vsOpts.revealOnly;
   const isOption = secCard.type === 'オプション';
   const isTamer = secCard.type === 'テイマー';
-  typeEl.innerText = isDigimon ? 'DP: ' + formatDpDisplay(secCard) : isOption ? 'セキュリティ効果' : isTamer ? 'テイマー登場' : '';
+  typeEl.innerText = _isDigiCard ? 'DP: ' + formatDpDisplay(secCard) : isOption ? 'セキュリティ効果' : isTamer ? 'テイマー登場' : '';
 
   label.innerText = customLabel || 'SECURITY CHECK!';
   // 自分のカードをいつも左に置く（アタックしたかブロック/アタックされたかに関わらず。相手のターンはアタック側が右）
@@ -8895,17 +8922,24 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
   } catch (_) {}
   overlay.style.display = 'flex';
   // 盤面上のバトル: VS画面の2枚を盤面の上に置く（12/6）
+  // めくるだけのときは、アタックしているカードは出さない（ぶつかるときに飛んでくる）
+  { const _aa = document.getElementById('sec-atk-area'); if (_aa) _aa.style.visibility = vsOpts.revealOnly ? 'hidden' : ''; }
   try { _vsBoardLayout(overlay, secCard, atkCard); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
   if (onOpen) onOpen();
 
   setTimeout(() => { label.style.opacity = '1'; }, 100);
   setTimeout(() => { atkImgEl.style.opacity = '1'; atkNameEl.style.opacity = '1'; atkDpEl.style.opacity = '1'; }, 300);
+  // ぶつかり合いだけのときは、守る側のカードはもう表向き（めくる演出は済んでいる）
+  if (vsOpts.clashOnly) { imgEl.style.transition = 'none'; imgEl.style.opacity = '1'; imgEl.style.transform = 'rotateY(0deg)'; nameEl.style.opacity = '1'; typeEl.style.opacity = '1'; void imgEl.offsetWidth; imgEl.style.transition = ''; }
+  else {
   setTimeout(() => { imgEl.style.opacity = '1'; imgEl.style.transform = 'rotateY(0deg)'; }, 700);
   setTimeout(() => { nameEl.style.opacity = '1'; typeEl.style.opacity = '1'; }, 1100);
+  }
 
   let resultText = '', resultColor = '';
   if (isOption) { resultText = 'セキュリティ効果発動'; resultColor = '#ffaa00'; }
   else if (isTamer) { resultText = 'テイマー登場'; resultColor = '#00fbff'; }
+  else if (vsOpts.revealOnly && _isDigiCard) { resultText = 'セキュリティデジモン'; resultColor = '#ff4444'; }
   else if (!isDigimon) { resultText = 'トラッシュへ'; resultColor = '#888'; }
 
   // チュートリアル: VS画面の割り込み（カード表示後、結果表示前にメッセージ挿入）

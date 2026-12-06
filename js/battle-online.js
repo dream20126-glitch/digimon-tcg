@@ -2538,7 +2538,7 @@ function onRemoteCommand(cmd) {
       // 進化元の枚数（≪氷装≫のVS画面用。同じカードが2枚あっても、送ってきた側の正しい枚数を出す）
       if (typeof cmd.secStack === 'number') secCard._stackCount = cmd.secStack;
       if (typeof cmd.atkStack === 'number') atkCard._stackCount = cmd.atkStack;
-      if (m.showSecurityCheck) enqueueFx((done) => { window._vsRemoteOpen = true; m.showSecurityCheck(secCard, atkCard, () => { renderAll(); done(); }, cmd.customLabel || null); });
+      if (m.showSecurityCheck) enqueueFx((done) => { window._vsRemoteOpen = true; m.showSecurityCheck(secCard, atkCard, () => { renderAll(); done(); }, cmd.customLabel || null, null, { revealOnly: !!cmd.revealOnly, clashOnly: !!cmd.clashOnly }); });
       break;
     }
     case 'fx_directAttack': {

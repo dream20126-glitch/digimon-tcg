@@ -133,6 +133,8 @@ function fireOwnDestroyedThen(destroyedSide, cb) {
 // セキュリティが減ったとき: 減った側（own系）と反対側（opp/both系）のテイマー/デジモンを反応させる
 // （on_security_reduced）。セキュリティチェックによる減少なので原因は「バトル」（効果ではない。
 // 沢城キョウ BT26-089「効果で減っていたなら」は成立しない）
+// VS 画面の前に「セキュリティが減ったとき」を解決するようにした（12/6）ので、VS 画面のあとはそのまま進む
+function _passThenSec(f) { f(); }
 function fireSecurityDecreaseThen(decreasedSide, cb) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
   const cause = { type: 'battle', causerSide: decreasedSide === 'player' ? 'ai' : 'player', causerCard: null };
@@ -4391,7 +4393,12 @@ export function resolveSecurityCheck(atk, atkIdx) {
     applySecurityBuffs(sec, 'ai');
     // 「セキュリティが減ったとき」は、チェック（セキュリティの公開）のあと、セキュリティ効果・バトルの前に解決する
     // （総合ルール13-1-8。以前はめくる演出より前に発動していた）。showSecurityCheck の完了時に呼ぶ
-    doNextCheckAfterSecurityDecrease();
+    // 「セキュリティが減ったとき」は VS 画面（めくる演出）に入る前に解決する（ユーザー指示 12/6。バトル・セキュリティ効果より前なのは
+    // 総合ルール13-1-8 のとおり）。解決中に進化したら、進化後のデジモンで VS 画面に入る
+    fireSecurityDecreaseThen('ai', () => {
+      { const _na0 = _evolvedAttacker(atk, atkIdx); if (_na0 && _na0 !== atk) atk = _na0; }
+      doNextCheckAfterSecurityDecrease();
+    });
     return;
 
     function doNextCheckAfterSecurityDecrease() {
@@ -4415,7 +4422,7 @@ export function resolveSecurityCheck(atk, atkIdx) {
       }
     }
 
-    showSecurityCheck(sec, atk, () => fireSecurityDecreaseThen('ai', () => _secDigimonEffectFirst(sec, () => {
+    showSecurityCheck(sec, atk, () => _passThenSec(() => _secDigimonEffectFirst(sec, () => {
       // チェックで誘発した効果（「セキュリティが減ったとき」に進化する シシマモン EX12-046 等）でアタック中のデジモンが進化していたら、
       // 進化後のデジモンでバトルする。VS画面のカードも進化後に差し替える（両方の画面。以前は進化前の画像のままバトルしていた）
       { const _na = _evolvedAttacker(atk, atkIdx); if (_na && _na !== atk) { atk = _na; _refreshVsAttacker(atk); } }
@@ -6905,7 +6912,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
     }
     // 「セキュリティが減ったとき」はチェック（公開）のあとに解決する（総合ルール13-1-8）
     {
-    showSecurityCheck(sec, atk, () => fireSecurityDecreaseThen('player', () => _secDigimonEffectFirst(sec, () => {
+    fireSecurityDecreaseThen('player', () => showSecurityCheck(sec, atk, () => _passThenSec(() => _secDigimonEffectFirst(sec, () => {
       if (_isSecurityDigimonCard(sec)) {
         if (atk.dp <= sec.dp) {
           // CPU のデジモンが負けた（相打ち含む）: 消滅回避（キーワード・「消滅するとき〜消滅しない」）を先に確認する
@@ -7033,7 +7040,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
           _afterOne();
         }
       }
-    }, 'player')));
+    }, 'player'))));
     }
   } else {
     const aiAtk = bs.ai.battleArea.find(c => c !== null) || { name: 'AI', dp: 0 };

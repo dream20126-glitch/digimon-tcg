@@ -20085,6 +20085,19 @@ function runRecipe(steps, ctx, callback) {
         && step && _isInlineConfirmStep(step) && !step._costsResolved) {
       // コスト（「〜することで」の前半）を払えない・任意の処理に候補が無いなら、確認を出さずにこの手順を飛ばす
       // （公式ルール 15-7-4。カオスドラモン EX12-060 で置けるカードが2枚無いのに「発動しますか？」が出ていた。全カード共通）
+      // その手順の発動条件（「その後、アタック中なら〜できる」等）を満たさないなら、確認を出さずに飛ばす（オウリュウモン BT20-018:
+      // アタック中でない登場で【退化2】の後に「進化させますか？」が出ていた。12/6。全カード共通）
+      // 対象の絞り込みとして使う条件（主体の無い cond_lv_le 等）は見ない。主体つき（@self 等）か、対象の絞り込みでない条件だけ
+      try {
+        const _icGate = [step.condition, step.when, ...(Array.isArray(step.extra_conditions) ? step.extra_conditions : [])]
+          .filter(Boolean).flatMap((cs) => parseRecipeCondition(String(cs)))
+          .filter((c) => c && (c.subject || !TARGET_FILTER_COND_CODES.has(c.code)));
+        if (!(Array.isArray(step.condition_chain) && step.condition_chain.length > 0) && _icGate.length > 0 && !checkConditions(_icGate, ctx.card, ctx.bs, ctx.side)) {
+          ctx.addLog && ctx.addLog('💨 「' + (ctx.card ? ctx.card.name : '?') + '」の「その後」以降の効果は、条件を満たさないため発動しない');
+          nextStep();
+          return;
+        }
+      } catch (_) {}
       let _icNothing = false;
       try { _icNothing = _stepNothingToDo(step, ctx); } catch (_) { _icNothing = false; }
       if (_icNothing) {

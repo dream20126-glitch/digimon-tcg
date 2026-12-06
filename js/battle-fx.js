@@ -4643,7 +4643,15 @@ export function fxVsMichizure(loser, victim, victimRole, callback) {
   const vx = _onVs ? _vsR.left + _vsR.width / 2 : (victimLeft ? W * 0.3 : W * 0.7), vy = _onVs ? _vsR.top + _vsR.height / 2 : H * 0.42;
   // VS画面の上なら、VS画面の勝ったカードを写しに差し替える（写しが包まれて引きずり込まれる）
   if (_onVs) { _vsImgEl.style.visibility = 'hidden'; }
-  const bx = victimLeft ? Math.min(W - 56, W * 0.87) : Math.max(56, W * 0.13), by = H - Math.max(80, H * 0.14);
+  let bx = victimLeft ? Math.min(W - 56, W * 0.87) : Math.max(56, W * 0.13), by = H - Math.max(80, H * 0.14);
+  // 盤面上のバトル（12/6）: もやは負けた側（【道連れ】を持っていた側）の盤面のトラッシュから出る
+  try {
+    if (_onVs && window._vsBoardMode) {
+      const loserSide = victimRole === 'atk' ? window._vsDefSide : window._vsAtkSide;
+      const tr = loserSide ? _boardTrashRect(loserSide) : null;
+      if (tr) { bx = tr.left + tr.width / 2; by = tr.top + tr.height / 2; }
+    }
+  } catch (_) {}
   const vSrc = imgOf(victim);
   const V = add('position:absolute;left:' + (vx - cw / 2) + 'px;top:' + (vy - ch / 2) + 'px;width:' + cw + 'px;height:' + ch + 'px;border-radius:10px;overflow:hidden;background:#111;box-shadow:0 0 22px #ffd84a88;transition:filter 0.6s,box-shadow 0.6s;',
     vSrc ? '<img src="' + vSrc + '" style="width:100%;height:100%;object-fit:cover;">' : '<div style="color:#fff;font-size:13px;padding:8px;">' + (victim.name || '') + '</div>');

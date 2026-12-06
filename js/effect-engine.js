@@ -5823,7 +5823,8 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
   // 候補のデジモンを一覧で出して選ぶ（以前は盤面で選ぶ画面になり、VS画面の裏で選べなかった）
   {
     const _vs = document.getElementById('security-check-overlay');
-    if (_vs && _vs.style.display !== 'none' && Array.isArray(validIndices) && validIndices.length > 0 && window._lastBattleState) {
+    // 盤面上のバトル（window._vsBoardMode。12/6）では盤面が見えて押せるので、一覧に切り替えない
+    if (_vs && _vs.style.display !== 'none' && !window._vsBoardMode && Array.isArray(validIndices) && validIndices.length > 0 && window._lastBattleState) {
       const _b = window._lastBattleState;
       const _cardAtL = (v) => targetSide === 'both' ? _boardCardOf(_b, v) : ((targetSide === 'ai' ? _b.ai : _b.player).battleArea || [])[v];
       const _mineL = (v) => targetSide === 'both' ? (v >= 300 || (v >= 100 && v < 200)) : targetSide !== 'ai';
@@ -6314,7 +6315,7 @@ function _handInPlacePick(candidates, opts) {
   // 手札からの進化 P-127 で、「はい」の後の手札の選択に「使わない」が出ていた）
   if (opts && opts.optional && (_confirmedCostDepth > 0 || _curStepConfirmed)) opts = Object.assign({}, opts, { optional: false });
   // バトルのVS画面が出ている間は手札が隠れているので、一覧の画面で選ぶ
-  { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none') return false; }
+  { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none' && !window._vsBoardMode) return false; }
   const b = window._lastBattleState;
   const hw = document.getElementById('hand-wrap');
   if (!b || !b.player || !Array.isArray(b.player.hand) || !hw) return false;
@@ -6575,7 +6576,7 @@ function _boardInPlacePick(candidates, opts) {
   if (typeof document === 'undefined' || typeof window === 'undefined') return false;
   opts = opts || {};
   if (opts.optional && (_confirmedCostDepth > 0 || _curStepConfirmed)) opts = Object.assign({}, opts, { optional: false });
-  { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none') return false; }
+  { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none' && !window._vsBoardMode) return false; }
   const b = window._lastBattleState;
   const hw = document.getElementById('hand-wrap');
   const bRowEl = document.getElementById('pl-battle-row');

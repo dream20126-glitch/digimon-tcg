@@ -132,10 +132,13 @@ window.filterCards = function() {
   const filtered = allCards.filter(c => {
     // トークンはデッキに入れられないので検索結果から除外
     if (String(c["タイプ"]) === 'トークン') return false;
+    // パラレル（〇〇_P1）は一覧に出さない（通常のカードに印を付け、詳細画面で絵を選ぶ）
+    if (isParallelNo(c["カードNo"])) return false;
     // 挙動確認済み（カード情報一覧の「挙動OK」にチェック）のカードだけを出す
     if (!isBehaviorOk(c)) return false;
+    // カードNoで探すときは、パラレルのカードNo（〇〇_P1）でも通常のカードが出るようにする
     const targetText = (searchMode === 'name')
-      ? (String(c["名前"]) + String(c["カードNo"])).toLowerCase()
+      ? (String(c["名前"]) + String(c["カードNo"]) + parallelsOf(c["カードNo"]).map(p => p["カードNo"]).join('')).toLowerCase()
       : descriptionText(c);
     const matchText = targetText.includes(input);
     const matchFeature = String(c["特徴"]).toLowerCase().includes(feature);
@@ -160,10 +163,29 @@ function deckCountOf(id) {
   const item = tempDeck.find(i => i.card["カードNo"] === id);
   return item ? item.count : 0;
 }
-// 検索結果のカードに、デッキに入れている印（青く光る・枚数）を付ける／外す
+// ===== パラレル（〇〇_P1。js/cards.js が「パラレル」列から作る） =====
+function isParallelNo(no) { return /_P\d+$/.test(String(no || '')); }
+let _parMap = null, _parMapLen = -1;
+// 通常のカードNo → そのパラレルのカード（P番号の順）
+function parallelsOf(baseNo) {
+  if (!_parMap || _parMapLen !== allCards.length) {
+    _parMap = {};
+    _parMapLen = allCards.length;
+    allCards.forEach(c => {
+      const no = String(c["カードNo"] || '');
+      if (!isParallelNo(no)) return;
+      (_parMap[baseCardNo(no)] = _parMap[baseCardNo(no)] || []).push(c);
+    });
+    Object.values(_parMap).forEach(l => l.sort((a, b) => parseInt(String(a["カードNo"]).split('_P')[1], 10) - parseInt(String(b["カードNo"]).split('_P')[1], 10)));
+  }
+  return _parMap[baseCardNo(baseNo)] || [];
+}
+// 絵柄の名前（通常 / P1 / P2 …）
+function variantLabel(no) { const m = String(no || '').match(/_P(\d+)$/); return m ? 'P' + m[1] : '通常'; }
+// 検索結果のカードに、デッキに入れている印（青く光る・枚数）を付ける／外す。枚数は通常とパラレルの合計
 function applyThumbMark(el, id) {
   if (!el) return;
-  const n = deckCountOf(id);
+  const n = baseDeckCount(id);
   el.classList.toggle('in-deck', n > 0);
   let b = el.querySelector('.thumb-count');
   if (n > 0) {
@@ -177,8 +199,10 @@ function refreshThumbMarks() {
 function thumbHtml(c) {
   const safeId = c["カードNo"].replace(/[^a-z0-9]/gi, '');
   const imgUrl = getCardImageUrl(c);
-  const n = deckCountOf(c["カードNo"]);
-  return `<div class="card-thumb${n > 0 ? ' in-deck' : ''}" data-id="${c["カードNo"]}" onclick="showPreview('${c["カードNo"]}')">${n > 0 ? `<div class="thumb-count">×${n}</div>` : ''}
+  const n = baseDeckCount(c["カードNo"]);
+  const np = parallelsOf(c["カードNo"]).length;
+  const par = np > 0 ? `<div class="thumb-par" title="パラレルが${np}種類あります（詳細画面で絵を選べます）">P${np}</div>` : '';
+  return `<div class="card-thumb${n > 0 ? ' in-deck' : ''}" data-id="${c["カードNo"]}" onclick="showPreview('${c["カードNo"]}')">${par}${n > 0 ? `<div class="thumb-count">×${n}</div>` : ''}
       <div id="img-box-${safeId}">${imgUrl ? `<img src="${imgUrl}" loading="lazy" decoding="async" style="width:100%">` : '<div style="height:100px; background:#111;"></div>'}</div>
       <div style="font-size:9px; color:#555; margin-top:3px;">${c["カードNo"]}</div>
     </div>`;
@@ -251,8 +275,32 @@ window.showPreview = function(id) {
   previewCardId = id;
   renderQtyButtons(id);
   updateQtyMsg(id);
+  renderVariants(id);
   document.getElementById('card-preview-window').style.display = 'block';
 };
+
+// カード詳細の絵柄の切り替え（通常 / P1 / P2 …）。押した絵に切り替わり、枚数ボタンはその絵に対して働く
+function renderVariants(id) {
+  const box = document.getElementById('preview-variants');
+  if (!box) return;
+  const base = allCards.find(c => c["カードNo"] === baseCardNo(id));
+  const pars = parallelsOf(id);
+  if (!base || pars.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const list = [base].concat(pars);
+  box.innerHTML = '<div class="variant-label">絵柄を選ぶ（' + list.length + '種類）</div><div class="variant-row">'
+    + list.map(c => {
+      const no = c["カードNo"];
+      const n = deckCountOf(no);
+      const on = no === id;
+      const src = getCardImageUrl(c) || '';
+      return `<button type="button" class="variant-btn${on ? ' active' : ''}" aria-pressed="${on}" aria-label="${variantLabel(no)}の絵" onclick="showPreview('${no}')">`
+        + (src ? `<img src="${src}" loading="lazy" decoding="async" alt="">` : '<span class="variant-noimg"></span>')
+        + `<span class="variant-name">${variantLabel(no)}</span>`
+        + (n > 0 ? `<span class="variant-count">×${n}</span>` : '')
+        + '</button>';
+    }).join('') + '</div>';
+  box.style.display = 'block';
+}
 
 function escHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -363,9 +411,14 @@ function renderQtyButtons(id) {
   if (!area) return;
   const item = tempDeck.find(i => i.card["カードNo"] === id);
   const cur = item ? item.count : 0;
-  area.innerHTML = [0, 1, 2, 3, 4].map(n =>
-    `<button class="ctrl-btn qty-btn${n === cur ? ' active' : ''}" style="width:100%;" aria-pressed="${n === cur}" onclick="setDeckCount('${id}', ${n})">${n}</button>`
-  ).join('');
+  // 絵違い（通常・パラレル）の合計が上限を超える数は押せなくする
+  const card = allCards.find(c => c["カードNo"] === id);
+  const limit = (card && (card["効果"] || '').includes('50枚まで')) ? 50 : 4;
+  const others = baseDeckCount(id) - cur;
+  area.innerHTML = [0, 1, 2, 3, 4].map(n => {
+    const dis = n !== cur && others + n > limit;
+    return `<button class="ctrl-btn qty-btn${n === cur ? ' active' : ''}" style="width:100%;${dis ? 'opacity:0.3;cursor:not-allowed;' : ''}" aria-pressed="${n === cur}"${dis ? ' disabled title="絵違いの合計が上限を超えます"' : ''} onclick="setDeckCount('${id}', ${n})">${n}</button>`;
+  }).join('');
 }
 window.setDeckCount = function(id, n) {
   const card = allCards.find(c => c["カードNo"] === id);
@@ -424,7 +477,16 @@ window.addToDeck = function(id, num, limit) {
 function updateQtyMsg(id) {
   // 投入数は絵違い合算で表示（4枚制限と同じ基準）
   const msgEl = document.getElementById('current-qty-msg');
-  if (msgEl) msgEl.innerText = `現在投入数: ${baseDeckCount(id)} 枚`;
+  if (!msgEl) return;
+  // パラレルがあるカードは、絵柄ごとの内訳も出す（例: 合計3枚（通常1・P1 2））
+  const pars = parallelsOf(id);
+  if (pars.length === 0) { msgEl.innerText = `現在投入数: ${baseDeckCount(id)} 枚`; return; }
+  const parts = [baseCardNo(id)].concat(pars.map(p => p["カードNo"]))
+    .map(no => ({ no, n: deckCountOf(no) })).filter(x => x.n > 0)
+    .map(x => variantLabel(x.no) + (x.no === baseCardNo(id) ? '' : ' ') + x.n);
+  msgEl.innerText = `現在投入数: 合計${baseDeckCount(id)} 枚` + (parts.length ? `（${parts.join('・')}）` : '');
+  // 絵柄ボタンの枚数も合わせる
+  if (previewCardId === id) renderVariants(id);
 }
 
 window.changeQty = function(id, diff) {

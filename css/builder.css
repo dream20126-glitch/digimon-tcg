@@ -356,6 +356,56 @@
   box-shadow: 0 0 8px var(--glow-cyan);
   pointer-events: none;
 }
+/* 検索結果: パラレルがあるカードは左上に金色の印（P＋種類の数） */
+.card-thumb { position: relative; }
+.card-thumb .thumb-par {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 3;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fff0a8, #e0ad00);
+  color: #2a1d00;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 16px;
+  box-shadow: 0 0 8px rgba(255, 204, 0, 0.6);
+  pointer-events: none;
+}
+/* カード詳細: 絵柄の切り替え（通常 / P1 / P2 …） */
+.preview-variants { margin-bottom: 14px; }
+.variant-label { font-size: 12px; color: #ffd75e; font-weight: bold; margin-bottom: 6px; }
+.variant-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.variant-btn {
+  position: relative;
+  width: 64px;
+  padding: 3px;
+  border: 2px solid #333;
+  border-radius: 6px;
+  background: #0a0a0a;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.variant-btn img, .variant-noimg { display: block; width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 3px; background: #111; }
+.variant-btn.active { border-color: #ffcc00; box-shadow: 0 0 10px rgba(255, 204, 0, 0.6); }
+.variant-btn:focus-visible { outline: 2px solid #ffcc00; outline-offset: 2px; }
+.variant-name { font-size: 11px; color: #ddd; font-weight: bold; }
+.variant-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--main-cyan);
+  color: #001417;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 15px;
+}
 /* カード詳細の効果（メイン効果／進化元効果・オプション効果・リンク効果／セキュリティ効果） */
 .effect-item {
   background: #111;

@@ -13,6 +13,43 @@ window.masterKeywords = [];
 window.keywordEffects = [];
 window.cardImages = {};
 
+// ===== パラレルカード（12/6） =====
+// カード情報一覧の通常カードの行の「パラレル」列に、1行に1枚ずつ「P1 画像URL」と書く。読み込むときに
+// 「カードNo_P1」のカードを作る（カードNoと画像だけパラレルのもの、ほかは元のカードと同じ）。
+// 以前の「〇〇_P1」「〇〇-P1」の行がまだあれば、その行をそのまま使う（同じカードNoは作らない）
+export const PARALLEL_COL = 'パラレル';
+export function parseParallelCell(v) {
+  const out = [];
+  String(v == null ? '' : v).split(/\r?\n/).forEach((line) => {
+    const m = line.trim().match(/^[_-]?P\s*(\d+)\s*[:：\s]\s*(\S+)/i);
+    if (m && !out.some((x) => x.n === Number(m[1]))) out.push({ n: Number(m[1]), url: m[2] });
+  });
+  return out;
+}
+export function parallelCardsOf(card, haveNo) {
+  const base = String((card && card['カードNo']) || '').trim();
+  if (!base || !card[PARALLEL_COL]) return [];
+  return parseParallelCell(card[PARALLEL_COL]).map((p) => {
+    const no = base + '_P' + p.n;
+    if (haveNo && haveNo(no)) return null;
+    const c = Object.assign({}, card);
+    delete c[PARALLEL_COL];
+    c['カードNo'] = no;
+    c['ImageURL'] = p.url;
+    c._parallelOf = base;
+    return c;
+  }).filter(Boolean);
+}
+export function expandParallelCards(cards) {
+  const have = new Set((cards || []).map((c) => String((c && c['カードNo']) || '')));
+  const out = [];
+  (cards || []).forEach((c) => {
+    out.push(c);
+    parallelCardsOf(c, (no) => have.has(no)).forEach((p) => { have.add(p['カードNo']); out.push(p); });
+  });
+  return out;
+}
+
 // 静的 JSON のパス（リポジトリルート相対）
 const CARDS_JSON_PATH = 'data/cards.json';
 
@@ -291,6 +328,8 @@ export async function loadCardAndKeywordData() {
 
     // 列名の正規化（新旧スプシ両対応）
     allCards.forEach(normalizeCard);
+    // 「パラレル」列からパラレルのカードを作る（同期の時点で作ってあれば同じカードNoは作らない）
+    allCards = expandParallelCards(allCards);
 
     // 画像URLをキャッシュ
     allCards.forEach(card => {
@@ -361,7 +400,15 @@ export async function loadCardsByNo(cardNos) {
   const results = await Promise.all(missing.map(async (no) => {
     try {
       const res = await fetch('data/cards/' + encodeURIComponent(no) + '.json' + versionParam);
-      if (!res.ok) { console.warn('[cards] カード「' + no + '」が見つかりません (' + res.status + ')'); return null; }
+      if (!res.ok) {
+        // パラレル（〇〇_P1）の個別ファイルが無ければ、元のカードの「パラレル」列から作る
+        const pm = String(no).match(/^(.+)_P(\d+)$/);
+        if (pm) {
+          const rb = await fetch('data/cards/' + encodeURIComponent(pm[1]) + '.json' + versionParam);
+          if (rb.ok) { const p = parallelCardsOf(await rb.json()).find((x) => x['カードNo'] === no); if (p) return p; }
+        }
+        console.warn('[cards] カード「' + no + '」が見つかりません (' + res.status + ')'); return null;
+      }
       return await res.json();
     } catch (e) {
       console.warn('[cards] カード「' + no + '」の取得に失敗:', e.message);

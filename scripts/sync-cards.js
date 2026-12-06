@@ -45,6 +45,39 @@ function fetchJson(url) {
   });
 }
 
+// ===== パラレルカード（12/6。js/cards.js と同じ） =====
+// 通常カードの行の「パラレル」列に1行に1枚ずつ「P1 画像URL」。「カードNo_P1」のカードを作る（カードNoと画像だけ違う）
+const PARALLEL_COL = 'パラレル';
+function parseParallelCell(v) {
+  const out = [];
+  String(v == null ? '' : v).split(/\r?\n/).forEach((line) => {
+    const m = line.trim().match(/^[_-]?P\s*(\d+)\s*[:：\s]\s*(\S+)/i);
+    if (m && !out.some((x) => x.n === Number(m[1]))) out.push({ n: Number(m[1]), url: m[2] });
+  });
+  return out;
+}
+function expandParallelCards(cards) {
+  const have = new Set((cards || []).map((c) => String((c && c['カードNo']) || '')));
+  const out = [];
+  (cards || []).forEach((card) => {
+    out.push(card);
+    const base = String((card && card['カードNo']) || '').trim();
+    if (!base || !card[PARALLEL_COL]) return;
+    parseParallelCell(card[PARALLEL_COL]).forEach((p) => {
+      const no = base + '_P' + p.n;
+      if (have.has(no)) return;
+      const c = Object.assign({}, card);
+      delete c[PARALLEL_COL];
+      c['カードNo'] = no;
+      c['ImageURL'] = p.url;
+      c._parallelOf = base;
+      have.add(no);
+      out.push(c);
+    });
+  });
+  return out;
+}
+
 async function main() {
   console.log('[sync-cards] GAS からカード情報を取得中...');
   const start = Date.now();
@@ -56,7 +89,8 @@ async function main() {
     process.exit(1);
   }
 
-  const cards = data.cards || [];
+  // 「パラレル」列からパラレルのカードを作る（cards.json と個別ファイルの両方に入る）
+  const cards = expandParallelCards(data.cards || []);
   const keywords = data.keywords || [];
 
   if (cards.length === 0) {

@@ -8778,6 +8778,8 @@ function _vsDefaultLayout(overlay) {
   ['sec-atk-card-img', 'sec-check-card-img'].forEach((id) => { const e = document.getElementById(id); if (e) { e.style.width = '110px'; e.style.height = '154px'; } });
   const atkArea = document.getElementById('sec-atk-area');
   if (atkArea) { atkArea.style.transition = ''; }
+  const defArea0 = document.getElementById('sec-def-area');
+  if (defArea0) { defArea0.style.transition = ''; }
   window._vsBoardMode = false;
 }
 function _vsFindSlotEl(card, side) {
@@ -8791,7 +8793,8 @@ function _vsFindSlotEl(card, side) {
   const r = el ? el.getBoundingClientRect() : null;
   return r && r.width ? r : null;
 }
-function _vsBoardLayout(overlay, secCard, atkCard) {
+function _vsBoardLayout(overlay, secCard, atkCard, mode) {
+  mode = mode || {};
   _vsDefaultLayout(overlay);
   if (typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active) return;
   const row = document.getElementById('sec-vs-cards');
@@ -8811,6 +8814,18 @@ function _vsBoardLayout(overlay, secCard, atkCard) {
     if (sr && sr.width) anchor = { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2, sec: sr };
   }
   if (!anchor) return;
+  // ぶつかり合い（12/6: 盤面の真ん中で）: めくるだけ・オプション/テイマーでなければ、盤面の真ん中（自分と相手のバトルエリアの間）で
+  // ぶつかる。守る側のカードも元の場所（バトルエリアの枠／めくったセキュリティの横）から真ん中へ動く
+  const _defFrom = { x: anchor.x, y: anchor.y, sec: anchor.sec };
+  let _center = false;
+  if (mode.clash) {
+    const pr = document.getElementById('pl-battle-row'), ar = document.getElementById('ai-battle-row');
+    const prr = pr && pr.getBoundingClientRect(), arr = ar && ar.getBoundingClientRect();
+    if (prr && arr && prr.width && arr.width) {
+      anchor = { x: window.innerWidth / 2, y: (Math.min(prr.top, arr.top) + Math.max(prr.bottom, arr.bottom)) / 2 };
+      _center = true;
+    }
+  }
   window._vsBoardMode = true;
   window._vsAtkSide = atkSide; window._vsDefSide = defSide;
   overlay.style.background = 'transparent';
@@ -8828,6 +8843,10 @@ function _vsBoardLayout(overlay, secCard, atkCard) {
     const inward = anchor.sec.left + anchor.sec.width / 2 < W / 2 ? 1 : -1;
     anchor.x = anchor.x + inward * (anchor.sec.width / 2 + cw * 0.7);
   }
+  if (_defFrom.sec) {
+    const inward2 = _defFrom.sec.left + _defFrom.sec.width / 2 < W / 2 ? 1 : -1;
+    _defFrom.x = _defFrom.x + inward2 * (_defFrom.sec.width / 2 + cw * 0.7);
+  }
   const rr = row.getBoundingClientRect(), dr = defArea.getBoundingClientRect();
   let left = anchor.x - (dr.left - rr.left + dr.width / 2);
   let top = anchor.y - (dr.top - rr.top + dr.height / 2);
@@ -8836,6 +8855,16 @@ function _vsBoardLayout(overlay, secCard, atkCard) {
   row.style.left = left + 'px'; row.style.top = top + 'px';
   if (label) { label.style.position = 'fixed'; label.style.left = (left + rr.width / 2) + 'px'; label.style.top = Math.max(4, top - 30) + 'px'; label.style.transform = 'translateX(-50%)'; label.style.whiteSpace = 'nowrap'; }
   if (result) { result.style.position = 'fixed'; result.style.left = (left + rr.width / 2 - 100) + 'px'; result.style.top = (top + rr.height + 4) + 'px'; result.style.width = '200px'; result.style.textAlign = 'center'; }
+  // 真ん中でぶつかるとき: 守る側のカードも元の場所から真ん中へ動く
+  if (_center) {
+    const dr2 = defArea.getBoundingClientRect();
+    const ddx = _defFrom.x - (dr2.left + dr2.width / 2), ddy = _defFrom.y - (dr2.top + dr2.height / 2);
+    defArea.style.transition = 'none';
+    defArea.style.transform = 'translate(' + ddx + 'px,' + ddy + 'px)';
+    void defArea.offsetWidth;
+    setTimeout(() => { defArea.style.transition = 'transform 0.45s cubic-bezier(.3,.7,.3,1)'; defArea.style.transform = ''; }, 250);
+    setTimeout(() => { defArea.style.transition = ''; }, 750);
+  }
   // アタックしているデジモンが、自分の場所から飛んでくる
   const atkSlot = _vsFindSlotEl(atkCard, atkSide);
   if (atkSlot) {
@@ -8924,7 +8953,7 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
   // 盤面上のバトル: VS画面の2枚を盤面の上に置く（12/6）
   // めくるだけのときは、アタックしているカードは出さない（ぶつかるときに飛んでくる）
   { const _aa = document.getElementById('sec-atk-area'); if (_aa) _aa.style.visibility = vsOpts.revealOnly ? 'hidden' : ''; }
-  try { _vsBoardLayout(overlay, secCard, atkCard); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
+  try { _vsBoardLayout(overlay, secCard, atkCard, { clash: _isDigiCard && !vsOpts.revealOnly }); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
   if (onOpen) onOpen();
 
   setTimeout(() => { label.style.opacity = '1'; }, 100);

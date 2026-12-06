@@ -201,7 +201,7 @@ function thumbHtml(c) {
   const imgUrl = getCardImageUrl(c);
   const n = baseDeckCount(c["カードNo"]);
   const np = parallelsOf(c["カードNo"]).length;
-  const par = np > 0 ? `<div class="thumb-par" title="パラレルが${np}種類あります（詳細画面で絵を選べます）">P${np}</div>` : '';
+  const par = np > 0 ? `<div class="thumb-par" title="パラレルが${np}種類あります（詳細画面で絵を選べます）">🌟${np}</div>` : '';
   return `<div class="card-thumb${n > 0 ? ' in-deck' : ''}" data-id="${c["カードNo"]}" onclick="showPreview('${c["カードNo"]}')">${par}${n > 0 ? `<div class="thumb-count">×${n}</div>` : ''}
       <div id="img-box-${safeId}">${imgUrl ? `<img src="${imgUrl}" loading="lazy" decoding="async" style="width:100%">` : '<div style="height:100px; background:#111;"></div>'}</div>
       <div style="font-size:9px; color:#555; margin-top:3px;">${c["カードNo"]}</div>

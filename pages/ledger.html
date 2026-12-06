@@ -478,6 +478,15 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
   // 未分類（どのテーマにも属さない）のカード
   function otherCards() { const known = new Set(themes.map((t) => t.id)); return Object.values(cards).filter((c) => !known.has(c.theme)).sort(cardOrder); }
   // 同じテーマの中でカードを1つ上/下へ動かす（テーマ内の全カードに 0,1,2… の order を振り直して保存）
+  // カードを外した・別のテーマへ移したあと、元のテーマにカードが1枚も残っていなければテーマごと消す（12/6 ユーザー指定）
+  function dropThemeIfEmpty(themeId, goneNo) {
+    if (!db || !canWrite || !themeId || !themes.some((t) => t.id === themeId)) return;
+    if (Object.values(cards).some((x) => x && x.no !== goneNo && x.theme === themeId)) return;
+    const name = (themes.find((t) => t.id === themeId) || {}).name || themeId;
+    db.doc('meta/info').update({ themes: themes.filter((t) => t.id !== themeId) })
+      .then(() => toast('カードが無くなったので、テーマ「' + name + '」も消しました'))
+      .catch(() => {});
+  }
   function moveCard(c, dir) {
     const known = themes.some((t) => t.id === c.theme);
     const list = known ? themeCards({ id: c.theme }) : otherCards();
@@ -854,7 +863,8 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
       if (cardDelArmed !== c.no) { cardDelArmed = c.no; renderList(); return; }
       cardDelArmed = '';
       openSet.delete(c.no); saveOpen();
-      db.doc('cards/' + c.no).delete().then(() => toast('「' + (c.name || c.no) + '」を台帳から外しました'))
+      const fromTheme = c.theme;
+      db.doc('cards/' + c.no).delete().then(() => { toast('「' + (c.name || c.no) + '」を台帳から外しました'); dropThemeIfEmpty(fromTheme, c.no); })
         .catch(() => toast('外せませんでした。もう一度お試しください'));
       return;
     }
@@ -1044,8 +1054,10 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
     // 移動先では一番後ろに並べる
     const destList = themes.some((t) => t.id === to) ? themeCards({ id: to }) : otherCards();
     const lastOrder = destList.reduce((m, x) => (typeof x.order === 'number' && x.order > m ? x.order : m), -1);
+    const fromTheme = c.theme;
     write(c.no, { theme: to, order: Math.max(lastOrder + 1, 1e9), updatedAt: nowIso() }).then(() => {
       toast('「' + (c.name || c.no) + '」を「' + toName + '」に移動しました');
+      dropThemeIfEmpty(fromTheme, c.no);
       // 移動先のテーマでカードを開いたまま表示する
       setTimeout(() => { const el = document.querySelector('details.card[data-card="' + CSS.escape(c.no) + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 300);
     });

@@ -629,11 +629,16 @@ function execDraw() {
 
 function execBreed() {
   const hasTama = bs.player.tamaDeck && bs.player.tamaDeck.length > 0;
-  const canMove = bs.player.ikusei && bs.player.ikusei.level !== '2';
+  const iku = bs.player.ikusei;
+  // 孵化できるのは育成エリアが空いているときだけ。移動できるのは Lv.3 以上のデジモンがいるときだけ
+  // （12/6。以前はデジタマデッキが残っていれば、孵化した Lv.2 が育成エリアにいて何もできないときも止まっていた）
+  const canHatch = hasTama && !iku;
+  const _ikuLv = iku ? parseInt(iku.level, 10) : NaN;
+  const canMove = !!iku && !(_ikuLv <= 2);
   // チュートリアル中は自動スキップしない（指示を表示するため）
   const isTutorial = window._tutorialRunner && window._tutorialRunner.active;
-  if (!hasTama && !canMove && !isTutorial) {
-    addLog('🥚 育成フェイズ スキップ（デジタマなし）');
+  if (!canHatch && !canMove && !isTutorial) {
+    addLog('🥚 育成フェイズ スキップ（' + (iku ? '育成エリアのデジモンが Lv.3 未満で移動できない' : 'デジタマなし') + '）');
     setTimeout(() => startPhase('main'), 300);
     return;
   }

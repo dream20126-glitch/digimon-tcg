@@ -136,8 +136,15 @@ function fireOwnDestroyedThen(destroyedSide, cb) {
 function fireSecurityDecreaseThen(decreasedSide, cb) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
   const cause = { type: 'battle', causerSide: decreasedSide === 'player' ? 'ai' : 'player', causerCard: null };
-  try { _fireWhenSecurityDecrease(decreasedSide, bs, ctxBase, () => cb && cb(), { cause }); }
-  catch (e) { console.error('[fireSecurityDecreaseThen]', decreasedSide, e); cb && cb(); }
+  // アタック中の黒い背景（_combat-backdrop）を、誘発した効果の解決中は外して盤面を見せる（効果の対象選び・消滅等の演出は盤面で
+  // 行う）。解決が終わったら元に戻す。以前は黒いまま効果を解決していて、画面が真っ暗になっていた（オウリュウモン BT20-018 の
+  // 「セキュリティが減ったとき」最もDPの低い相手のデジモンを消滅）
+  const bd = typeof document !== 'undefined' ? document.getElementById('_combat-backdrop') : null;
+  const bdWas = !!(bd && bd.style.display !== 'none');
+  if (bdWas) bd.style.display = 'none';
+  const done = () => { if (bdWas && bd && _combatAnimating) bd.style.display = 'block'; cb && cb(); };
+  try { _fireWhenSecurityDecrease(decreasedSide, bs, ctxBase, done, { cause }); }
+  catch (e) { console.error('[fireSecurityDecreaseThen]', decreasedSide, e); done(); }
 }
 
 // passive flag を 効果テキスト / 進化元 / _permEffects / buffs / レシピ直読み で総合判定する

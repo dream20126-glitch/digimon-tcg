@@ -251,7 +251,8 @@ window.showPreview = function(id) {
   document.getElementById('preview-img').style.transform = 'scale(1)';
   document.getElementById('preview-img').src = getCardImageUrl(card) || '';
   const titleEl = document.getElementById('preview-title');
-  titleEl.innerText = `${card["名前"]} (${card["カードNo"]})`;
+  // パラレル（〇〇_P1）の「_P1」は見分け用なので、見せるカードNoは通常のカードと同じにする
+  titleEl.innerText = `${card["名前"]} (${baseCardNo(card["カードNo"])})`;
   // 特徴行（特徴指定の進化等でよく参照するため）
   let featEl = document.getElementById('preview-feature');
   if (!featEl) {

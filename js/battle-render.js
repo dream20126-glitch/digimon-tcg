@@ -1799,7 +1799,8 @@ export function showBCD(idxOrCard, source) {
   bcd.style.zIndex = source === 'remoteReveal' ? '67000' : '50000';
 
   document.getElementById('bcd-img').src = cardImg(card);
-  document.getElementById('bcd-name').innerText = card.name + ' (' + (card.cardNo || '') + ')';
+  // パラレル（〇〇_P1）の「_P1」は見分け用なので、見せるカードNoは通常のカードと同じにする
+  document.getElementById('bcd-name').innerText = card.name + ' (' + String(card.cardNo || '').replace(/_P\d+$/, '') + ')';
   const statsEl = document.getElementById('bcd-stats');
   statsEl.innerText = formatCardStats(card);
   // 特徴行（特徴指定の進化・効果の対象確認でよく参照するため）
@@ -2005,7 +2006,7 @@ export function showBCD(idxOrCard, source) {
         const hasEff = lEff && lEff !== 'なし';
         return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #222;">'
           + (lImg ? '<img src="' + lImg + '" style="width:56px;border-radius:4px;flex:none;">' : '')
-          + '<div style="min-width:0;font-size:11px;line-height:1.6;"><div style="color:#fff;font-weight:bold;font-size:12px;">' + (i + 1) + '. ' + _esc(l.name) + (l.cardNo ? '（' + _esc(l.cardNo) + '）' : '') + '</div>'
+          + '<div style="min-width:0;font-size:11px;line-height:1.6;"><div style="color:#fff;font-weight:bold;font-size:12px;">' + (i + 1) + '. ' + _esc(l.name) + (l.cardNo ? '（' + _esc(String(l.cardNo).replace(/_P\d+$/, '')) + '）' : '') + '</div>'
           + (parseInt(l.linkDp, 10) > 0 ? '<div style="color:#00ff88;font-size:10px;">リンクDP +' + _esc(l.linkDp) + '</div>' : '')
           + '<div style="color:#ffaa00;font-size:10px;">リンク効果</div>'
           + '<div style="color:' + (hasEff ? '#ddd' : '#555') + ';">' + (hasEff ? lEff : 'なし') + '</div></div></div>';

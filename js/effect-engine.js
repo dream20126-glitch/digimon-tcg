@@ -6091,7 +6091,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     const _esc = (t) => String(t == null ? '' : t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
     // 1) 本体の詳細（画像・ステータス・効果・進化元効果）
     let mainHtml = (imgSrc ? '<img src="'+imgSrc+'" style="width:160px;border-radius:8px;margin-bottom:12px;border:1px solid '+borderColor+';">' : '')
-      + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-bottom:8px;">'+(card.name||'不明')+' ('+(card.cardNo||'')+')</div>'
+      + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-bottom:8px;">'+(card.name||'不明')+' ('+String(card.cardNo||'').replace(/_P\d+$/, '')+')</div>'
       + '<div style="font-size:12px;color:'+borderColor+';margin-bottom:10px;line-height:1.5;">'+_statsHtml+'</div>';
     if (card.effect && card.effect !== 'なし') {
       mainHtml += '<div style="font-size:11px;color:#ddd;line-height:1.7;margin-bottom:10px;text-align:left;background:#111;padding:10px;border-radius:6px;border:1px solid #333;">'
@@ -6318,7 +6318,7 @@ function _showCardConfirmDialog(card, onConfirm) {
   cardBox.innerHTML = `
     ${src ? `<img src="${src}" style="width:200px;max-width:100%;border-radius:8px;margin-bottom:10px;">` : ''}
     <div style="color:#fff;font-size:14px;font-weight:bold;margin-bottom:4px;">${card.name || '?'}</div>
-    <div style="color:#888;font-size:10px;font-family:monospace;margin-bottom:6px;">${card.cardNo || ''}</div>
+    <div style="color:#888;font-size:10px;font-family:monospace;margin-bottom:6px;">${String(card.cardNo || '').replace(/_P\d+$/, '')}</div>
     <div style="margin-bottom:8px;">${colorBadge}<span style="color:#aaa;font-size:11px;">${stats}</span></div>
     ${linkHtml}
     <div style="color:#ddd;font-size:11px;text-align:left;background:#111;padding:8px;border-radius:6px;line-height:1.5;">${effHtml}${evoHtml}</div>
@@ -8964,7 +8964,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     const sec = String(card.securityEffect || '').trim();
     const part = (label, t) => (t && t !== 'なし') ? '<div style="text-align:left;margin-top:8px;"><div style="color:#ffaa00;font-size:10px;font-weight:bold;">' + label + '</div><div style="color:#ddd;font-size:11px;line-height:1.6;white-space:pre-wrap;">' + esc(t) + '</div></div>' : '';
     box.innerHTML = (src ? '<img src="' + src + '" style="width:160px;max-width:60%;border-radius:6px;">' : '')
-      + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-top:8px;">' + esc(card.name) + (card.cardNo ? ' <span style="color:#888;font-size:11px;">(' + esc(card.cardNo) + ')</span>' : '') + '</div>'
+      + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-top:8px;">' + esc(card.name) + (card.cardNo ? ' <span style="color:#888;font-size:11px;">(' + esc(String(card.cardNo).replace(/_P\d+$/, '')) + ')</span>' : '') + '</div>'
       + '<div style="color:#aaa;font-size:11px;">' + esc([card.type, card.color, card.level ? 'Lv.' + card.level : '', card.dp ? 'DP ' + card.dp : ''].filter(Boolean).join(' / ')) + '</div>'
       + (card.feature ? '<div style="color:#ffcc66;font-size:11px;">' + esc(card.feature) + '</div>' : '')
       + (card.linkCost != null ? '<div style="color:#4ad8ff;font-size:11px;">リンクコスト：' + esc(card.linkCond && card.linkCond !== 'なし' ? card.linkCond + 'を持つデジモンに' : '') + card.linkCost + (card.linkDp ? '（リンク時DP+' + card.linkDp + '）' : '') + '</div>' : '')

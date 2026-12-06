@@ -5761,7 +5761,7 @@ function showBlockerConfirm(card, onYes, onNo) {
     _statsHtml += '<br><span style="color:#00ff88;">進化コスト：' + _evoEsc + '</span>';
   }
   box.innerHTML = (imgSrc ? '<img src="' + imgSrc + '" style="width:160px;border-radius:8px;margin-bottom:12px;border:1px solid ' + borderColor + ';">' : '')
-    + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-bottom:8px;">' + (card.name || '不明') + ' (' + (card.cardNo || '') + ')</div>'
+    + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-bottom:8px;">' + (card.name || '不明') + ' (' + String(card.cardNo || '').replace(/_P\d+$/, '') + ')</div>'
     + '<div style="font-size:12px;color:' + borderColor + ';margin-bottom:10px;line-height:1.5;">' + _statsHtml + '</div>';
   if (card.effect && card.effect !== 'なし') {
     box.innerHTML += '<div style="font-size:11px;color:#ddd;line-height:1.7;margin-bottom:10px;text-align:left;background:#111;padding:10px;border-radius:6px;border:1px solid #333;">'

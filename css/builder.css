@@ -363,14 +363,14 @@
   top: 4px;
   left: 4px;
   z-index: 3;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #fff0a8, #e0ad00);
-  color: #2a1d00;
-  font-size: 11px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 214, 90, 0.7);
+  color: #fff;
+  font-size: 12px;
   font-weight: 900;
   line-height: 16px;
-  box-shadow: 0 0 8px rgba(255, 204, 0, 0.6);
   pointer-events: none;
 }
 /* カード詳細: 絵柄の切り替え（通常 / P1 / P2 …） */

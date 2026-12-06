@@ -13,7 +13,7 @@ import { cardAliasHasName } from './name-alias.js';
 import { classifyCard as _aiTagsOf, buildDeckProfile as _aiBuildProfile } from './ai-brain.js';
 import { showYourTurn, showPhaseAnnounce, doDraw, showDrawEffect, aiTurn, exitBreedPhase, checkAutoTurnEnd, setPhaseHooks } from './battle-phase.js';
 import { fireOptionUsedTriggers as _fireOptionUsed, hasOwnMainEffect as _hasOwnMainEffect, mainEffectButtonState as _mainEffectButtonState, mainEffectWillDoAnything as _mainEffectWillDoAnything, cpuMainEffectWorthIt as _cpuMainEffectWorthIt } from './effect-engine.js';
-import { expireBuffs as _expireBuffs, applyPermanentEffects as _applyPermanent, triggerEffect as _triggerEffect, fireOnDestroyTriggers as _fireOnDestroy, fireOnDestroySubjectReactions as _fireOnDestroySubjectReactions, fireOnBattleDestroyTriggers as _fireOnBattleDestroy, fireWhenBattleDestroyTriggers as _fireWhenBattleDestroy, fireWhenOppRestTriggers as _fireWhenOppRest, fireWhenRestTriggers as _fireWhenRest, collectOwnRestReactions as _collectOwnRestReactions, fireWhenOwnBlockTriggers as _fireWhenOwnBlock, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyed, hasRecipeTrigger as _hasRecipeTrigger, hasEvoStackTrigger as _hasEvoStackTrigger, whenDestroyApplies as _whenDestroyApplies, getEffectivePlayCost as _getEffectivePlayCost, getAltEvolve as _getAltEvolve, getBurstEvolve as _getBurstEvolve, filterBurstEvolveTamerCandidates as _filterBurstEvolveTamerCandidates, getAppGattaiEvolve as _getAppGattaiEvolve, checkBeforeEvolveDiscount as _checkBeforeEvolveDiscount, fireBeforeEvolveEffects as _fireBeforeEvolveEffects, checkAbsorbEvolveDiscount as _checkAbsorbEvolveDiscount, showEffectAnnounce as _showEffectAnnounce, extractTriggerSectionText as _extractTriggerSectionText, hasNoAnnounceOverride as _hasNoAnnounceOverride, evoSourceEffectLabel as _evoSourceEffectLabel, showTargetSelection as _showTargetSelection, getAssemblyOptions as _getAssemblyOptions, filterAssemblyCandidates as _filterAssemblyCandidates, showTrashCardPicker as _showTrashCardPicker, fireKeywordAttackEffects as _fireKeywordAttackEffects, tryCancelViaLeaveBattle as _tryCancelViaLeaveBattle, hasTrainingKeyword as _hasTrainingKeyword, fireWhenSecurityDecreaseTriggers as _fireWhenSecurityDecrease, fireLinkTriggers as _fireLinkTriggers, isCardInAnyZone as _isCardInAnyZone, fireWhenEvoSourceIncreaseTriggers as _fireWhenEvoSourceIncrease, checkWhenPlayDiscount as _checkWhenPlayDiscount, checkCostedSummonDiscount as _checkCostedSummonDiscount, cardHasActivePassiveFlag as _cardHasActivePassiveFlag, fireWhenTargetChangedTriggers as _fireWhenTargetChanged, getStaticEvoCostReduction as _getStaticEvoCostReduction, getJogressConditions as _getJogressConditions, jogressSlotMatches as _jogressSlotMatches, hasCostRestPending as _hasCostRestPending, getAltUseColors as _getAltUseColors } from './effect-engine.js';
+import { expireBuffs as _expireBuffs, applyPermanentEffects as _applyPermanent, triggerEffect as _triggerEffect, fireOnDestroyTriggers as _fireOnDestroy, fireOnDestroySubjectReactions as _fireOnDestroySubjectReactions, fireOnDestroySubjectReactionsSide as _fireOnDestroySubjectReactionsSide, fireOnBattleDestroyTriggers as _fireOnBattleDestroy, fireWhenBattleDestroyTriggers as _fireWhenBattleDestroy, fireWhenOppRestTriggers as _fireWhenOppRest, fireWhenRestTriggers as _fireWhenRest, collectOwnRestReactions as _collectOwnRestReactions, fireWhenOwnBlockTriggers as _fireWhenOwnBlock, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyed, hasRecipeTrigger as _hasRecipeTrigger, hasEvoStackTrigger as _hasEvoStackTrigger, whenDestroyApplies as _whenDestroyApplies, getEffectivePlayCost as _getEffectivePlayCost, getAltEvolve as _getAltEvolve, getBurstEvolve as _getBurstEvolve, filterBurstEvolveTamerCandidates as _filterBurstEvolveTamerCandidates, getAppGattaiEvolve as _getAppGattaiEvolve, checkBeforeEvolveDiscount as _checkBeforeEvolveDiscount, fireBeforeEvolveEffects as _fireBeforeEvolveEffects, checkAbsorbEvolveDiscount as _checkAbsorbEvolveDiscount, showEffectAnnounce as _showEffectAnnounce, extractTriggerSectionText as _extractTriggerSectionText, hasNoAnnounceOverride as _hasNoAnnounceOverride, evoSourceEffectLabel as _evoSourceEffectLabel, showTargetSelection as _showTargetSelection, getAssemblyOptions as _getAssemblyOptions, filterAssemblyCandidates as _filterAssemblyCandidates, showTrashCardPicker as _showTrashCardPicker, fireKeywordAttackEffects as _fireKeywordAttackEffects, tryCancelViaLeaveBattle as _tryCancelViaLeaveBattle, hasTrainingKeyword as _hasTrainingKeyword, fireWhenSecurityDecreaseTriggers as _fireWhenSecurityDecrease, fireLinkTriggers as _fireLinkTriggers, isCardInAnyZone as _isCardInAnyZone, fireWhenEvoSourceIncreaseTriggers as _fireWhenEvoSourceIncrease, checkWhenPlayDiscount as _checkWhenPlayDiscount, checkCostedSummonDiscount as _checkCostedSummonDiscount, cardHasActivePassiveFlag as _cardHasActivePassiveFlag, fireWhenTargetChangedTriggers as _fireWhenTargetChanged, getStaticEvoCostReduction as _getStaticEvoCostReduction, getJogressConditions as _getJogressConditions, jogressSlotMatches as _jogressSlotMatches, hasCostRestPending as _hasCostRestPending, getAltUseColors as _getAltUseColors } from './effect-engine.js';
 
 // ===== 戦闘フック =====
 // 効果エンジンとの連携。Phase後半で差し替え可能
@@ -2798,6 +2798,8 @@ export function flushDeferredEvoTriggers(done0) {
     ws.forEach(w => { try { w && w(); } catch (_) {} });
   };
   const list = Array.isArray(bs._deferredEvoTriggers) ? bs._deferredEvoTriggers.splice(0) : [];
+  // ターンプレイヤーの【進化時】を先に（同じ側の中は保留した順。公式ルール 15-4-3-5。12/6）
+  { const _ts = bs.isPlayerTurn ? 'player' : 'ai'; const _t = list.filter(d => d && d.side === _ts); const _o = list.filter(d => !d || d.side !== _ts); list.length = 0; list.push(..._t, ..._o); }
   if (typeof window._hudSetDeferredEvo === 'function') window._hudSetDeferredEvo(list);
   let i = 0;
   const next = () => {
@@ -4943,21 +4945,23 @@ function _fireDestroyChain(sides, done, destroyedCardsBySide, causerCardsBySide,
     // 「消滅時」（on_destroy/on_battle_destroy=消滅したカード自体の効果）を最後に解決する。
     // on_battle_destroy/when_own_destroyed には対応する所有者側発火経路が無いため、
     // これらは従来通りここ（消滅させた側の機械）で発火する。
-    try {
+    // 「原因」追跡: バトルによる消滅は常に反対側が原因（1対1のバトル解決なので、
+    // 消滅したカードの反対側=勝った側。個別のカードまでは特定できないため
+    // causerCard は null のままにし、_destroyCauseMatches 側で own/opp相当に近似する）
+    const _battleCause = {
+      type: 'battle',
+      causerSide: s === 'player' ? 'ai' : 'player',
+      causerCard: (causerCardsBySide && causerCardsBySide[s]) || null,
+      grp: _grp,
+    };
+    const _otherSide = s === 'player' ? 'ai' : 'player';
+    const _turnSide = bs.isPlayerTurn ? 'player' : 'ai';
+    // 消滅した側の反応（「自分のデジモンが消滅したとき」→ 発動主体つきの自分の/両方の【消滅時】反応 → 消滅したカード自身の
+    // 【消滅時】→【バトルで消滅時】）
+    const _runOwnSide = (k) => {
       _fireWhenOwnDestroyed(s, bs, ctxBase, () => {
-        // 「原因」追跡: バトルによる消滅は常に反対側が原因（1対1のバトル解決なので、
-        // 消滅したカードの反対側=勝った側。個別のカードまでは特定できないため
-        // causerCard は null のままにし、_destroyCauseMatches 側で own/opp相当に近似する）
-        bs._lastDestroyCause = {
-          type: 'battle',
-          causerSide: s === 'player' ? 'ai' : 'player',
-          causerCard: (causerCardsBySide && causerCardsBySide[s]) || null,
-          grp: _grp,
-        };
-        // on_destroy の発動主体=自分/相手/両方 の反応（新設。既存カードは on_destroy に
-        // subjectを持たないため影響なし）
-        const _battleCause = bs._lastDestroyCause;
-        _fireOnDestroySubjectReactions(s, bs, ctxBase, () => {
+        bs._lastDestroyCause = _battleCause;
+        _fireOnDestroySubjectReactionsSide(s, s, bs, ctxBase, () => {
           const _goOnDestroy = () => {
             // 消滅したカード自身の【消滅時】（進化元効果を含む）も原因＝バトルのまま判定する（ファルコモン P-142 の進化元
             // 「【消滅時】バトル以外で消滅していたなら」が、バトルで消滅したのに発揮していた。以前はここで原因を消していた）
@@ -4965,8 +4969,8 @@ function _fireDestroyChain(sides, done, destroyedCardsBySide, causerCardsBySide,
             afterOnDestroy(() => {
               bs._lastDestroyCause = null;
               try {
-                _fireOnBattleDestroy(s, bs, ctxBase, next, destroyedCard);
-              } catch (_) { next(); }
+                _fireOnBattleDestroy(s, bs, ctxBase, k, destroyedCard);
+              } catch (_) { k(); }
             });
           };
           const _hook = opts && opts.beforeOnDestroy && opts.beforeOnDestroy[s];
@@ -4974,6 +4978,17 @@ function _fireDestroyChain(sides, done, destroyedCardsBySide, causerCardsBySide,
           else _goOnDestroy();
         });
       });
+    };
+    // 反対側の、発動主体つきの相手の/両方の【消滅時】反応（ラストティラノモン P-173 等）
+    const _runOtherSide = (k) => {
+      bs._lastDestroyCause = _battleCause;
+      _fireOnDestroySubjectReactionsSide(s, _otherSide, bs, ctxBase, () => { k(); });
+    };
+    // ターンプレイヤーの側を先に解決する（公式ルール 15-4-3-5。12/6。以前は反対側の反応が、消滅した側の【消滅時】より
+    // 常に先で、ターンプレイヤーのデジモンがバトルで負けたとき相手の反応が先に発揮されていた）
+    try {
+      if (s === _turnSide) _runOwnSide(() => _runOtherSide(next));
+      else _runOtherSide(() => _runOwnSide(next));
     } catch (_) { next(); }
   }
   next();

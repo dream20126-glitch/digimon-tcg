@@ -1380,6 +1380,7 @@ function onRemoteCommand(cmd) {
         sendCommand({ type: 'fx_leaveBattleDelegateDone', canceled: !!canceled });
       };
       if (!card || typeof window._runWhenDestroyLocal !== 'function') { reply(false); break; }
+      if (cmd.tpBusy && !bs.isPlayerTurn) bs._remoteTpBusy = true;
       try { window._runWhenDestroyLocal(card, cmd.cause || null, reply); } catch (e) { console.error('[fx_whenDestroyDelegate]', e); reply(false); }
       break;
     }
@@ -2967,6 +2968,14 @@ function _fireBlockBattleSubjectReactions(cb) {
     // 消滅させた側のデジモン（バトルの相手）。「〇〇な自分のデジモンがバトルで消滅させたとき」の条件で使う（LM-012）
     const _causer = s === 'player' ? bc.atk : bc.blocker;
     bs._lastDestroyCause = { type: 'battle', causerSide: s === 'player' ? 'ai' : 'player', causerCard: _causer || null, grp };
+    // ターンプレイヤー（攻撃側＝ai）の側の反応を先に（消滅したのが攻撃側なら攻撃側→ブロック側、ブロック側なら攻撃側→ブロック側。12/6）
+    if (typeof window._fireOnDestroySubjectReactionsSide === 'function') {
+      const _other = s === 'player' ? 'ai' : 'player';
+      const _order = s === 'ai' ? [s, _other] : [_other, s];
+      try { window._fireOnDestroySubjectReactionsSide(s, _order[0], bs, ctxBase, () => { try { window._fireOnDestroySubjectReactionsSide(s, _order[1], bs, ctxBase, next); } catch (e) { console.error('[_fireBlockBattleSubjectReactions]', e); next(); } }); }
+      catch (e) { console.error('[_fireBlockBattleSubjectReactions]', e); next(); }
+      return;
+    }
     try { window._fireOnDestroySubjectReactions(s, bs, ctxBase, next); } catch (e) { console.error('[_fireBlockBattleSubjectReactions]', e); next(); }
   };
   next();
@@ -3558,7 +3567,9 @@ window._requestWhenDestroyDelegate = (slotIdx, cause, cb) => {
     try { cb(canceled); } catch (e) { console.error('[whenDestroyDelegate]', e); }
   };
   const c = cause ? { type: cause.type || 'effect', causerSide: cause.causerSide === 'player' ? 'ai' : cause.causerSide === 'ai' ? 'player' : null } : null;
-  sendCommand({ type: 'fx_whenDestroyDelegate', slotIdx, cause: c });
+  // tpBusy: こちら（ターンプレイヤー）の効果がまだ解決中か（持ち主の端末はその間に誘発した効果を発揮待ちにする。fx_leaveBattleDelegate と同じ）
+  const tpBusy = !!(bs.isPlayerTurn && typeof window._tpResolutionActiveNow === 'function' && window._tpResolutionActiveNow());
+  sendCommand({ type: 'fx_whenDestroyDelegate', slotIdx, cause: c, tpBusy });
 };
 window._requestLeaveBattleDelegate = (slotIdx, cb, returnTo) => {
   const waitOv = document.createElement('div');

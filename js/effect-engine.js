@@ -133,6 +133,66 @@ function _isCardOnField(card, bs) {
   return ['player', 'ai'].some((sd) => { const p = bs[sd]; return p && ((p.battleArea || []).includes(card) || (p.tamerArea || []).includes(card) || p.ikusei === card); });
 }
 if (typeof window !== 'undefined') window._tpResolutionActiveNow = () => _tpResolutionActive(window._lastBattleState);
+// 効果で登場したカード（デジモン・テイマー・トークン）の【登場時】を、公式ルールの順番どおりに発揮する共通の入口（12/6）。
+//  ① 非ターンプレイヤーのカードで、ターンプレイヤーの効果が解決中 → 後回し（発揮待ちに表示。15-4-3-5）
+//  ② オンラインで相手（ターンプレイヤー）の同時誘発の解決中（_deferNonTurnPlayerTriggers）→ 非ターンプレイヤーの待ち行列
+//  ③ 「離れるとき」の処理中（_deferEvoTriggerDepth）→ 離れる処理が終わってから（保留の「〜したとき」。15-8-5）
+//  ④ 効果・反応の処理中（_queueResolveDepth / _reactionRunDepth）→ その処理が終わってから、同時に誘発したものとして（順番を選べる）
+//  ⑤ それ以外 → その場で発揮し、終わってから done
+// 以前は登場の経路ごとに書き方が違い、トークン・セキュリティからの登場・トラッシュ/進化元からの登場では①や④が抜けていた
+function _fireOnPlayOrdered(c, side, ctx, done) {
+  const bs = ctx && ctx.bs;
+  const fin = () => { try { done && done(); } catch (e) { console.error('[fireOnPlayOrdered done]', e); } };
+  if (!c) { fin(); return; }
+  if (bs && _shouldDeferNonTurn(bs, side) && _cardHasTriggerFor(c, 'on_play')) {
+    _deferNonTurn((cb) => {
+      if (!_isCardOnField(c, bs)) { ctx.addLog && ctx.addLog('💨 「' + c.name + '」は場を離れたため、【登場時】を発揮できない'); cb && cb(); return; }
+      try { triggerEffect('on_play', c, side, ctx, () => cb && cb()); } catch (e) { console.error('[ntp on_play]', e); cb && cb(); }
+    }, ctx, '「' + c.name + '」の【登場時】', { card: c, side, trigger: 'on_play' });
+    fin();
+    return;
+  }
+  if (bs && bs._deferNonTurnPlayerTriggers) {
+    if (!bs._pendingNonTurnPlayerReactions) bs._pendingNonTurnPlayerReactions = [];
+    bs._pendingNonTurnPlayerReactions.push((next) => {
+      try { scanTriggers('on_play', c, side, ctx); } catch (_) {}
+      processQueue(ctx, () => next());
+    });
+    fin();
+    if (typeof window !== 'undefined' && window._drainNonTurnPlayerReactionQueue) window._drainNonTurnPlayerReactionQueue();
+    return;
+  }
+  if (bs && (bs._deferEvoTriggerDepth || 0) > 0) {
+    enqueueReaction(bs, (cb) => {
+      try { triggerEffect('on_play', c, side, ctx, () => cb && cb()); } catch (e) { console.error('[deferred on_play]', e); cb && cb(); }
+    }, [], { side });
+    fin();
+    return;
+  }
+  if (bs && (_queueResolveDepth > 0 || _reactionRunDepth > 0)) {
+    enqueueReaction(bs, (cb) => {
+      const col = bs._reactionCollector;
+      if (col) {
+        const _before = new Set(_effectQueue);
+        try { scanTriggers('on_play', c, side, ctx); } catch (_) {}
+        const _added = _effectQueue.filter(e => !_before.has(e));
+        _added.forEach((e) => { const k = _effectQueue.indexOf(e); if (k !== -1) _effectQueue.splice(k, 1); });
+        _added.forEach((e) => {
+          const _es = e.actualSide || side;
+          col.items.push({ card: e.card, side: _es, block: e.block, run: (k) => { _effectQueue.push(e); try { processQueue(ctx, () => k && k()); } catch (_) { k && k(); } } });
+        });
+        cb && cb();
+        return;
+      }
+      try { scanTriggers('on_play', c, side, ctx); processQueue(ctx, () => cb && cb()); }
+      catch (_) { cb && cb(); }
+    }, [], { collectable: true, side });
+    fin();
+    return;
+  }
+  try { scanTriggers('on_play', c, side, ctx); processQueue(ctx, fin); }
+  catch (_) { fin(); }
+}
 // 後回しにした非ターンプレイヤー側の効果を順に発揮する（ターンプレイヤー側の解決がまだなら何もしない）
 function _flushNonTurnDeferred(bs, cb) {
   const done = () => { try { cb && cb(); } catch (e) { console.error('[flushNonTurnDeferred]', e); } };
@@ -12384,7 +12444,8 @@ function enqueueReaction(bs, fn, args, opts) {
   // （_collectPendingReactions。進化元/手札が破棄されたとき・セキュリティが減ったとき・手札が増えたとき・
   //   効果で登場したデジモンの【登場時】）
   const collectable = !!(opts && opts.collectable) || _COLLECTABLE_REACTION_FNS.has(fn);
-  bs._pendingReactions.push({ fn, args, late: !!(opts && opts.late), collectable });
+  // side: その反応の持ち主の側（分かる場合。保留の反応を発揮する順番でターンプレイヤーを先にするため）
+  bs._pendingReactions.push({ fn, args, late: !!(opts && opts.late), collectable, side: (opts && opts.side) || null });
 }
 
 // 保留中の「〜したとき」の反応のうち、同時に誘発したものとしてまとめて発動順を選べるもの（2つ以上あるとき）を
@@ -12420,6 +12481,8 @@ function _collectPendingReactions(ctx, after) {
   const _dedupe = () => {
     const keep = [];
     col.items.forEach((it) => {
+      // 相手の端末に送る反応（_delegateReactionToOpponent の候補。カードを持たない）はまとめない
+      if (it.noHud) { keep.push(it); return; }
       const k = _itemKey(it);
       if (keep.some((o) => { const ok = _itemKey(o); return o.card === it.card && ok[0] === k[0] && ok[1] === k[1] && ok[2] === k[2]; })) return;
       keep.push(it);
@@ -12430,7 +12493,7 @@ function _collectPendingReactions(ctx, after) {
   const _hudKey = 'collect#' + (++_hudSeq);
   const _hudUpdate = () => {
     try {
-      _hudSetSource(_hudKey, col.items.map((it) => {
+      _hudSetSource(_hudKey, col.items.filter((it) => !it.noHud).map((it) => {
         const b = it.block || {};
         const src = b._recipeCard || null;
         const code = b.trigger && b.trigger.code;
@@ -12719,10 +12782,20 @@ function checkPendingDestroys(ctx, callback) {
     // 全て処理し終えるまでcallbackは呼ばれない（＝メイン効果完了後まで保留する仕様）
     const reactions = ctx.bs._pendingReactions;
     if (Array.isArray(reactions) && reactions.length > 0) {
+      // 効果の処理の途中（入れ子の効果のキューの終わり）では、外側の効果で誘発した「〜したとき」を発揮しない。外側の効果が
+      // 全て終わってから発揮する（公式ルール 15-8-3-2。12/6。以前は「手札1枚を破棄することで消滅させる。その後〜」で、
+      // 消滅と「その後」より先に「手札が破棄されたとき」が発揮されることがあった）。DP0 の保留（上の _dp0HeldForEffect）と同じ考え方
+      if (_effectBodyDepth > 0) { callback && callback(); return; }
+      // オンラインの非ターンプレイヤー側: 相手（ターンプレイヤー）の効果がまだ解決中（_remoteTpBusy）なら、こちらの保留の反応は
+      // fx_tpIdle の後（battle-online.js の残りの発揮）まで待つ
+      if (!ctx.bs.isPlayerTurn && ctx.bs._remoteTpBusy && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) { callback && callback(); return; }
       // 同時に誘発した「〜したとき」が2つ以上なら、まとめて発動順を選ばせる
       if (_collectPendingReactions(ctx, () => checkPendingDestroys(ctx, callback))) return;
-      // late 指定（デッキが増えたとき）は、先に消滅時等の他の保留反応を処理してから
-      const _ni = reactions.findIndex(r => r && !r.late);
+      // late 指定（デッキが増えたとき）は、先に消滅時等の他の保留反応を処理してから。側が分かるもの（side）は
+      // ターンプレイヤーの分（と側の分からないもの）を先に
+      const _tsR = ctx.bs.isPlayerTurn ? 'player' : 'ai';
+      const _niT = reactions.findIndex(r => r && !r.late && (!r.side || r.side === _tsR));
+      const _ni = _niT >= 0 ? _niT : reactions.findIndex(r => r && !r.late);
       const { fn, args } = reactions.splice(_ni >= 0 ? _ni : 0, 1)[0];
       try {
         fn(...args, () => checkPendingDestroys(ctx, callback));
@@ -15865,6 +15938,18 @@ function _tryCancelLeaveByOtherCards(leavingCard, leavingSide, bs, ctxBase, call
 function _delegateReactionToOpponent(payload, done) {
   _remoteNtpMaybe = true;
   const finish = () => { try { done && done(); } catch (_) {} };
+  // 同時に誘発した「〜したとき」を集めている最中（_collectPendingReactions）なら、ここでは相手に送らず候補（相手側）として積む。
+  // 集め終わったら、ターンプレイヤー → 非ターンプレイヤーの順に発揮する中で相手に送る（以前は集めている間に送ってしまい、
+  // 相手の反応がこちら（ターンプレイヤー）の反応より先に解決していた。12/6）
+  const _cbs = typeof window !== 'undefined' ? window._lastBattleState : null;
+  const _col = _cbs && _cbs._reactionCollector;
+  if (_col && payload && payload.kind !== 'on_attack_opp' && payload.kind !== 'subject_source') {
+    _col.items.push({ card: null, side: 'ai', noHud: true, block: { trigger: { code: payload.recipeKey }, _delegatePayload: payload },
+      run: (k) => { _remoteNtpMaybe = true; try { window._onlineSendCommand(Object.assign({ type: 'fx_reactionDelegate' }, payload)); } catch (_) { k && k(); return; }
+        if (typeof window._waitForReactionDelegate === 'function') window._waitForReactionDelegate(() => k && k()); else k && k(); } });
+    finish();
+    return;
+  }
   try { window._onlineSendCommand(Object.assign({ type: 'fx_reactionDelegate' }, payload)); }
   catch (_) { finish(); return; }
   if (typeof window._waitForReactionDelegate === 'function') window._waitForReactionDelegate(finish);
@@ -15932,9 +16017,10 @@ export function fireWhenSecurityDecreaseTriggers(decreasedSide, bs, ctxBase, don
     }
     _fireSidedReactionTriggers(sd, _SEC_REDUCED_KEY, bs, ctxBase, next, filter, { cause: cause || null });
   };
-  // 減った側 → 反対側の順に解決する
-  const other = _flipSide(decreasedSide);
-  scanSide(decreasedSide, () => scanSide(other, finish));
+  // ターンプレイヤー → 非ターンプレイヤーの順に解決する（公式ルール 15-4-3-5。以前は「減った側 → 反対側」で、ターンプレイヤーの
+  // アタックで相手のセキュリティが減ったとき、相手の「セキュリティが減ったとき」が先に発揮されていた）
+  const _tsSec = bs.isPlayerTurn ? 'player' : 'ai';
+  scanSide(_tsSec, () => scanSide(_flipSide(_tsSec), finish));
 }
 
 // 効果でセキュリティが減ったとき（security_trash_top/bottom/select・セキュリティから手札に加える・
@@ -16661,7 +16747,9 @@ export function fireWhenHandDiscardTriggers(discardedSide, bs, ctxBase, done, on
   const done2 = () => { discarded.forEach((c) => { if (c) delete c._handDiscardCond; }); done && done(); };
   if (onlySide === 'player') return fireSide('player', done2);
   if (onlySide === 'ai') return fireSide('ai', done2);
-  return fireSide('player', () => fireSide('ai', done2));
+  // ターンプレイヤー → 非ターンプレイヤーの順（以前は常に player が先で、CPU のターンでも自分の効果が先に発揮されていた）
+  const _tsHd = bs && bs.isPlayerTurn === false ? 'ai' : 'player';
+  return fireSide(_tsHd, () => fireSide(_flipSide(_tsHd), done2));
 }
 
 // ===== 効果による手札/セキュリティの破棄（action:'discard'） =====
@@ -16960,8 +17048,9 @@ function _runHandDiscardForSide(handSide, spec, ctx, done) {
   if (handSide === 'ai' && isOnline) {
     // 枚数は同期されているので、明らかに0枚のとき（手札0枚／既にN枚以下）は依頼しない
     if (_handDiscardWantCount(owner.hand.length, owner.hand.length, spec) <= 0) { done({ count: 0 }); return; }
+    _remoteNtpMaybe = true; // 相手の端末で「手札が破棄されたとき」が誘発しうる（こちらの効果が終わったら fx_tpIdle で発揮してもらう）
     window._onlineSendCommand({
-      type: 'fx_handDiscardRequest',
+      type: 'fx_handDiscardRequest', tpBusy: !!(window._tpResolutionActiveNow && window._tpResolutionActiveNow()),
       count: spec.count, all: !!spec.all, until: spec.until,
       filter: spec.filter || null,
       cardName: (ctx.card && ctx.card.name) || '',
@@ -17101,6 +17190,14 @@ export function runDelegatedHandDiscard(req, bs, ctxBase, done) {
       const res = { count: cards.length, names: cards.map(c => c.name || '?') };
       if (cards.length === 0) { finish(res); return; }
       const cause = { type: 'effect', causerSide: 'ai', causerCard: null };
+      // 相手（ターンプレイヤー）の効果の解決中なら、こちらの「手札が破棄されたとき」は保留して、相手の効果が全て終わってから
+      // （fx_tpIdle）発揮する（公式ルール 15-4-3-5。12/6。以前は返事の前にその場で発揮していた）
+      if (!bs.isPlayerTurn && r.tpBusy) {
+        bs._remoteTpBusy = true;
+        enqueueReaction(bs, _fireWhenHandDiscardTriggersQueuedWithCause, [cause, 'player', 'player', bs, ctxBase, cards], { side: 'player' });
+        finish(res);
+        return;
+      }
       try { _fireWhenHandDiscardTriggersQueuedWithCause(cause, 'player', 'player', bs, ctxBase, cards, () => finish(res)); }
       catch (_) { finish(res); }
     });
@@ -17234,9 +17331,12 @@ export function fireWhenEvoDiscardTriggers(discardedSide, bs, ctxBase, done, con
   const _extra = _selfEvoReactions();
   const _optsFor = (sd) => (sd === discardedSide && _extra.length > 0) ? Object.assign({}, opts || {}, { extraReactions: _extra }) : opts;
   void runSelfEvoCards;
-  _fireSidedReactionTriggers('player', 'when_evo_discard', bs, ctxBase, () => {
-    _fireSidedReactionTriggers('ai', 'when_evo_discard', bs, ctxBase, finish, subjectMatches, _optsFor('ai'));
-  }, subjectMatches, _optsFor('player'));
+  // ターンプレイヤー → 非ターンプレイヤーの順（以前は常に player が先）
+  const _tsEd = bs && bs.isPlayerTurn === false ? 'ai' : 'player';
+  const _ntEd = _flipSide(_tsEd);
+  _fireSidedReactionTriggers(_tsEd, 'when_evo_discard', bs, ctxBase, () => {
+    _fireSidedReactionTriggers(_ntEd, 'when_evo_discard', bs, ctxBase, finish, subjectMatches, _optsFor(_ntEd));
+  }, subjectMatches, _optsFor(_tsEd));
 }
 
 // 自分のメインフェイズ開始時 → ターンプレイヤー側が反応
@@ -17618,32 +17718,41 @@ export function fireDestroyChain(destroyedCard, destroyedSide, bs, ctxBase, call
   // 【分離】は消滅自体をキャンセルする効果のため、除去より前に呼び出し元
   // （doDestroy/checkPendingDestroys等）が tryCancelViaLeaveBattle で判定済み。
   // ここに到達している時点で既に消滅は確定しているので when_leave_battle は発火しない
-  _fireSidedReactionTriggers(destroyedSide, 'when_own_destroyed', bs, ctxBase, () => {
-    _fireSidedReactionTriggers(oppSide, 'when_opp_destroyed', bs, ctxBase, () => {
-      // when_other_destroyed は「両陣営どちらの他デジモンが消滅しても反応する」トリガーで、
-      // destroyedSide/oppSideのような固定の因果関係が無いため、メインキュー(sortQueue)と
-      // 同じ「ターンプレイヤー優先」で発動順を揃える
-      const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
-      const nonTurnSide = turnSide === 'player' ? 'ai' : 'player';
-      _fireSidedReactionTriggers(turnSide, 'when_other_destroyed', bs, ctxBase, () => {
-        _fireSidedReactionTriggers(nonTurnSide, 'when_other_destroyed', bs, ctxBase, () => {
-          // 消滅時効果（on_destroy）を最後に解決する
-          // 1) 消滅したカード自身＋その進化元の on_destroy（発動主体=このデジモン）
-          fireOnDestroyTriggers(destroyedSide, bs, ctxBase, () => {
-            // 2) 発動主体=自分/相手/両方 の on_destroy 反応（例: ラブラモン進化元
-            //    「相手デジモンがDP0で消滅したとき1ドロー」）。効果によるDP0消滅でも、
-            //    セキュリティチェック消滅と同じ反応経路（_fireDestroyTriggersImpl）に揃える
-            fireOnDestroySubjectReactions(destroyedSide, bs, ctxBase, finish);
-          }, destroyedCard);
-        });
-      });
-    });
-  });
+  // ターンプレイヤー → 非ターンプレイヤーの順に、その側の反応をまとめて解決する（公式ルール 15-4-3-5。12/6）。
+  // 以前はトリガーの種類ごと（自分のデジモンが消滅したとき → 相手の… → 【消滅時】 → 発動主体つきの反応）に並べていて、
+  // 相手のデジモンが消滅したとき、相手の【消滅時】がターンプレイヤーの「相手のデジモンが消滅したとき」（ルビウスドラモン）より先だった。
+  // 各側の中の順番は従来どおり（「消滅したとき」の反応 → 消滅したカード自身の【消滅時】 → 発動主体つきの【消滅時】反応）
+  const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
+  const nonTurnSide = turnSide === 'player' ? 'ai' : 'player';
+  const runSide = (sd, next) => {
+    const isDestroyed = sd === destroyedSide;
+    const step1 = (k) => _fireSidedReactionTriggers(sd, isDestroyed ? 'when_own_destroyed' : 'when_opp_destroyed', bs, ctxBase, k);
+    const step2 = (k) => _fireSidedReactionTriggers(sd, 'when_other_destroyed', bs, ctxBase, k);
+    // 消滅したカード自身＋その進化元の【消滅時】（発動主体=このデジモン）は、持ち主の側で
+    const step3 = (k) => (isDestroyed ? fireOnDestroyTriggers(destroyedSide, bs, ctxBase, k, destroyedCard) : k());
+    // 発動主体=自分/相手/両方 の【消滅時】反応（例: ラブラモン進化元「相手デジモンがDP0で消滅したとき1ドロー」）
+    const step4 = (k) => (isDestroyed
+      ? _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, () => _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, k, 'on_destroy', destroyedSide, _isBothSubjectDestroyStep), 'on_destroy', destroyedSide, _isOwnSubjectDestroyStep)
+      : _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, () => _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, k, 'on_destroy', oppSide, _isBothSubjectDestroyStep), 'on_destroy', oppSide, _isOppSubjectDestroyStep));
+    step1(() => step2(() => step3(() => step4(next))));
+  };
+  runSide(turnSide, () => runSide(nonTurnSide, finish));
 }
 
 // on_destroy の発動主体=自分/相手/両方（own/opp/both）を一括で解決する共有ヘルパー。
 // バトル起因・効果起因どちらの消滅チェーンからも呼ばれる（消滅したカード自身の
 // 発動主体=このデジモンの反応を解決した"後"に呼ぶこと）
+// 片方の側（carrierSide）の、発動主体つきの【消滅時】反応だけを解決する（ターンプレイヤー → 非ターンプレイヤーの順に
+// 呼び分けるため。12/6）。消滅した側なら「自分の」→「両方」、反対側なら「相手の」→「両方」
+export function fireOnDestroySubjectReactionsSide(destroyedSide, carrierSide, bs, ctxBase, done) {
+  const oppSide = destroyedSide === 'player' ? 'ai' : 'player';
+  if (carrierSide === destroyedSide) {
+    _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, () => _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, 'on_destroy', destroyedSide, _isBothSubjectDestroyStep), 'on_destroy', destroyedSide, _isOwnSubjectDestroyStep);
+  } else {
+    _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, () => _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, 'on_destroy', oppSide, _isBothSubjectDestroyStep), 'on_destroy', oppSide, _isOppSubjectDestroyStep);
+  }
+}
+if (typeof window !== 'undefined') window._fireOnDestroySubjectReactionsSide = (ds, cs, bs, ctxBase, done) => fireOnDestroySubjectReactionsSide(ds, cs, bs, ctxBase, done);
 export function fireOnDestroySubjectReactions(destroyedSide, bs, ctxBase, done) {
   const oppSide = destroyedSide === 'player' ? 'ai' : 'player';
   _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, () => {
@@ -20218,61 +20327,14 @@ function _summonCardFromEffect(c, ctx, opts, done) {
   const showFn = (ctx && ctx.showPlayEffect) || (typeof window !== 'undefined' && window.showPlayEffect);
   const afterAnim = () => {
     if (opts.skipOnPlay) { done && done(); return; }
-    // 非ターンプレイヤーのデジモンの【登場時】が、ターンプレイヤーの効果の解決中に誘発した（ターンプレイヤーのアタック時の消滅 →
-    // 相手のスサノオモンの「離れるとき」→ 三明神降臨のディレイでアマテラスモンが登場）: ターンプレイヤー側の効果（ルビウスドラモンの
-    // 「相手のデジモンが消滅したとき」等）を全て解決してから発揮する（公式ルール 15-4-3-5）。それまでは発揮待ちに出す
-    if (ctx.bs && !opts.deferOnPlay && _shouldDeferNonTurn(ctx.bs, ctx.side) && _cardHasTriggerFor(c, 'on_play')) {
-      const _side = ctx.side;
-      _deferNonTurn((cb) => {
-        if (!_isCardOnField(c, ctx.bs)) { ctx.addLog && ctx.addLog('💨 「' + c.name + '」は場を離れたため、【登場時】を発揮できない'); cb && cb(); return; }
-        try { triggerEffect('on_play', c, _side, ctx, () => cb && cb()); } catch (e) { console.error('[ntp on_play]', e); cb && cb(); }
-      }, ctx, '「' + c.name + '」の【登場時】', { card: c, side: _side, trigger: 'on_play' });
-      done && done();
-      return;
-    }
-    // 「離れるとき」（即時型効果。≪デコード≫等）の処理中に登場した場合、その【登場時】は離れる処理（消滅等）が
-    // 終わってから発揮する（公式ルール15-8-5）。「〜したとき」の保留キューに積み、消滅の処理後にまとめて発揮される
-    // （ゾンビプルートモンの【デコード】で登場したプルートモンの【登場時】→手札破棄→「手札が破棄されたとき」が、
-    // ゾンビプルートモンの消滅より先に処理されていた）
-    if (ctx.bs && (ctx.bs._deferEvoTriggerDepth || 0) > 0) {
-      const _side = ctx.side;
-      enqueueReaction(ctx.bs, (cb) => {
-        try { triggerEffect('on_play', c, _side, ctx, () => cb && cb()); } catch (e) { console.error('[deferred on_play]', e); cb && cb(); }
-      }, []);
-      done && done();
-      return;
-    }
-    if (opts.deferOnPlay) {
+    // 呼び出し元が【登場時】をまとめて処理する（deferOnPlay）: 効果のキューに積むだけ（キューはターンプレイヤー優先で並ぶ）
+    if (opts.deferOnPlay && !(ctx.bs && _shouldDeferNonTurn(ctx.bs, ctx.side))) {
       try { scanTriggers('on_play', c, ctx.side, ctx); } catch (_) {}
       done && done();
       return;
     }
-    // 効果の処理中に登場した場合、その【登場時】は効果の処理が終わってから、同じ効果で誘発した他の
-    // 「〜したとき」（進化元が破棄されたとき等）と同時に誘発したものとして扱い、発動順を選べるようにする
-    if (ctx.bs && _queueResolveDepth > 0) {
-      const _side = ctx.side;
-      enqueueReaction(ctx.bs, (cb) => {
-        const col = ctx.bs._reactionCollector;
-        if (col) {
-          const _before = new Set(_effectQueue);
-          try { scanTriggers('on_play', c, _side, ctx); } catch (_) {}
-          const _added = _effectQueue.filter(e => !_before.has(e));
-          _added.forEach((e) => { const k = _effectQueue.indexOf(e); if (k !== -1) _effectQueue.splice(k, 1); });
-          _added.forEach((e) => {
-            const _es = e.actualSide || _side;
-            col.items.push({ card: e.card, side: _es, block: e.block, run: (k) => { _effectQueue.push(e); try { processQueue(ctx, () => k && k()); } catch (_) { k && k(); } } });
-          });
-          cb && cb();
-          return;
-        }
-        try { scanTriggers('on_play', c, _side, ctx); processQueue(ctx, () => cb && cb()); }
-        catch (_) { cb && cb(); }
-      }, [], { collectable: true });
-      done && done();
-      return;
-    }
-    try { scanTriggers('on_play', c, ctx.side, ctx); processQueue(ctx, () => done && done()); }
-    catch (_) { done && done(); }
+    // ターンプレイヤー優先・「離れるとき」の処理中・効果の処理中の扱いは共通の入口で（_fireOnPlayOrdered）
+    _fireOnPlayOrdered(c, ctx.side, ctx, done);
   };
   if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
     try { window._onlineSendCommand({ type: 'play', cardName: c.name, cardImg: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || '', cardType: c.type, playCost: opts.payCost || 0 }); } catch (_) {}
@@ -22199,18 +22261,10 @@ function executeRecipeStep(step, ctx, store, callback) {
         // 排出を待つ（公式ルール15-4-3-3）。そうでない通常時は即座に排出される。
         // これを経由しない「即時発火」の分岐を残すと、後から届く消滅時効果等が
         // 「発揮中」と認識できずポップアップが重なって表示されてしまう。
-        if (ctx.bs) {
-          if (!ctx.bs._pendingNonTurnPlayerReactions) ctx.bs._pendingNonTurnPlayerReactions = [];
-          ctx.bs._pendingNonTurnPlayerReactions.push((next) => {
-            scanTriggers('on_play', cardToSummon, ctx.side, ctx);
-            processQueue(ctx, () => next());
-          });
-          callback();
-          if (typeof window !== 'undefined' && window._drainNonTurnPlayerReactionQueue) window._drainNonTurnPlayerReactionQueue();
-          break;
-        }
-        try { scanTriggers('on_play', cardToSummon, ctx.side, ctx); processQueue(ctx, () => callback()); }
-        catch (_) { callback(); }
+        // 12/6: 以前は必ず非ターンプレイヤーの待ち行列に積んで callback を先に呼んでいたため、オンライン以外では【登場時】と
+        // 元の処理（セキュリティチェックの続き等）が同時に進んでいた。共通の入口（ターンプレイヤー優先・処理中は後回し・
+        // それ以外はその場で発揮してから次へ）にそろえる
+        _fireOnPlayOrdered(cardToSummon, ctx.side, ctx, () => callback());
         break;
       }
       // 手札/トラッシュから filter 一致のカードを登場（ピーターモン「ティンカーモン」等）
@@ -23577,14 +23631,8 @@ function executeRecipeStep(step, ctx, store, callback) {
               summonNext();
               return;
             }
-            // 登場時効果（on_play）を発火: scanTriggers でキューに積む → 直後に再帰的に処理
-            try {
-              scanTriggers('on_play', c, ctx.side, ctx);
-              // キューに積まれた on_play エントリを処理してから summonNext
-              processQueue(ctx, () => summonNext());
-            } catch(_) {
-              summonNext();
-            }
+            // 登場時効果（on_play）: 共通の入口（ターンプレイヤー優先・処理中は後回し。12/6）
+            _fireOnPlayOrdered(c, ctx.side, ctx, () => summonNext());
           });
         }
         summonNext();
@@ -23683,10 +23731,8 @@ function executeRecipeStep(step, ctx, store, callback) {
             }
           };
           playSummon(() => {
-            try {
-              scanTriggers('on_play', c, ctx.side, ctx);
-              processQueue(ctx, () => summonNext());
-            } catch(_) { summonNext(); }
+            // 登場時効果（on_play）: 共通の入口（ターンプレイヤー優先・処理中は後回し。12/6）
+            _fireOnPlayOrdered(c, ctx.side, ctx, () => summonNext());
           });
         }
         summonNext();
@@ -23988,53 +24034,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           callback();
           return;
         }
-        // オンラインで相手（ターンプレイヤー）の同時誘発の解決中（_deferNonTurnPlayerTriggers）だけは、非ターンプレイヤー側の
-        // 待ち行列に積んで後で発揮する（それ以外で積むと、効果の完了を待たずに先へ進み、【登場時】等と次の処理が重なっていた。
-        // 【カウンター】で出したパイシュー TK_18 の「自分のデジモンが登場したとき」（イーランモン EX12-057）の上に
-        // 「ブロックしますか？」が出てバトルが始まり、止まっていた）
-        if (ctx.bs && ctx.bs._deferNonTurnPlayerTriggers) {
-          if (!ctx.bs._pendingNonTurnPlayerReactions) ctx.bs._pendingNonTurnPlayerReactions = [];
-          ctx.bs._pendingNonTurnPlayerReactions.push((next) => {
-            try { scanTriggers('on_play', token, ctx.side, ctx); } catch (_) {}
-            processQueue(ctx, () => next());
-          });
-          callback();
-          if (typeof window !== 'undefined' && window._drainNonTurnPlayerReactionQueue) window._drainNonTurnPlayerReactionQueue();
-          return;
-        }
-        // 通常の効果による登場（_summonCardFromEffect）と同じ: 「離れるとき」の処理中・効果の処理中なら、その効果が終わってから
-        // 同時に誘発したものとして発揮する（保留の「〜したとき」に積む）。それ以外はその場で発揮し、終わってから次へ進む
-        if (ctx.bs && (ctx.bs._deferEvoTriggerDepth || 0) > 0) {
-          const _side = ctx.side;
-          enqueueReaction(ctx.bs, (cb) => {
-            try { triggerEffect('on_play', token, _side, ctx, () => cb && cb()); } catch (e) { console.error('[deferred token on_play]', e); cb && cb(); }
-          }, []);
-          callback();
-          return;
-        }
-        if (ctx.bs && (_queueResolveDepth > 0 || _reactionRunDepth > 0)) {
-          const _side = ctx.side;
-          enqueueReaction(ctx.bs, (cb) => {
-            const col = ctx.bs._reactionCollector;
-            if (col) {
-              const _before = new Set(_effectQueue);
-              try { scanTriggers('on_play', token, _side, ctx); } catch (_) {}
-              const _added = _effectQueue.filter(e => !_before.has(e));
-              _added.forEach((e) => { const k = _effectQueue.indexOf(e); if (k !== -1) _effectQueue.splice(k, 1); });
-              _added.forEach((e) => {
-                const _es = e.actualSide || _side;
-                col.items.push({ card: e.card, side: _es, block: e.block, run: (k) => { _effectQueue.push(e); try { processQueue(ctx, () => k && k()); } catch (_) { k && k(); } } });
-              });
-              cb && cb();
-              return;
-            }
-            try { scanTriggers('on_play', token, _side, ctx); processQueue(ctx, () => cb && cb()); }
-            catch (_) { cb && cb(); }
-          }, [], { collectable: true });
-          callback();
-          return;
-        }
-        try { scanTriggers('on_play', token, ctx.side, ctx); processQueue(ctx, () => callback()); } catch (_) { callback(); }
+        // ターンプレイヤー優先・「離れるとき」の処理中・効果の処理中の扱いは共通の入口で（_fireOnPlayOrdered。12/6）
+        _fireOnPlayOrdered(token, ctx.side, ctx, () => callback());
       };
       _playToken(() => {
         try {

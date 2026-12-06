@@ -731,7 +731,20 @@ const _derivedOuterQueues = []; // 派生誘発の解決中に退避している
 function _runDerivedTriggers(run, cb) {
   const outer = _effectQueue;
   const hasOuter = outer.some(e => e && e.status === 'waiting');
-  if (!hasOuter) { run(cb); return; }
+  // それ以前からの発揮待ちが無くても、派生誘発（ターンプレイヤー側）を解決し終えたら、同じ効果の解決中に誘発して後回しにした
+  // 非ターンプレイヤー側の効果をここで発揮する（公式ルール 15-4-5-2 / 15-4-5-3。12/6。以前はこの場合だけ発揮せず、アタックの段階の
+  // 区切り等まで後回しのままだった）
+  if (!hasOuter) {
+    run(() => {
+      if (_ntpDeferred.length > 0 && _extraBusyDepth === 0) {
+        const b = typeof window !== 'undefined' ? window._lastBattleState : null;
+        try { _flushNonTurnDeferred(b, cb); } catch (e) { console.error('[derivedTriggers ntp]', e); cb(); }
+        return;
+      }
+      cb();
+    });
+    return;
+  }
   _queueStack.push(outer);
   _derivedOuterQueues.push(outer);
   _effectQueue = [];

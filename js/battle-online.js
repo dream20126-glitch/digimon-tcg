@@ -848,6 +848,22 @@ function onRemoteCommand(cmd) {
     }
     // 相手がオープンしたこちらのデッキの上 count 枚の戻し先。moves: [{ idx（オープンした中の順番）, to: 'deck_top'|'deck_bottom'|'trash' }]
     // を置いた順に行う。指示の無いカードは元の順のまま上に戻す
+    case 'fx_oppZoneToDeck': {
+      // 相手の効果で、こちらのトラッシュ/手札/セキュリティのカードがこちらのデッキへ戻った（アマテラスモン EX12-047 等）。
+      // こちらのゾーン・デッキはこちらが正なので、ここで動かして state_sync で返す
+      const zone = ['trash', 'hand', 'security'].includes(cmd.zone) ? cmd.zone : 'trash';
+      const arr = bs.player[zone] || [];
+      let i = arr.findIndex((c) => c && c.cardNo === cmd.cardNo && c.name === cmd.cardName);
+      if (i === -1) i = arr.findIndex((c) => c && c.name === cmd.cardName);
+      if (i !== -1) {
+        const c = arr.splice(i, 1)[0];
+        if (cmd.top) bs.player.deck.unshift(c); else bs.player.deck.push(c);
+        addLog('📥 相手の効果で「' + (c.name || '?') + '」が' + ({ trash: 'トラッシュ', hand: '手札', security: 'セキュリティ' }[zone]) + 'からデッキの' + (cmd.top ? '上' : '下') + 'へ');
+        renderAll();
+        sendStateSync();
+      }
+      break;
+    }
     case 'fx_oppDeckReturn': {
       const n = Math.max(0, parseInt(cmd.count, 10) || 0);
       const taken = bs.player.deck.splice(0, n);
@@ -1330,6 +1346,8 @@ function onRemoteCommand(cmd) {
       };
       if (!card || typeof window._tryCancelLeaveLocal !== 'function') { reply(false); break; }
       const ctx = { bs, addLog, renderAll, updateMemGauge };
+      // 相手（ターンプレイヤー）の効果がまだ解決中: その間にこちらで誘発した効果は発揮待ちにし、fx_tpIdle で発揮する
+      if (cmd.tpBusy && !bs.isPlayerTurn) bs._remoteTpBusy = true;
       // バトルで負けて離れるのか（≪デコード≫等「バトル以外で」の判定用）
       bs._leaveByBattle = !!cmd.byBattle;
       // 離れる原因（相手の効果で離れるのか。メタルエンパイア EX12-072 で得た【守護】「相手の効果で他の自分のデジモンが
@@ -3554,7 +3572,10 @@ window._requestLeaveBattleDelegate = (slotIdx, cb, returnTo) => {
   // 離れる原因（効果かバトルか・誰の効果か）も送る。持ち主の端末の「相手の効果で離れるとき」（【守護】等）の判定に使う
   const _lc = bs._leaveCause || bs._lastDestroyCause || null;
   const cause = _lc ? { type: _lc.type || 'effect', causerSide: _lc.causerSide === 'player' ? 'ai' : _lc.causerSide === 'ai' ? 'player' : null } : null;
-  sendCommand({ type: 'fx_leaveBattleDelegate', slotIdx, byBattle: !!bs._leaveByBattle, cause, withWBD: !!(bs._leaveByBattle && bs._wbdDelegate), returnTo: returnTo || null });
+  // tpBusy: こちら（ターンプレイヤー）の効果がまだ解決中か。持ち主の端末は、その間に誘発した自分の効果（「離れるとき」で登場した
+  // デジモンの【登場時】等）を発揮待ちにして、こちらが全て終わってから（fx_tpIdle）発揮する（公式ルール 15-4-3-5）
+  const tpBusy = !!(bs.isPlayerTurn && typeof window._tpResolutionActiveNow === 'function' && window._tpResolutionActiveNow());
+  sendCommand({ type: 'fx_leaveBattleDelegate', slotIdx, byBattle: !!bs._leaveByBattle, cause, withWBD: !!(bs._leaveByBattle && bs._wbdDelegate), returnTo: returnTo || null, tpBusy });
 };
 window._waitForHandDiscardDelegate = (cb) => waitForHandDiscardDelegate(cb);
 window._waitForOwnDestroyDone = (cb) => waitForOwnDestroyDone(cb);

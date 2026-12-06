@@ -104,7 +104,7 @@ function _deferNonTurn(fn, ctxForLog, label, hud) {
   try {
     // オンラインで相手のカードなら、相手の端末が自分の発揮待ちとして表示して送ってくるので、こちらでは出さない（二重表示防止）
     const _remoteOwned = hud && hud.side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
-    if (hud && hud.card && !_remoteOwned && _cardHasDestroyTrigger(hud.card)) {
+    if (hud && hud.card && !_remoteOwned && (hud.trigger && hud.trigger !== 'on_destroy' ? _cardHasTriggerFor(hud.card, hud.trigger) : _cardHasDestroyTrigger(hud.card))) {
       item = _hudItem(hud.side, hud.card, null, extractTriggerSectionText(hud.card.effect || '', hud.trigger || 'on_destroy'));
       item.sub = '⏳ ターンプレイヤーの効果の後に発揮';
     }
@@ -123,6 +123,16 @@ function _securityTextOf(card) {
 function _cardHasDestroyTrigger(card) {
   try { return !!(card && (hasRecipeTrigger(card, 'on_destroy') || hasEvoStackTrigger(card, 'on_destroy'))); } catch (_) { return false; }
 }
+// そのトリガーの効果を持つか（カード自身のレシピ・進化元効果）
+function _cardHasTriggerFor(card, code) {
+  try { return !!(card && (hasRecipeTrigger(card, code) || hasEvoStackTrigger(card, code))); } catch (_) { return false; }
+}
+// バトルエリア/テイマーエリア/育成エリアにいるか（後回しにした【登場時】を発揮するときの確認）
+function _isCardOnField(card, bs) {
+  if (!card || !bs) return false;
+  return ['player', 'ai'].some((sd) => { const p = bs[sd]; return p && ((p.battleArea || []).includes(card) || (p.tamerArea || []).includes(card) || p.ikusei === card); });
+}
+if (typeof window !== 'undefined') window._tpResolutionActiveNow = () => _tpResolutionActive(window._lastBattleState);
 // 後回しにした非ターンプレイヤー側の効果を順に発揮する（ターンプレイヤー側の解決がまだなら何もしない）
 function _flushNonTurnDeferred(bs, cb) {
   const done = () => { try { cb && cb(); } catch (e) { console.error('[flushNonTurnDeferred]', e); } };
@@ -20208,6 +20218,18 @@ function _summonCardFromEffect(c, ctx, opts, done) {
   const showFn = (ctx && ctx.showPlayEffect) || (typeof window !== 'undefined' && window.showPlayEffect);
   const afterAnim = () => {
     if (opts.skipOnPlay) { done && done(); return; }
+    // 非ターンプレイヤーのデジモンの【登場時】が、ターンプレイヤーの効果の解決中に誘発した（ターンプレイヤーのアタック時の消滅 →
+    // 相手のスサノオモンの「離れるとき」→ 三明神降臨のディレイでアマテラスモンが登場）: ターンプレイヤー側の効果（ルビウスドラモンの
+    // 「相手のデジモンが消滅したとき」等）を全て解決してから発揮する（公式ルール 15-4-3-5）。それまでは発揮待ちに出す
+    if (ctx.bs && !opts.deferOnPlay && _shouldDeferNonTurn(ctx.bs, ctx.side) && _cardHasTriggerFor(c, 'on_play')) {
+      const _side = ctx.side;
+      _deferNonTurn((cb) => {
+        if (!_isCardOnField(c, ctx.bs)) { ctx.addLog && ctx.addLog('💨 「' + c.name + '」は場を離れたため、【登場時】を発揮できない'); cb && cb(); return; }
+        try { triggerEffect('on_play', c, _side, ctx, () => cb && cb()); } catch (e) { console.error('[ntp on_play]', e); cb && cb(); }
+      }, ctx, '「' + c.name + '」の【登場時】', { card: c, side: _side, trigger: 'on_play' });
+      done && done();
+      return;
+    }
     // 「離れるとき」（即時型効果。≪デコード≫等）の処理中に登場した場合、その【登場時】は離れる処理（消滅等）が
     // 終わってから発揮する（公式ルール15-8-5）。「〜したとき」の保留キューに積み、消滅の処理後にまとめて発揮される
     // （ゾンビプルートモンの【デコード】で登場したプルートモンの【登場時】→手札破棄→「手札が破棄されたとき」が、
@@ -27000,6 +27022,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           entry.remove();
           if (Array.isArray(step.options) && step.options.includes('face_down')) entry.card._faceDown = true;
           if (_rdTop2) _rdOwnerP.deck.unshift(entry.card); else _rdOwnerP.deck.push(entry.card);
+          // オンラインで相手のトラッシュ/手札/セキュリティから戻した: 相手のゾーン・デッキは持ち主の端末が正（state_sync は相手の
+          // カードを上書きしない）ので、持ち主に移動を送る（アマテラスモン EX12-047「相手のトラッシュ2枚をデッキの下に戻すことで」で、
+          // 相手の画面ではトラッシュに残ったままだった）
+          if (_rdOwnerP === opponent && _rdFromLabel !== '進化元' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
+            const _rdZoneKey = ({ 'トラッシュ': 'trash', '手札': 'hand', 'セキュリティ': 'security' })[_rdFromLabel];
+            try { window._onlineSendCommand({ type: 'fx_oppZoneToDeck', zone: _rdZoneKey, cardNo: entry.card.cardNo || '', cardName: entry.card.name || '', top: !!_rdTop2 }); } catch (_) {}
+          }
           entry.card._deckReturnPos = _rdTop2 ? 'top' : 'bottom';
           _noteCardReturned(ctx, _rdOwnerSideTag, ({ 'トラッシュ': 'trash', '手札': 'hand', 'セキュリティ': 'security' })[_rdFromLabel] || 'evo_source', 'deck');
           _rdReturnedCount++;

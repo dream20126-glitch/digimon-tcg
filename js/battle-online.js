@@ -1869,7 +1869,18 @@ function onRemoteCommand(cmd) {
       // 相手の発揮待ちの効果が残っている間は、こちらの消滅時の効果等を後回しにする（fx_tpIdle まで）
       if (cmd.tpBusy) bs._remoteTpBusy = true;
       // 相手の効果で DP0 になったこちらのデジモンを、相手のルールチェックの時点で消滅させる（持ち主として1回だけ）
-      if (window._runRuleDestroyCheckNow) window._runRuleDestroyCheckNow(() => { renderAll(); sendStateSync(); });
+      // wantAck: 相手は消滅し終えるのを待っているので、終わったら fx_ruleDestroyDone で知らせる。相手がルールチェックの時点だと
+      // 決めているので、こちらの効果の処理中の保留は無視して今すぐ消滅させる（force）
+      if (window._runRuleDestroyCheckNow) window._runRuleDestroyCheckNow(() => {
+        renderAll(); sendStateSync();
+        if (cmd.wantAck) sendCommand({ type: 'fx_ruleDestroyDone' });
+      }, { force: !!cmd.wantAck });
+      else if (cmd.wantAck) sendCommand({ type: 'fx_ruleDestroyDone' });
+      break;
+    }
+    case 'fx_ruleDestroyDone': {
+      // 頼んだ DP0 の消滅が相手の端末で終わった → 待っていた効果の続きへ（effect-engine.js _waitRemoteRuleDestroy）
+      if (typeof window._onRuleDestroyDone === 'function') window._onRuleDestroyDone();
       break;
     }
     case 'attack_start': {

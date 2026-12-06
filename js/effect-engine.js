@@ -5951,6 +5951,31 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     slot.onmouseenter = () => { slot.style.transform = 'translateY(-4px) scale(1.05)'; };
     slot.onmouseleave = () => { slot.style.transform = ''; };
   });
+  // 選んでいる途中で候補のカードが場からいなくなったら（相手の端末での消滅が届いた等）、そのカードは選べないようにし、
+  // 候補が1体もいなくなったら、この選択は対象なしで終える（12/6。以前は盤面の描き直しを止めているため、いなくなったカードが
+  // 見えたまま押せて、確認の表示で止まり、対象選択の画面が出たままになっていた。アルファモン BT20-056）
+  const _selCardAt = (v) => {
+    const b = window._lastBattleState;
+    if (!b) return null;
+    return _isBoth ? _boardCardOf(b, v) : ((((targetSide === 'ai' ? b.ai : b.player) || {}).battleArea || [])[v] || null);
+  };
+  const _selKey = (c) => (c ? String(c.cardNo || '') + '|' + String(c.name || '') : null);
+  const _selOrig = {};
+  validIndices.forEach((v) => { _selOrig[v] = _selKey(_selCardAt(v)); });
+  const _selAlive = (v) => { const k = _selKey(_selCardAt(v)); return !!k && k === _selOrig[v]; };
+  let _selWatch = setInterval(() => {
+    if (document.getElementById('_target-confirm-overlay')) return;
+    validIndices.forEach((v) => {
+      const sl = slots[v];
+      if (sl && !_selAlive(v)) { sl.style.border = ''; sl.style.boxShadow = ''; sl.style.cursor = ''; sl.onmouseenter = null; sl.onmouseleave = null; }
+    });
+    if (validIndices.some(_selAlive)) return;
+    console.log('[showTargetSelection] 候補のカードが全て場からいなくなった');
+    try { window.addLog && window.addLog('⚠ 対象にできるカードが場からいなくなったので、対象を選ばずに進みます'); } catch (_) {}
+    window._skipFxEffectClose = false;
+    cleanup();
+    callback(null);
+  }, 400);
 
   function onSelect(e) {
     // 発揮待ちの効果の表示（右下/右上・「他」の一覧）を押したときは、その裏にあるカードを選ばない
@@ -5963,6 +5988,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     validIndices.forEach(idx => {
       const slot = slots[idx];
       if (!slot) return;
+      if (!_selAlive(idx)) return;
       const r = slot.getBoundingClientRect();
       if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
         selectedIdx = idx;
@@ -5998,6 +6024,19 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
       }
       // 確認ダイアログ表示
       showTargetConfirm(card, selectedIdx, color, (confirmed) => {
+        // 確認の表示の間に、選んだカードが場からいなくなった: 他に候補が残っていれば選び直し、無ければ対象なしで終える
+        if (confirmed && !_selAlive(selectedIdx)) {
+          if (validIndices.some(_selAlive)) {
+            document.addEventListener('click', onSelect, true);
+            document.addEventListener('touchend', onSelect, true);
+            return;
+          }
+          try { window.addLog && window.addLog('⚠ 選んだカードが場からいなくなったので、対象を選ばずに進みます'); } catch (_) {}
+          window._skipFxEffectClose = false;
+          cleanup();
+          callback(null);
+          return;
+        }
         if (confirmed) {
           // チュートリアル通知: 効果を使った（「はい」押下直後）
           if (typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active) {
@@ -6140,6 +6179,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
   }
 
   function cleanup() {
+    if (_selWatch) { clearInterval(_selWatch); _selWatch = null; }
     _targetSelecting = false;
     // 対象選択完了 → 相手の対象選択中ポップアップ + 効果発動ポップアップを閉じる
     // ただし、_skipFxEffectCloseフラグが立っている場合（複数選択途中等）は閉じない
@@ -9868,15 +9908,18 @@ function _scheduleRuleDestroyCheck(bs) {
 }
 // アタックの終了時に、保留していた DP0 の消滅（ルールチェック）を行う（battle-combat.js checkPendingTurnEnd）
 if (typeof window !== 'undefined') {
-  let _ruleNowRunning = false, _ruleNowAgain = [];
-  window._runRuleDestroyCheckNow = (cb0) => {
+  let _ruleNowRunning = false, _ruleNowAgain = [], _ruleNowAgainForce = false;
+  // opts.force: 相手の端末がルールチェックの時点だと知らせてきた（fx_ruleDestroyRequest の wantAck）。こちらの効果の処理中の
+  // 保留（_effectBodyDepth / _extraBusyDepth。相手の効果の返事を待っている間も立っていることがある）を無視して今すぐ消滅させる
+  window._runRuleDestroyCheckNow = (cb0, opts) => {
+    const force = !!(opts && opts.force);
     // 同時に2回走ると同じカードを二重に消滅させるので、実行中なら終わってからもう一度
-    if (_ruleNowRunning) { _ruleNowAgain.push(cb0); return; }
+    if (_ruleNowRunning) { _ruleNowAgain.push(cb0); if (force) _ruleNowAgainForce = true; return; }
     _ruleNowRunning = true;
     const cb = () => {
       _ruleNowRunning = false;
       try { cb0 && cb0(); } catch (_) {}
-      if (_ruleNowAgain.length > 0) { const nx = _ruleNowAgain.splice(0); window._runRuleDestroyCheckNow(() => nx.forEach(f => { try { f && f(); } catch (_) {} })); }
+      if (_ruleNowAgain.length > 0) { const nx = _ruleNowAgain.splice(0); const fz = _ruleNowAgainForce; _ruleNowAgainForce = false; window._runRuleDestroyCheckNow(() => nx.forEach(f => { try { f && f(); } catch (_) {} }), { force: fz }); }
     };
     const b = window._lastBattleState;
     // ルールチェック: 自分のデジモンで DP が0以下のものは全て消滅させる。相手の「相手のデジモン全てをDP-」（継続する全体処理）を
@@ -9891,8 +9934,10 @@ if (typeof window !== 'undefined') {
     // 相手の効果が終わった知らせなので、相手の効果で DP0 になったデジモンの保留を外す
     if (b) (b.player.battleArea || []).forEach((c) => { if (c) delete c._remoteDp0Hold; });
     if (!has) { cb && cb(); return; }
+    _ruleForceNow = force;
     try { checkPendingDestroys(_buildBaseCtx(null, b), () => { cb && cb(); }); }
     catch (e) { console.error('[runRuleDestroyCheckNow]', e); cb && cb(); }
+    finally { _ruleForceNow = false; }
   };
 }
 // オンライン: 相手の効果の「自分のデジモン全て」への全体処理を受け取って記録する（battle-online.js の fx_globalEffect）
@@ -12717,6 +12762,31 @@ if (typeof window !== 'undefined') window._drainPendingReactions = (cb) => {
   _drainPendingReactionsOnly(_buildBaseCtx(null, b), cb);
 };
 if (typeof window !== 'undefined') window._scheduleRuleDestroyCheck = () => { try { _scheduleRuleDestroyCheck(window._lastBattleState); } catch (_) {} };
+// オンライン: 相手のデジモンの DP0 の消滅を頼んだ後、相手の端末で終わった知らせ（fx_ruleDestroyDone）を待つ。
+// 知らせが届かなくても（相手が古い版等）、頼んだデジモンが全て場からいなくなって（または DP が0より大きくなって）から
+// しばらく経てば進む（相手が「離れない」を選んでいる途中等で先へ進まないよう、場にいる間は待ち続ける）
+const _ruleDestroyAckWaiters = [];
+// _runRuleDestroyCheckNow の force（checkPendingDestroys の最初の集める処理の間だけ立てる）
+let _ruleForceNow = false;
+function _waitRemoteRuleDestroy(bs, cards, cb) {
+  let fin = false, goneAt = 0, timer = null;
+  const go = () => { if (fin) return; fin = true; if (timer) clearTimeout(timer); const k = _ruleDestroyAckWaiters.indexOf(onAck); if (k >= 0) _ruleDestroyAckWaiters.splice(k, 1); _remoteWaitDepth = Math.max(0, _remoteWaitDepth - 1); cb && cb(); };
+  const onAck = () => go();
+  _ruleDestroyAckWaiters.push(onAck);
+  _remoteWaitDepth++;
+  const tick = () => {
+    if (fin) return;
+    const b = (typeof window !== 'undefined' && window._lastBattleState) || bs;
+    const area = (b && b.ai && b.ai.battleArea) || [];
+    const still = (cards || []).some(c => c && area.some(x => x && (x === c || (x.cardNo === c.cardNo && x.name === c.name)) && (parseInt(x.dp, 10) || 0) <= 0));
+    if (still) goneAt = 0;
+    else if (!goneAt) goneAt = Date.now();
+    else if (Date.now() - goneAt > 6000) { console.warn('[ruleDestroy] 相手の消滅完了の知らせが届かないまま進む'); go(); return; }
+    timer = setTimeout(tick, 300);
+  };
+  timer = setTimeout(tick, 300);
+}
+if (typeof window !== 'undefined') window._onRuleDestroyDone = () => { const w = _ruleDestroyAckWaiters.splice(0); w.forEach(f => { try { f(); } catch (_) {} }); };
 function checkPendingDestroys(ctx, callback) {
   // 消滅対象を「演出 → 削除 → on_destroy」の順で逐次処理する
   // ターンプレイヤー側を先に処理するため順序付き
@@ -12735,8 +12805,11 @@ function checkPendingDestroys(ctx, callback) {
   // bs._oppAttackInProgress）だけ（以前はアタックの間ずっと保留していて、DP0 にしたデジモンがカウンターの
   // ジョグレス進化の素材になっていた）
   const _holdForAttack = !!(ctx.bs && (ctx.bs._attackResolving || ctx.bs._oppAttackInProgress));
+  const _forceNow = _ruleForceNow;
+  _ruleForceNow = false;
   const pending = [];
   let _remoteDp0 = false;
+  const _remoteDp0Cards = [];
   orderedSides.forEach(side => {
     const area = ctx.bs[side].battleArea;
     for (let i = 0; i < area.length; i++) {
@@ -12758,15 +12831,15 @@ function checkPendingDestroys(ctx, callback) {
         // 効果に続く操作（デュアルカードを使った後のアーツ進化〜【進化時】。window._effectBusy）の途中も保留し、
         // それが終わったとき（window._effectBusyEnd）に消滅させる（ムラサメモン＆豪ノ斬・叢時雨のオプション側の DP- で DP0 に
         // なったベックモンが、アーツ進化の対象を選んでいる途中に消滅していた）
-        if (_extraBusyDepth > 0) { ctx.bs._dp0HeldForBusy = true; continue; }
+        if (_extraBusyDepth > 0 && !_forceNow) { ctx.bs._dp0HeldForBusy = true; continue; }
         // 効果の本体の処理中（入れ子の効果・反応の後の判定等）なら、その効果が全て終わってから（公式ルール 17-1-2-2）
-        if (_effectBodyDepth > 0) { ctx.bs._dp0HeldForEffect = true; continue; }
+        if (_effectBodyDepth > 0 && !_forceNow) { ctx.bs._dp0HeldForEffect = true; continue; }
         // オンラインで相手の効果の DP- で 0 になったこちらのデジモンは、相手の効果が終わった知らせ（fx_ruleDestroyRequest）まで待つ
         if (side === 'player' && area[i]._remoteDp0Hold && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) continue;
         // オンラインで相手のカードの DP0 消滅は、持ち主の端末が行う（こちらでも消滅させると消滅演出・【デコード】等が
         // 二重になっていた）。消滅させるタイミング（ルールチェックの時点）はこちらが決め、fx_ruleDestroyRequest で頼む
         if (side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) {
-          if (!area[i]._dp0RequestSent) { area[i]._dp0RequestSent = true; _remoteDp0 = true; }
+          if (!area[i]._dp0RequestSent) { area[i]._dp0RequestSent = true; _remoteDp0 = true; _remoteDp0Cards.push(area[i]); }
           continue;
         }
         pending.push({ side, slot: i, card: area[i] });
@@ -12776,17 +12849,18 @@ function checkPendingDestroys(ctx, callback) {
   if (_remoteDp0) {
     // ターンプレイヤー（こちら）の発揮待ち（保留中の「〜したとき」・効果で登場したデジモンの【登場時】等）が残っているなら、
     // 相手の端末にそれを伝え（tpBusy）、こちらが全て終わったら fx_tpIdle で知らせる。相手の消滅時の効果等はそれまで発揮待ちになる
-    const _send = (done) => {
-      const _tpBusy = !!(ctx.bs && ctx.bs.isPlayerTurn && ((Array.isArray(ctx.bs._pendingReactions) && ctx.bs._pendingReactions.length > 0)
-        || _effectQueue.some(e => e && e.status === 'waiting') || _effectProcessingDepth > 0 || _effectBodyDepth > 0));
-      _remoteNtpMaybe = true;
-      try { window._onlineSendCommand && window._onlineSendCommand({ type: 'fx_ruleDestroyRequest', tpBusy: _tpBusy }); } catch (_) {}
-      if (_tpBusy) _watchTpIdleForRemote();
-      done && done();
-    };
-    // 非ターンプレイヤー側（相手）の消滅なら、ターンプレイヤーの効果が残っている間は後回し（_ntpDeferred）
-    if (_shouldDeferNonTurn(ctx.bs, 'ai')) _deferNonTurn(_send, null, null, null);
-    else _send();
+    // DP0 の消滅はルールの処理なので、発揮待ちの効果があっても後回しにせず、すぐに頼む（公式ルール 17-1-2）。
+    // 後回しになるのは、消滅したデジモンの【消滅時】等の誘発した効果だけ（tpBusy で相手の端末に伝え、fx_tpIdle まで待ってもらう）。
+    // 頼んだら、相手の端末で消滅し終えた知らせ（fx_ruleDestroyDone）を待ってから先へ進む（12/6。以前は待たずに次の効果へ進み、
+    // アルファモン：王竜剣ACE BT20-060 の DP-15000 で DP0 にした相手のデジモンが、次のアルファモン BT20-056「セキュリティが減ったとき」の
+    // 確認・対象選びの途中で消滅していた。対象選びの途中で消えると選べず止まっていた）
+    const _tpBusy = !!(ctx.bs && ctx.bs.isPlayerTurn && ((Array.isArray(ctx.bs._pendingReactions) && ctx.bs._pendingReactions.length > 0)
+      || _effectQueue.some(e => e && e.status === 'waiting') || _effectProcessingDepth > 0 || _effectBodyDepth > 0 || _tpResolutionActive(ctx.bs)));
+    _remoteNtpMaybe = true;
+    try { window._onlineSendCommand && window._onlineSendCommand({ type: 'fx_ruleDestroyRequest', tpBusy: _tpBusy, wantAck: true }); } catch (_) {}
+    if (_tpBusy) _watchTpIdleForRemote();
+    _waitRemoteRuleDestroy(ctx.bs, _remoteDp0Cards, () => checkPendingDestroys(ctx, callback));
+    return;
   }
   if (pending.length === 0) {
     // 「したとき」系の保留中反応（fireDestroyChain/fireWhenEvoDiscardTriggers等、

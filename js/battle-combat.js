@@ -4989,8 +4989,10 @@ function _fireDestroyChain(sides, done, destroyedCardsBySide, causerCardsBySide,
     // 消滅した側の反応（「自分のデジモンが消滅したとき」→ 発動主体つきの自分の/両方の【消滅時】反応 → 消滅したカード自身の
     // 【消滅時】→【バトルで消滅時】）
     const _runOwnSide = (k) => {
+      bs._lastDestroyedCard = destroyedCard || null; // 発動主体つきの【消滅時】反応の発動の条件（消滅したデジモン）
       _fireWhenOwnDestroyed(s, bs, ctxBase, () => {
         bs._lastDestroyCause = _battleCause;
+        bs._lastDestroyedCard = destroyedCard || null;
         _fireOnDestroySubjectReactionsSide(s, s, bs, ctxBase, () => {
           const _goOnDestroy = () => {
             // 消滅したカード自身の【消滅時】（進化元効果を含む）も原因＝バトルのまま判定する（ファルコモン P-142 の進化元
@@ -5012,14 +5014,16 @@ function _fireDestroyChain(sides, done, destroyedCardsBySide, causerCardsBySide,
     // 反対側の、発動主体つきの相手の/両方の【消滅時】反応（ラストティラノモン P-173 等）
     const _runOtherSide = (k) => {
       bs._lastDestroyCause = _battleCause;
+      bs._lastDestroyedCard = destroyedCard || null;
       _fireOnDestroySubjectReactionsSide(s, _otherSide, bs, ctxBase, () => { k(); });
     };
     // ターンプレイヤーの側を先に解決する（公式ルール 15-4-3-5。12/6。以前は反対側の反応が、消滅した側の【消滅時】より
     // 常に先で、ターンプレイヤーのデジモンがバトルで負けたとき相手の反応が先に発揮されていた）
+    const _nextD = () => { bs._lastDestroyedCard = null; next(); };
     try {
-      if (s === _turnSide) _runOwnSide(() => _runOtherSide(next));
-      else _runOtherSide(() => _runOwnSide(next));
-    } catch (_) { next(); }
+      if (s === _turnSide) _runOwnSide(() => _runOtherSide(_nextD));
+      else _runOtherSide(() => _runOwnSide(_nextD));
+    } catch (_) { _nextD(); }
   }
   next();
 }

@@ -15569,7 +15569,14 @@ export function fireDelegatedReactionTriggers(recipeKey, bs, ctxBase, done, cmd)
       bs._lastDestroyCause.causerCard = onBoard || cs;
       delete bs._lastDestroyCause.causer;
     }
-    return _fireDestroyTriggersImpl(cmd.destroyedSide, bs, ctxBase, () => { bs._lastDestroyCause = prev; _drainAfterReaction(bs, ctxBase, done); }, recipeKey || 'on_destroy', 'player', fn);
+    // 消滅したデジモン（発動の条件「特徴〜を持つ自分のデジモンが消滅したとき」の判定用）: こちらのトラッシュの同じカードを優先し、無ければ届いた写し
+    const _prevDd = bs._lastDestroyedCard;
+    if (cmd.destroyed) {
+      const dd = cmd.destroyed, dSide = cmd.destroyedSide;
+      const inTrash = (dSide && bs[dSide] ? (bs[dSide].trash || []) : []).slice().reverse().find(c => c && c.cardNo === dd.cardNo && c.name === dd.name);
+      bs._lastDestroyedCard = inTrash || dd;
+    }
+    return _fireDestroyTriggersImpl(cmd.destroyedSide, bs, ctxBase, () => { bs._lastDestroyCause = prev; bs._lastDestroyedCard = _prevDd; _drainAfterReaction(bs, ctxBase, done); }, recipeKey || 'on_destroy', 'player', fn);
   }
   if (kind === 'on_attack_opp') {
     // 相手のデジモンがアタックした（こちら視点でアタックしたのは ai 側）→ こちらのカードが反応
@@ -17723,9 +17730,12 @@ if (typeof window !== 'undefined') window._newDestroyGroup = newDestroyGroup;
 if (typeof window !== 'undefined') window._fireOnDestroySubjectReactions = (destroyedSide, bs, ctxBase, done) => fireOnDestroySubjectReactions(destroyedSide, bs, ctxBase, done);
 
 export function fireDestroyChain(destroyedCard, destroyedSide, bs, ctxBase, callback) {
+  // 消滅したデジモン（発動主体つきの【消滅時】反応の発動の条件で使う）
+  const _prevDestroyedCard = bs ? bs._lastDestroyedCard : null;
+  if (bs) bs._lastDestroyedCard = destroyedCard || null;
   const finish = () => {
     // 原因追跡は「今まさに解決中の消滅チェーン」限定の一時情報のため、解決完了後は必ずクリアする
-    if (bs) bs._lastDestroyCause = null;
+    if (bs) { bs._lastDestroyCause = null; bs._lastDestroyedCard = _prevDestroyedCard || null; }
     try { callback && callback(); } catch(_) {}
   };
   if (!destroyedCard || !bs) { finish(); return; }
@@ -18037,7 +18047,9 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
       else { finish(); return; }
       if (_sentSubjDelegations.size > 200) _sentSubjDelegations.delete(_sentSubjDelegations.values().next().value);
     }
-    _delegateReactionToOpponent({ kind: 'destroy_subject', recipeKey: triggerKey, destroyedSide: _flipSide(destroyedSide), matcher, cause, evt: evt ? (String(evt) + '@' + (typeof window !== 'undefined' && window._onlineMyKeyForEvt || '')) : null }, finish);
+    const _dcd = bs._lastDestroyedCard;
+    const destroyed = _dcd ? { name: _dcd.name, cardNo: _dcd.cardNo, feature: _dcd.feature, color: _dcd.color, level: _dcd.level, dp: _dcd.dp, type: _dcd.type, effect: _dcd.effect, evoSourceEffect: _dcd.evoSourceEffect, securityEffect: _dcd.securityEffect } : null;
+    _delegateReactionToOpponent({ kind: 'destroy_subject', recipeKey: triggerKey, destroyedSide: _flipSide(destroyedSide), matcher, cause, destroyed, evt: evt ? (String(evt) + '@' + (typeof window !== 'undefined' && window._onlineMyKeyForEvt || '')) : null }, finish);
     return;
   }
   // ★ 実行されないリアクションを事前に除外
@@ -18056,7 +18068,9 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
       if (!_destroyCauseMatches(step, bs, reactSide, carrier, triggerKey)) return false;
       // 発動の条件（trigger_conditions。「『アンゴラモン』の記述がある自分のデジモンが〜消滅させたとき」等）も、実行時と同じ判定で
       // 満たさないなら確認・発動のポップアップを出さない（ラモールモン LM-012: 発動しないのにポップアップが出ていた）
-      if (!checkStepTriggerConditions(step, { card: carrier, bs, side: reactSide })) return false;
+      // 発動の条件は「消滅したデジモン」（bs._lastDestroyedCard）で判定する（以前は反応するカード自身で判定していて、
+      // 希望をつなぐ仲間 BT20-095「特徴に『クロニクル』を持つ自分のデジモンが消滅したとき」が、クロニクルでないデジモンの消滅でも発動していた）
+      if (!checkStepTriggerConditions(step, { card: carrier, bs, side: reactSide, block: bs._lastDestroyedCard ? { _eventSourceCard: bs._lastDestroyedCard } : undefined })) return false;
       // 今は支払えないコスト（すでにレスト状態のこのテイマーを「レストさせることで」等）なら確認も出さない
       if (Array.isArray(step.cost) && _costStepsInfeasible(step.cost, carrier, bs, reactSide)) return false;
       // ターンに1回制限チェック
@@ -18102,7 +18116,7 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
         afterDone();
       });
     };
-    _runReactionEffect({ card: carrier, sourceCard, recipe, effectText }, reactSide, bs, ctxBase, _afterEff, { alwaysConfirm: true, trackLimitBySourceCard: true });
+    _runReactionEffect({ card: carrier, sourceCard, recipe, effectText, eventSourceCard: bs._lastDestroyedCard || undefined }, reactSide, bs, ctxBase, _afterEff, { alwaysConfirm: true, trackLimitBySourceCard: true });
   }
 
   function nextReaction() {

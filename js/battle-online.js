@@ -2963,11 +2963,12 @@ function _fireBlockBattleSubjectReactions(cb) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge: _modules.updateMemGauge };
   let i = 0;
   const next = () => {
-    if (i >= sides.length) { bs._lastDestroyCause = null; sendMemoryUpdate(); sendStateSync(); cb(); return; }
+    if (i >= sides.length) { bs._lastDestroyCause = null; bs._lastDestroyedCard = null; sendMemoryUpdate(); sendStateSync(); cb(); return; }
     const s = sides[i++];
     // 消滅させた側のデジモン（バトルの相手）。「〇〇な自分のデジモンがバトルで消滅させたとき」の条件で使う（LM-012）
     const _causer = s === 'player' ? bc.atk : bc.blocker;
     bs._lastDestroyCause = { type: 'battle', causerSide: s === 'player' ? 'ai' : 'player', causerCard: _causer || null, grp };
+    bs._lastDestroyedCard = (s === 'player' ? bc.blocker : bc.atk) || null; // 消滅したデジモン（発動の条件の判定用）
     // ターンプレイヤー（攻撃側＝ai）の側の反応を先に（消滅したのが攻撃側なら攻撃側→ブロック側、ブロック側なら攻撃側→ブロック側。12/6）
     if (typeof window._fireOnDestroySubjectReactionsSide === 'function') {
       const _other = s === 'player' ? 'ai' : 'player';

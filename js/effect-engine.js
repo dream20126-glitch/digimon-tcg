@@ -30123,7 +30123,9 @@ export function checkBeforeEvolveDiscount(evoCard, bs, side, callback, opts) {
   const sidePl = bs[side];
   if (!sidePl) { finish(0); return; }
   const cards = [...(sidePl.battleArea || []), ...(sidePl.tamerArea || [])].filter(c => c);
-  let found = null;
+  // 当てはまる「進化するとき、支払う進化コスト-N」は全部使う（同時に誘発した軽減は合計する。12/8 ユーザー指定。
+  // 以前は最初に見つかった1つだけで、進化元に同じ効果が2枚あっても -1 だった）
+  const foundList = [];
   for (const card of cards) {
     const r = _parseCardRecipe(card);
     try {
@@ -30168,13 +30170,20 @@ export function checkBeforeEvolveDiscount(evoCard, bs, side, callback, opts) {
         const _src = srcOf.get(step) || card;
         const _lMax = getLimitMaxUses(step);
         if (_lMax > 0 && bs._usedLimits && (bs._usedLimits[_stepLimitKey(_src, card, step)] || 0) >= _lMax) continue;
-        found = { card, step, src: _src };
-        break;
+        foundList.push({ card, step, src: _src });
       }
     } catch (e) { console.error('[before_evolve]', e); }
-    if (found) break;
   }
-  if (!found) { finish(0); return; }
+  if (foundList.length === 0) { finish(0); return; }
+  // 1つずつ（確認・発動の表示つきで）使い、軽減量を合計する
+  let total = 0, fi = 0;
+  const nextFound = () => {
+    if (fi >= foundList.length) { finish(total); return; }
+    _applyOneBeforeEvolveDiscount(foundList[fi++], evoCard, bs, side, (amt) => { total += (amt || 0); nextFound(); });
+  };
+  nextFound();
+}
+function _applyOneBeforeEvolveDiscount(found, evoCard, bs, side, finish) {
   const { card, step, src } = found;
   // 軽減量は value の絶対値（appear_or_evolve は value:-2 のように負で持つ。以前は parseInt のままで
   // 進化コストが増えていた）

@@ -268,15 +268,17 @@ function applyDeckOpenRule(step: any, rule: MiniStep): void {
           action: g.action,
           deckPosition: g.deckPosition ?? rule.deckPosition,
           placeTarget: g.placeTarget ?? rule.placeTarget,
+          placeTargetFilter: g.placeTargetFilter ?? rule.placeTargetFilter,
           options: g.options ?? rule.options,
         } : {
           ...rule,
           action: first?.action || rule.action,
           deckPosition: first?.deckPosition ?? rule.deckPosition,
           placeTarget: first?.placeTarget ?? rule.placeTarget,
+          placeTargetFilter: first?.placeTargetFilter ?? rule.placeTargetFilter,
           options: first?.options ?? rule.options,
         });
-        const sig = (r: MiniStep) => JSON.stringify([r.action, r.deckPosition, r.placeTarget, r.options || []]);
+        const sig = (r: MiniStep) => JSON.stringify([r.action, r.deckPosition, r.placeTarget, r.placeTargetFilter || null, r.options || []]);
         const effs = rule.designatedGroups.map(eff);
         if (effs.some((r) => sig(r) !== sig(effs[0]))) {
           const orCount = asNumberOrPass(first?.count) ?? asNumberOrPass(rule.value) ?? 1;
@@ -301,6 +303,7 @@ function applyDeckOpenRule(step: any, rule: MiniStep): void {
             action: first?.action || rule.action,
             deckPosition: first?.deckPosition ?? rule.deckPosition,
             placeTarget: first?.placeTarget ?? rule.placeTarget,
+            placeTargetFilter: first?.placeTargetFilter ?? rule.placeTargetFilter,
             options: first?.options ?? rule.options,
           };
       const combinedFilter = orFilters.length > 1 ? { or: orFilters } : (orFilters[0] || {});
@@ -328,6 +331,7 @@ function applyDeckOpenRule(step: any, rule: MiniStep): void {
             action: g.action || rule.action,
             deckPosition: g.deckPosition ?? rule.deckPosition,
             placeTarget: g.placeTarget ?? rule.placeTarget,
+            placeTargetFilter: g.placeTargetFilter ?? rule.placeTargetFilter,
             options: g.options ?? rule.options,
           };
       const _n0 = Array.isArray(step.selections) ? step.selections.length : 0;
@@ -369,6 +373,7 @@ function applyOneSelection(step: any, rule: MiniStep, filter: Record<string, any
     if (Object.keys(filter).length > 0) sel.filter = filter;
     if (rule.deckPosition) sel.position = rule.deckPosition;
     if (destination === 'evo_source' && rule.placeTarget) sel.place_target = rule.placeTarget;
+    if (destination === 'evo_source' && rule.placeTarget && rule.placeTargetFilter && Object.keys(rule.placeTargetFilter).length > 0) sel.place_target_filter = { ...rule.placeTargetFilter };
     if (Array.isArray(rule.options) && rule.options.length > 0) sel.options = rule.options.slice();
     if (rule.optional) sel.optional = true;
     step.selections.push(sel);
@@ -596,6 +601,7 @@ function selectionToRule(sel: any, legacyKinds: RuleActionKind[] | null): MiniSt
   }
   if (sel.position === 'top' || sel.position === 'bottom' || sel.position === 'both') rule.deckPosition = sel.position;
   if (typeof sel.place_target === 'string' && sel.place_target) rule.placeTarget = sel.place_target;
+  if (sel.place_target_filter && typeof sel.place_target_filter === 'object' && Object.keys(sel.place_target_filter).length > 0) rule.placeTargetFilter = { ...sel.place_target_filter };
   // OR グループで「グループごとに異なる」: アクション・置き先は先頭グループ側に置く（表示はグループ側だけ）
   if (rule.groupsOp === 'or' && rule.groupsShareAction === false && rule.designatedGroups && rule.designatedGroups.length > 0) {
     const g0 = rule.designatedGroups[0];
@@ -603,6 +609,7 @@ function selectionToRule(sel: any, legacyKinds: RuleActionKind[] | null): MiniSt
     if (rule.deckPosition) g0.deckPosition = rule.deckPosition;
     if (rule.options) g0.options = rule.options;
     if (rule.placeTarget) g0.placeTarget = rule.placeTarget;
+    if (rule.placeTargetFilter) g0.placeTargetFilter = rule.placeTargetFilter;
   }
   return rule;
 }
@@ -649,11 +656,12 @@ export function rulesFromStep(mainAction: string | undefined, step: any): { rule
         j++;
       }
       const first = parts[0];
-      const sameAction = !partsGroupAction && parts.every((x) => x.action === first.action && x.deckPosition === first.deckPosition && x.placeTarget === first.placeTarget && JSON.stringify(x.options || []) === JSON.stringify(first.options || []));
+      const sameAction = !partsGroupAction && parts.every((x) => x.action === first.action && x.deckPosition === first.deckPosition && x.placeTarget === first.placeTarget && JSON.stringify(x.placeTargetFilter || null) === JSON.stringify(first.placeTargetFilter || null) && JSON.stringify(x.options || []) === JSON.stringify(first.options || []));
       const merged: MiniStep = {
         action: first.action,
         ...(first.deckPosition ? { deckPosition: first.deckPosition } : {}),
         ...(sameAction && first.placeTarget ? { placeTarget: first.placeTarget } : {}),
+        ...(sameAction && first.placeTargetFilter ? { placeTargetFilter: first.placeTargetFilter } : {}),
         ...(first.options ? { options: first.options } : {}),
         ...(first.optional ? { optional: true } : {}),
         ...(first.actionKinds ? { actionKinds: first.actionKinds } : {}),
@@ -663,7 +671,7 @@ export function rulesFromStep(mainAction: string | undefined, step: any): { rule
           conditions: x.conditions || [],
           conditionsOp: 'and' as const,
           count: x.value,
-          ...(sameAction ? {} : { action: x.action, deckPosition: x.deckPosition, options: x.options, ...(x.placeTarget ? { placeTarget: x.placeTarget } : {}) }),
+          ...(sameAction ? {} : { action: x.action, deckPosition: x.deckPosition, options: x.options, ...(x.placeTarget ? { placeTarget: x.placeTarget } : {}), ...(x.placeTargetFilter ? { placeTargetFilter: x.placeTargetFilter } : {}) }),
         })),
         ...(sameAction ? { groupsShareAction: true } : partsGroupAction ? { groupsShareAction: false } : {}),
         // group_op:'or'＝グループごとに行き先が違う OR（どれか1つのグループで合計N枚。枚数は先頭グループの欄）

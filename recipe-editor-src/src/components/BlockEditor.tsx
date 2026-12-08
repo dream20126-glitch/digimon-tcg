@@ -4085,7 +4085,9 @@ const DECKPOS_COST_ACTIONS: { code: string; label: string }[] = [
 // 対象は「このカード自身」が置かれるので target:'self_card'（位置/裏表の概念は無い）
 // デッキオープン等のルール〔進化元〕: どのデジモン（テイマー）の下に置くか（selections[].place_target）。
 // このデジモン / 自分の〔デジモン〕〔テイマー〕（両方押すと own_card＝デジモンかテイマー）
-function PlaceTargetPicker({ value, onChange, accent }: { value?: string; onChange: (v: string | undefined) => void; accent: string }) {
+// filter / onFilterChange: 置き先（自分のデジモン／テイマー）の条件（selections[].place_target_filter。{feature, name}）。
+// 「特徴『グローイングドーン』を持つ自分のテイマーの下に裏向きで置く」（12/8 エディタのみ・エンジン未対応）
+function PlaceTargetPicker({ value, onChange, accent, filter, onFilterChange }: { value?: string; onChange: (v: string | undefined) => void; accent: string; filter?: Record<string, string>; onFilterChange?: (f: Record<string, string> | undefined) => void }) {
   const pt = value || '';
   const isOwn = pt === 'own' || pt === 'own_tamer' || pt === 'own_card';
   const digi = pt === 'own' || pt === 'own_card';
@@ -4110,6 +4112,22 @@ function PlaceTargetPicker({ value, onChange, accent }: { value?: string; onChan
         )}
       </div>
       {isOwn && digi && tamer && <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>自分のデジモンかテイマー1体の下に置く</div>}
+      {isOwn && onFilterChange && (() => {
+        const f = filter || {};
+        const setF = (k: string, v: string) => {
+          const next: Record<string, string> = { ...f };
+          if (v.trim()) next[k] = v.trim(); else delete next[k];
+          onFilterChange(Object.keys(next).length > 0 ? next : undefined);
+        };
+        return (
+          <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 11 }}>
+            <span style={{ color: '#555' }}>置き先の条件:</span>
+            <label>特徴 <input type="text" defaultValue={f.feature || ''} placeholder="例: グローイングドーン" onBlur={(e) => setF('feature', e.target.value)} style={{ width: 130, fontSize: 11, padding: '2px 4px' }} /></label>
+            <label>名称 <input type="text" defaultValue={f.name || ''} placeholder="例: 輝月涼音" onBlur={(e) => setF('name', e.target.value)} style={{ width: 110, fontSize: 11, padding: '2px 4px' }} /></label>
+            <span style={{ color: '#c62828', fontSize: 10 }}>⚠ エンジン未対応（置き先が「このデジモン」以外のデッキオープンはまだ動きません）</span>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -10671,7 +10689,8 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
                 {/* 進化元: どのデジモン（テイマー）の下に置くか（selections[].place_target）。
                     このデジモン / 自分の〔デジモン〕〔テイマー〕（両方押すと own_card＝デジモンかテイマー） */}
                 {activeRulePlaceZone === 'evo_source' && (
-                  <PlaceTargetPicker value={step.placeTarget} onChange={(v) => onChange({ placeTarget: v })} accent="#1976d2" />
+                  <PlaceTargetPicker value={step.placeTarget} onChange={(v) => onChange({ placeTarget: v, ...(v === 'self' || !v ? { placeTargetFilter: undefined } : {}) })} accent="#1976d2"
+                    filter={step.placeTargetFilter} onFilterChange={(f) => onChange({ placeTargetFilter: f })} />
                 )}
                 {(() => {
                   const z = PLACE_ZONE_MAP.find((zz) => zz.code === activeRulePlaceZone);
@@ -11119,7 +11138,8 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
                               );
                             })()}
                             {gActivePlaceZone === 'evo_source' && (
-                              <PlaceTargetPicker value={g.placeTarget} onChange={(v) => updateGroup(gi, { placeTarget: v })} accent="#946200" />
+                              <PlaceTargetPicker value={g.placeTarget} onChange={(v) => updateGroup(gi, { placeTarget: v, ...(v === 'self' || !v ? { placeTargetFilter: undefined } : {}) })} accent="#946200"
+                                filter={g.placeTargetFilter} onFilterChange={(f) => updateGroup(gi, { placeTargetFilter: f })} />
                             )}
                           </div>
                         )}

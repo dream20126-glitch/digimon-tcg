@@ -1403,18 +1403,27 @@ function hudPreviewDestroy(card, side) {
 // 実際に誘発したとき（fireOnDestroySubjectReactions / 委譲された destroy_subject）に外す
 const _subjPreviewStarted = new Set();
 let _subjPreviewSides = [];
-function hudPreviewSubjectDestroy(destroyedSides, bs, add) {
+// 消滅したデジモン（発動の条件 trigger_conditions「進化元を持つLv.5以上の自分のデジモンが消滅したとき」等の判定用）。分からなければ空
+let _subjPreviewCards = [];
+function hudPreviewSubjectDestroy(destroyedSides, bs, add, destroyedCards) {
   try {
     // add: 既に表示している消滅した側に加える（同じ処理の中で別の側も消滅した）
-    if (add) destroyedSides = [...new Set(_subjPreviewSides.concat(destroyedSides || []))];
-    else _subjPreviewStarted.clear();
+    const _newCards = (Array.isArray(destroyedCards) ? destroyedCards : (destroyedCards ? [destroyedCards] : [])).filter(Boolean);
+    if (add) { destroyedSides = [...new Set(_subjPreviewSides.concat(destroyedSides || []))]; _subjPreviewCards = [...new Set(_subjPreviewCards.concat(_newCards))]; }
+    else { _subjPreviewStarted.clear(); _subjPreviewCards = _newCards; }
     _subjPreviewSides = (destroyedSides || []).filter(Boolean);
     const sides = Array.isArray(destroyedSides) ? destroyedSides.filter(Boolean) : [];
     if (!bs || sides.length === 0) { _hudSetSource('subjDestroyPreview', []); return; }
     const me = bs.player;
     const matches = (st) => sides.some((ds) => (ds === 'player' ? _isOwnSubjectDestroyStep(st) : _isOppSubjectDestroyStep(st)) || _isBothSubjectDestroyStep(st));
+    // 発動の条件（trigger_conditions）は消滅したデジモンで判定する。消滅したデジモンが分かれば、どれか1体が満たすときだけ出す
+    // （アナログの少年 EX1-066「進化元を持つLv.5以上の自分のデジモンが消滅したとき」が、進化元の無いデジモンの消滅でも
+    // 「消滅の処理の後に発揮」と出ていた。12/8）
+    const _evtCards = _subjPreviewCards.length > 0 ? _subjPreviewCards : (bs._lastDestroyedCard ? [bs._lastDestroyedCard] : []);
     const usable = (st, carrier, src) => {
       if (!st || !matches(st)) return false;
+      if (Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0 && _evtCards.length > 0
+          && !_evtCards.some((ec) => checkStepTriggerConditions(st, { card: carrier, bs, side: 'player', block: { _eventSourceCard: ec } }))) return false;
       if (st.condition && !checkConditions(parseRecipeCondition(st.condition), carrier, bs, 'player')) return false;
       if (Array.isArray(st.cost) && _costStepsInfeasible(st.cost, carrier, bs, 'player')) return false;
       if (st.limit === 'once_per_turn' || st.limit === 'limit_once_per_turn') {
@@ -1467,7 +1476,7 @@ function hudSetDeferredEvo(list) {
 if (typeof window !== 'undefined') {
   window._hudSetDeferredEvo = hudSetDeferredEvo;
   window._hudPreviewDestroy = hudPreviewDestroy;
-  window._hudPreviewSubjectDestroy = (sides, add) => hudPreviewSubjectDestroy(sides, window._lastBattleState, add);
+  window._hudPreviewSubjectDestroy = (sides, add, cards) => hudPreviewSubjectDestroy(sides, window._lastBattleState, add, cards);
   window._hudClearSubjectDestroy = () => { _subjPreviewSides = []; _hudSetSource('subjDestroyPreview', []); };
   window._hudClearDestroyPreview = _hudClearDestroyPreview;
 }
@@ -12650,7 +12659,7 @@ function _fireDestroyChainQueued(cause, destroyedCard, destroyedSide, bs, ctxBas
   if (_shouldDeferNonTurn(bs, destroyedSide)) {
     _deferNonTurn(_go, ctxBase, '「' + (destroyedCard && destroyedCard.name || '?') + '」の消滅時の効果', { card: destroyedCard, side: destroyedSide, trigger: 'on_destroy' });
     // 後回しにした間も、場の「デジモンが消滅したとき」を発揮待ちに出す
-    try { hudPreviewSubjectDestroy([destroyedSide], bs, true); } catch (_) {}
+    try { hudPreviewSubjectDestroy([destroyedSide], bs, true, destroyedCard); } catch (_) {}
     callback && callback();
     return;
   }
@@ -13078,7 +13087,7 @@ function checkPendingDestroys(ctx, callback) {
           fireDestroyChain(card, side, ctx.bs, ctx, done);
         }, ctx, '「' + card.name + '」の消滅時の効果', { card, side, trigger: 'on_destroy' });
         // 後回しにした間も、この消滅で誘発した場の「デジモンが消滅したとき」（久遠寺マコト BT26-095 等）を発揮待ちに出す
-        try { hudPreviewSubjectDestroy([side], ctx.bs, true); } catch (_) {}
+        try { hudPreviewSubjectDestroy([side], ctx.bs, true, card); } catch (_) {}
         processNext();
         return;
       }
@@ -17871,7 +17880,7 @@ export function fireDestroyChain(destroyedCard, destroyedSide, bs, ctxBase, call
   };
   if (!destroyedCard || !bs) { finish(); return; }
   // この後に誘発する自分の「デジモンが消滅したとき」を、消滅時効果の処理中も発揮待ちに表示（実際に発揮し始めたら外れる）
-  hudPreviewSubjectDestroy([destroyedSide], bs, true);
+  hudPreviewSubjectDestroy([destroyedSide], bs, true, destroyedCard);
   const oppSide = destroyedSide === 'player' ? 'ai' : 'player';
   // 【分離】は消滅自体をキャンセルする効果のため、除去より前に呼び出し元
   // （doDestroy/checkPendingDestroys等）が tryCancelViaLeaveBattle で判定済み。

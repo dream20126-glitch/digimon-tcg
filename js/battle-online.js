@@ -75,8 +75,9 @@ function _afterRemoteFxIdle(go) {
 // （ブロックの両者消滅で、相手の消滅時効果を待っている間に久遠寺マコト BT26-095 の「下に置くカード」を選べなかった）
 // 相手の端末で消滅が起きた（card_removed / own_card_removed）: この後に誘発する自分の「デジモンが消滅したとき」を発揮待ちに表示
 let _blkSubjSides = [];
-function _previewSubjDestroySide(side) {
-  if (typeof window._hudPreviewSubjectDestroy === 'function') window._hudPreviewSubjectDestroy([side], true);
+function _previewSubjDestroySide(side, card) {
+  // card: 消滅したデジモン（「進化元を持つLv.5以上の自分のデジモンが消滅したとき」等の発動の条件の判定用。EX1-066）
+  if (typeof window._hudPreviewSubjectDestroy === 'function') window._hudPreviewSubjectDestroy([side], true, card ? [card] : undefined);
 }
 // 相手の効果でこちらの演出（ドロー・デッキ破棄等）を出す間、相手の発動ポップアップ（前面に出ている）を隠し、終わったら戻す
 function _hideRemoteAnnounceWhile() {
@@ -511,7 +512,7 @@ function onRemoteCommand(cmd) {
 
     // --- カード除去 ---
     case 'own_card_removed': {
-      if (cmd.reason === 'destroy') _previewSubjDestroySide('ai');
+      if (cmd.reason === 'destroy') _previewSubjDestroySide('ai', cmd.slotIdx !== undefined ? bs.ai.battleArea[cmd.slotIdx] : null);
       if (cmd.slotIdx !== undefined) {
         const card = bs.ai.battleArea[cmd.slotIdx];
         if (card) {
@@ -619,7 +620,7 @@ function onRemoteCommand(cmd) {
         // 解決完了後に送られる）を受け取ってから発火する。全ての card_removed(destroy) 送信元は
         // 対になる fx_ownDestroyReady も送るように統一済み。
         // 自分のデジモンが消滅した: この後に誘発する自分の「デジモンが消滅したとき」を発揮待ちに表示
-        if (cmd.reason === 'destroy') _previewSubjDestroySide('player');
+        if (cmd.reason === 'destroy') _previewSubjDestroySide('player', card || cmd.cardData);
         if (cmd.reason === 'destroy' && window._fireOnlineDestroyChain) {
           const cardForChain = card || cmd.cardData;
           if (cardForChain) {

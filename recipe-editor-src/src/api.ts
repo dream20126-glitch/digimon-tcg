@@ -66,6 +66,9 @@ export async function loadCards() {
 // 「挙動OK」列がtrueの行（挙動確認済み＝編集不要）は既定でGAS側で除外して返す
 export async function loadCardList() {
   const r = await gasGet('getCardList', { excludeVerified: '1' });
+  // カードNoだけで名前などの情報がまだ入っていない行（先に番号だけ並べてある行）は一覧に出さない（12/8 ユーザー指定）。
+  // 「挙動OK」の行は上の excludeVerified で GAS 側が外している
+  if (r && Array.isArray(r.cards)) r.cards = r.cards.filter((c: any) => String((c && c['名前']) || '').trim() !== '');
   return r;
 }
 

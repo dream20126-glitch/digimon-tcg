@@ -1843,7 +1843,11 @@ function CostListEditor({
 
         // 置き場所「進化元」（このカードの下を含む）: 対象（置き先）と条件を紫の枠の中に出す
         const placeEvo = isPlaceActive && (activePlaceZone === 'evo_source' || activePlaceZone === 'self');
-        const costTargetJsx = (
+        // 破棄: 「誰の・どこから・位置・裏表・枚数」でまとめて選ぶ（読み取れない書き方なら今までの対象＋場所の選び方）
+        const _cdState = isDiscardActive ? parseCostDiscard(c) : null;
+        const costTargetJsx = _cdState ? (
+          <CostDiscardPicker state={_cdState} onChange={(s) => updateCost(i, composeCostDiscard(c, s))} />
+        ) : (
           <>
               {/* 対象（ボタン方式） */}
               <div style={{ marginTop: 4 }}>
@@ -2229,10 +2233,8 @@ function CostListEditor({
                   type="button"
                   onClick={() => {
                     if (isDiscardActive) return;
-                    const z = DISCARD_ZONE_MAP.find((zz) => zz.code === 'hand')!;
-                    // fromZones は設定しない（📍位置ボタンで既に場所+位置を action コードへ
-                    // エンコード済みのため、汎用の「セキュリティ/進化元の位置」パネルと二重表示になるのを防ぐ）
-                    updateCost(i, { ...c, action: z.action, target: z.target || c.target, fromZones: undefined });
+                    // 何も選んでいない状態から「どこから・誰の」を選ぶ（CostDiscardPicker）。前のアクションの対象・値は持ち越さない
+                    updateCost(i, { ...c, action: 'discard', target: '', value: undefined, fromZones: undefined });
                   }}
                   style={{
                     padding: '3px 9px', borderRadius: 5,
@@ -2766,7 +2768,7 @@ function CostListEditor({
                   );
                 })()}
               </div>
-            ) : (
+            ) : _cdState ? null : (
               <div style={{ marginTop: 4 }}>
                 <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>値</div>
                 <input
@@ -4168,6 +4170,153 @@ const DISCARD_ZONE_MAP: { code: string; label: string; action: string; target?: 
   // リンクカード: このカード自身がリンクしているカードを破棄する（unlinkアクションを流用）
   { code: 'linked', label: 'リンクカード', action: 'unlink', warn: '⚠ エンジン未対応: 現状は対象を選べず、リンクしている先頭のカードから自動で破棄されます（指定/絞り込みは未反映）' },
 ];
+// ===== コストの「破棄」: 誰の・どこから・位置・裏表・枚数 でまとめて選ぶ（12/8 ユーザー指定）=====
+// 保存の形は今までどおり（discard＋target own_hand:N / evo_discard_*＋own_tamer / security_trash_*＋own_security:N 等）。
+// 開いただけでは変えず、ボタンを押したときだけ作り直す。読み取れない書き方（最もセキュリティが多いプレイヤー等）は今までの選び方を出す
+type CostDiscardState = { who: string; zone: string; pos: string; face: string; n: number; upTo?: boolean };
+type CostDiscardStepLike = { action?: string; target?: string; value?: any; fromZones?: string[]; conditions?: ConditionPair[] };
+const COST_DISCARD_WHO = [
+  { code: 'self', label: 'このカード' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }, { code: 'both', label: 'お互い' },
+  { code: 'most', label: 'セキュリティが最も多いプレイヤー' },
+];
+const COST_DISCARD_ZONES = [
+  { code: 'hand', label: '手札' }, { code: 'evo_source', label: '進化元' }, { code: 'tamer', label: 'テイマーの下' }, { code: 'stacked', label: '重ねられているカード' },
+  { code: 'battle_area', label: 'バトルエリアのオプション' }, { code: 'linked', label: 'リンクカード' }, { code: 'deck', label: 'デッキ' }, { code: 'security', label: 'セキュリティ' },
+];
+// 場所ごとに選べる「誰の」（エンジンが扱えるものだけ）
+const COST_DISCARD_WHO_OF_ZONE: Record<string, string[]> = {
+  hand: ['own', 'opp', 'both'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], stacked: ['self'],
+  battle_area: ['own', 'opp', 'both'], linked: ['self'], deck: ['own', 'both'], security: ['own', 'opp', 'most'],
+};
+const COST_DISCARD_POS_ZONES = new Set(['evo_source', 'tamer', 'stacked', 'security']);
+const COST_DISCARD_FACE_ZONES = new Set(['evo_source', 'tamer']);
+// 枚数を value で持つ場所（evo_discard 系・unlink）。それ以外は対象の :N
+const COST_DISCARD_VALUE_ZONES = new Set(['evo_source', 'tamer', 'stacked', 'linked']);
+const _CD_SUFFIX = /:(up_to_)?(\d+)$/;
+function _cdCount(c: CostDiscardStepLike, zone: string): { n: number; upTo: boolean } {
+  const m = String(c.target || '').match(_CD_SUFFIX);
+  const v = parseInt(String(c.value ?? ''), 10);
+  // 進化元・テイマーの下等はエンジンが value を読むので value を優先（対象の :N は表示用の名残）
+  if (COST_DISCARD_VALUE_ZONES.has(zone) && !isNaN(v) && v >= 1) return { n: v, upTo: !!(m && m[1]) };
+  if (m) return { n: parseInt(m[2], 10) || 1, upTo: !!m[1] };
+  return { n: isNaN(v) || v < 1 ? 1 : v, upTo: false };
+}
+function _cdParseShape(c: CostDiscardStepLike): { who: string; zone: string; pos: string } | null {
+  const a = String(c.action || '');
+  const tg = String(c.target || '').replace(/:.*$/, '');
+  const fz = c.fromZones || [];
+  const sideOf = (s: string) => (s === 'opponent' || s === 'opp' ? 'opp' : s);
+  if (a === 'discard') {
+    if (!tg && fz.length === 0) return { who: '', zone: '', pos: '' };
+    let m = tg.match(/^(own|opponent|both)_(hand|deck)$/);
+    if (m) return { who: sideOf(m[1]), zone: m[2], pos: '' };
+    if (!tg && fz.length === 1 && fz[0] === 'deck') return { who: 'own', zone: 'deck', pos: '' };
+    if (!tg && fz.length === 1 && fz[0] === 'hand') return { who: 'own', zone: 'hand', pos: '' };
+    m = tg.match(/^(own|opponent|opp|both)_option$/);
+    if (m && fz.includes('battle_area')) return { who: sideOf(m[1]), zone: 'battle_area', pos: '' };
+    return null;
+  }
+  if (a === 'cost_discard' && (!tg || ['own_card', 'own_hand', 'own_any'].includes(tg))) return { who: 'own', zone: 'hand', pos: '' };
+  if (a === 'deck_trash_top' && (!tg || tg === 'own_deck' || tg === 'own')) return { who: 'own', zone: 'deck', pos: '' };
+  let m = a.match(/^security_trash_(top|bottom|select|all)$/);
+  if (m) {
+    const w = tg === 'own_security' ? 'own' : (tg === 'opponent_security' || tg === 'opp_security') ? 'opp' : tg === 'most_security_player' ? 'most' : '';
+    return w ? { who: w, zone: 'security', pos: m[1] } : null;
+  }
+  m = a.match(/^evo_discard_tamer(?:_(top|bottom|select|all))?$/);
+  if (m) return (!tg || tg === 'own_card' || tg === 'own_tamer') ? { who: 'own', zone: 'tamer', pos: m[1] || '' } : null;
+  m = a.match(/^evo_discard(?:_(top|bottom|select|all))?$/);
+  if (m) {
+    const pos = m[1] || '';
+    if (fz.includes('stacked_cards')) return (!tg || tg === 'self' || tg === 'self_card') ? { who: 'self', zone: 'stacked', pos } : null;
+    if (tg === 'own_tamer' || tg === 'own_tamer_stack') return { who: 'own', zone: 'tamer', pos };
+    if (tg === 'opponent_tamer' || tg === 'opp_tamer' || tg === 'opponent_tamer_stack') return { who: 'opp', zone: 'tamer', pos };
+    if (!tg || tg === 'self' || tg === 'self_card') return { who: 'self', zone: 'evo_source', pos };
+    if (tg === 'own') return { who: 'own', zone: 'evo_source', pos };
+    if (tg === 'opponent') return { who: 'opp', zone: 'evo_source', pos };
+    return null;
+  }
+  if (a === 'unlink' && (!tg || tg === 'self' || tg === 'self_card')) return { who: 'self', zone: 'linked', pos: '' };
+  return null;
+}
+export function parseCostDiscard(c: CostDiscardStepLike): CostDiscardState | null {
+  const sh = _cdParseShape(c);
+  if (!sh) return null;
+  const conds = c.conditions || [];
+  const face = conds.some((p) => p.base === 'cond_face_down') ? 'down' : conds.some((p) => p.base === 'cond_face_up') ? 'up' : '';
+  return { ...sh, face, ..._cdCount(c, sh.zone) };
+}
+// 誰の・どこからが変わらなければ、触った項目（位置・裏表・枚数）だけを書き換える（今の保存の形を崩さない）。
+// 変わったときだけ、その場所の標準の形で作り直す
+export function composeCostDiscard<T extends CostDiscardStepLike>(c: T, s: CostDiscardState): T {
+  const conds = (c.conditions || []).filter((p) => p.base !== 'cond_face_down' && p.base !== 'cond_face_up');
+  if (COST_DISCARD_FACE_ZONES.has(s.zone) && s.face) conds.push({ base: s.face === 'down' ? 'cond_face_down' : 'cond_face_up' });
+  const n = Math.max(1, s.n || 1);
+  const cnt = (s.upTo ? 'up_to_' : '') + n;
+  const prev = parseCostDiscard(c);
+  if (prev && prev.zone === s.zone && prev.who === s.who) {
+    const out: any = { ...c };
+    if ((COST_DISCARD_FACE_ZONES.has(s.zone) ? s.face : '') !== prev.face) out.conditions = conds.length > 0 ? conds : undefined;
+    if (s.pos && s.pos !== prev.pos) {
+      const a = String(c.action || '');
+      out.action = /_(top|bottom|select|all)$/.test(a) ? a.replace(/_(top|bottom|select|all)$/, '_' + s.pos) : a + '_' + s.pos;
+    }
+    if (n !== prev.n || !!s.upTo !== !!prev.upTo) {
+      const tgt = String(c.target || '');
+      const hasSuffix = _CD_SUFFIX.test(tgt);
+      const hasValue = c.value !== undefined && c.value !== '';
+      if (hasSuffix || (s.upTo && tgt)) out.target = (hasSuffix ? tgt.replace(_CD_SUFFIX, '') : tgt) + ':' + cnt;
+      if (hasValue || (!hasSuffix && COST_DISCARD_VALUE_ZONES.has(s.zone))) out.value = s.upTo && out.target && _CD_SUFFIX.test(out.target) ? undefined : n;
+      if (!hasSuffix && !hasValue && !COST_DISCARD_VALUE_ZONES.has(s.zone)) out.target = (tgt || (s.zone === 'deck' ? 'own_deck' : 'own_hand')) + ':' + cnt;
+    }
+    return out;
+  }
+  const base: any = { ...c, conditions: conds.length > 0 ? conds : undefined, fromZones: undefined, value: undefined };
+  const side = (w: string) => (w === 'opp' ? 'opponent' : w || 'own');
+  const pos = s.pos || 'top';
+  const vOrT = (tgt: string) => (s.upTo ? { target: tgt + ':' + cnt } : { target: tgt, value: n });
+  switch (s.zone) {
+    case 'hand': return { ...base, action: 'discard', target: side(s.who) + '_hand:' + cnt };
+    case 'deck': return { ...base, action: 'discard', target: (s.who === 'both' ? 'both' : 'own') + '_deck:' + cnt };
+    case 'battle_area': return { ...base, action: 'discard', fromZones: ['battle_area'], target: side(s.who) + '_option:' + cnt };
+    case 'security': return { ...base, action: 'security_trash_' + pos, target: (s.who === 'most' ? 'most_security_player' : s.who === 'opp' ? 'opponent_security' : 'own_security') + ':' + cnt };
+    case 'evo_source': return { ...base, action: 'evo_discard_' + pos, ...vOrT(s.who === 'own' ? 'own' : s.who === 'opp' ? 'opponent' : 'self') };
+    case 'tamer': return { ...base, action: 'evo_discard_' + pos, ...vOrT(s.who === 'opp' ? 'opponent_tamer' : 'own_tamer') };
+    case 'stacked': return { ...base, action: 'evo_discard_' + pos, fromZones: ['stacked_cards'], ...vOrT('self') };
+    case 'linked': return { ...base, action: 'unlink', target: 'self', value: n };
+    default: return { ...base, action: 'discard', target: '' };
+  }
+}
+function CostDiscardPicker({ state, onChange }: { state: CostDiscardState; onChange: (s: CostDiscardState) => void }) {
+  const whoOpts = COST_DISCARD_WHO.filter((o) => (COST_DISCARD_WHO_OF_ZONE[state.zone] || []).includes(o.code));
+  const setZone = (z: string) => {
+    const allowed = COST_DISCARD_WHO_OF_ZONE[z] || [];
+    const who = allowed.includes(state.who) ? state.who : (allowed[0] || '');
+    onChange({ ...state, zone: z, who, pos: COST_DISCARD_POS_ZONES.has(z) ? (state.pos || (z === 'tamer' ? 'bottom' : 'top')) : '', face: COST_DISCARD_FACE_ZONES.has(z) ? state.face : '' });
+  };
+  const row = (label: string, el: React.ReactNode) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 10, color: '#555', minWidth: 48 }}>{label}</span>{el}
+    </div>
+  );
+  return (
+    <div style={{ marginTop: 4 }}>
+      {row('どこから:', <ButtonGroup options={COST_DISCARD_ZONES} value={state.zone} onChange={(v) => { if (v && v !== state.zone) setZone(v); }} accentColor="#b76e00" />)}
+      {state.zone && row('誰の:', <ButtonGroup options={whoOpts} value={state.who} onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v }); }} accentColor="#b76e00" />)}
+      {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
+      {COST_DISCARD_FACE_ZONES.has(state.zone) && row('裏表:', <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'down', label: '裏向き' }, { code: 'up', label: '表向き' }]} value={state.face} onChange={(v) => { if (v !== state.face) onChange({ ...state, face: v }); }} accentColor="#b76e00" />)}
+      {state.zone && state.pos !== 'all' && row('枚数:', (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <input type="number" min={1} value={state.n} onChange={(e) => onChange({ ...state, n: Math.max(1, parseInt(e.target.value, 10) || 1) })} style={{ width: 60, fontSize: 12, padding: '2px 4px' }} />
+          <label style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 2, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!state.upTo} onChange={(e) => onChange({ ...state, upTo: e.target.checked })} />まで
+          </label>
+        </span>
+      ))}
+      {state.zone === 'linked' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: リンクしている先頭のカードから自動で破棄されます（指定/絞り込みは未反映）</div>}
+    </div>
+  );
+}
 // コストの「破棄」で🎯対象に出す場所（エンジンの汎用 discard が扱えるもの: own/opponent/both_hand・own/both_deck）
 // セキュリティ（自分/相手）も対象で選ぶ（「自分のセキュリティを上から1枚破棄することで」→ security_trash_top ＋ target own_security）
 const COST_DISCARD_TGT_ZONES: Record<string, string[]> = { own: ['hand', 'deck', 'security'], opp: ['hand', 'security'], both: ['hand', 'deck'] };

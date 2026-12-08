@@ -720,7 +720,8 @@ export interface RuleGroup extends DesignatedGroup {
   deckPosition?: 'top' | 'bottom' | 'both';
   // 「進化元の下に置く」のどのデジモンの下か（MiniStep.placeTarget と同じ）
   placeTarget?: string;
-  placeTargetFilter?: Record<string, string>;
+  placeTargetConditions?: ConditionPair[];
+  placeTargetFilterRaw?: Record<string, any>;
   options?: string[];
   // 1条件ずつAND/ORを選びながら追加する統一UI用（設定されていればconditionsより優先）。
   // 「ANDがORより優先」の標準的な積和評価で filter.or を組み立てる
@@ -753,9 +754,11 @@ export interface MiniStep {
   // 'self'＝このデジモン / 'own'＝自分のデジモン / 'own_tamer'＝自分のテイマー / 'own_card'＝自分のデジモンかテイマー。
   // JSON では selections[].place_target（未指定＝従来通り）
   placeTarget?: string;
-  // 置き先（自分のデジモン／テイマー）の条件。JSON では selections[].place_target_filter（{feature, name}。
-  // 「特徴『グローイングドーン』を持つ自分のテイマーの下に裏向きで置く」。12/8 エディタのみ・エンジン未対応）
-  placeTargetFilter?: Record<string, string>;
+  // 置き先（自分のデジモン／テイマー）の条件（他の条件と同じ形）。JSON では selections[].place_target_filter（対象の条件と同じ filter）。
+  // 「特徴『グローイングドーン』を持つ自分のテイマーの下に裏向きで置く」。12/8 エディタのみ・エンジン未対応
+  placeTargetConditions?: ConditionPair[];
+  // 読込で条件に戻せなかった place_target_filter（そのまま保存し直す）
+  placeTargetFilterRaw?: Record<string, any>;
   // 1つのルールの中に「条件＋枚数」の組を複数持たせたい場合（例:「特徴TBを持つカード1枚と、
   // 緑のカード1枚」、さらにグループごとに置き先を変えて「1枚を手札に加え、1枚を
   // セキュリティの上に置く」）に使う。指定時は conditions/value の代わりにこちらを使い、

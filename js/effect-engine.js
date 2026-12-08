@@ -11805,6 +11805,10 @@ function checkConditions(conditions, card, bs, side) {
         // このカードのとき true。アタック中に進化していれば進化後のデジモンもアタック中（進化元にアタックしたカードがある）。
         // 自分の画面のアタックは window._isAttackInProgress、オンラインで相手のアタックは bs._oppAttackInProgress
         const _abs = bs || (typeof window !== 'undefined' ? window._lastBattleState : null);
+        // オンラインで相手がアタック中（attack_start〜attack_end。battle-online.js の bs._oppAttack）: アタックしている相手のデジモンの
+        // 場所にいるカードならアタック中（同期で作り直されても場所で分かる。アタック中に進化しても同じ場所）。
+        // こちらの画面で処理するセキュリティ効果等で、相手のアタック中のデジモンの「相手の効果を受けない」を判定するため（BT27-103）
+        if (_abs && _abs._oppAttack && card && _abs.ai && (_abs.ai.battleArea || [])[_abs._oppAttack.idx] === card) break;
         const _atkNow = (typeof window !== 'undefined' && typeof window._isAttackInProgress === 'function' && window._isAttackInProgress())
           || !!(_abs && _abs._oppAttackInProgress);
         const _atkC = _abs && _abs._attackingCard;

@@ -960,6 +960,7 @@ function onRemoteCommand(cmd) {
       bs._receivingTurn = true;
       bs._turnPassed = false; // 自分のターンが始まる（前の自分のターンで付けた「ターンを渡した」印を外す）
       bs._remoteTpBusy = false; // 相手のターンが終わったので、相手の発揮待ちの知らせも終わり
+      bs._oppAttack = null; // 保険（attack_end を受け取れなかった場合）
       if (bs._oppAttackInProgress) { bs._oppAttackInProgress = false; if (window._runRuleDestroyCheckNow) window._runRuleDestroyCheckNow(() => {}); } // 保険（attack_end を受け取れなかった場合）
       // 保険: 相手の効果で DP0 になったまま、ルールチェックの知らせが来ていないデジモンがいれば、相手のターンが終わるので消滅させる
       else if ((bs.player.battleArea || []).some(c => c && c._remoteDp0Hold) && window._runRuleDestroyCheckNow) window._runRuleDestroyCheckNow(() => { renderAll(); sendStateSync(); });
@@ -1886,6 +1887,10 @@ function onRemoteCommand(cmd) {
     case 'attack_start': {
       // 相手がアタックを開始した。DP0 の消滅（ルールチェック）はアタック中も効果と効果の間で行う（公式ルール 17-1-2）。
       // 保留するのは相手のセキュリティチェック・バトルの解決中だけ（rule_proc_start 〜 attack_end）
+      // アタックしている相手のデジモンの場所を覚える（attack_end まで）。こちらの画面で処理する効果（相手のアタックでめくれた
+      // こちらのセキュリティ効果等）で、相手のデジモンの「アタック中なら」（cond_self_attacking）を判定するため
+      // （アルファモン：王竜剣＆究極戦刃王竜剣 BT27-103「アタック中、相手の効果を受けない」が、セキュリティのガイアフォースで消滅していた）
+      bs._oppAttack = (cmd.atkIdx != null && cmd.atkIdx >= 0) ? { idx: cmd.atkIdx, name: cmd.atkName || '' } : null;
       break;
     }
     case 'rule_proc_start': {
@@ -1897,6 +1902,7 @@ function onRemoteCommand(cmd) {
       if (typeof window._hudClearSubjectDestroy === 'function') window._hudClearSubjectDestroy();
       // 相手のアタックが全て終わった → 保留していた DP0 の消滅を行う
       bs._oppAttackInProgress = false;
+      bs._oppAttack = null;
       bs._collisionBlockPending = false;
       // 相手の【衝突】のアタック中だけ付けたブロッカーを外す（ブロックの解決を通らずに終わった場合も残さない）
       if (window._clearCollisionBlockers) window._clearCollisionBlockers(bs);

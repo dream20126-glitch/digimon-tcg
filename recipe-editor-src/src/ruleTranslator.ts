@@ -373,7 +373,7 @@ function applyOneSelection(step: any, rule: MiniStep, filter: Record<string, any
     if (Object.keys(filter).length > 0) sel.filter = filter;
     if (rule.deckPosition) sel.position = rule.deckPosition;
     if (destination === 'evo_source' && rule.placeTarget) sel.place_target = rule.placeTarget;
-    if (destination === 'evo_source' && rule.placeTarget && rule.placeTarget !== 'self') {
+    if ((destination === 'evo_source' && rule.placeTarget && rule.placeTarget !== 'self') || destination === 'tamer') {
       const ptf = (rule.placeTargetConditions && rule.placeTargetConditions.length > 0) ? condsToFilter(rule.placeTargetConditions) : (rule.placeTargetFilterRaw || {});
       if (Object.keys(ptf).length > 0) sel.place_target_filter = ptf;
     }

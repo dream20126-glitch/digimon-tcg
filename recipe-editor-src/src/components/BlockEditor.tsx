@@ -4085,6 +4085,24 @@ const DECKPOS_COST_ACTIONS: { code: string; label: string }[] = [
 // 対象は「このカード自身」が置かれるので target:'self_card'（位置/裏表の概念は無い）
 // デッキオープン等のルール〔進化元〕: どのデジモン（テイマー）の下に置くか（selections[].place_target）。
 // このデジモン / 自分の〔デジモン〕〔テイマー〕（両方押すと own_card＝デジモンかテイマー）
+// 置き先の条件だけの編集（〔テイマー〕＝テイマーの下に置く とき。どのテイマーの下に置けるか）
+function PlaceTargetCondEditor({ conditions, onChange, dict, what }: { conditions?: ConditionPair[]; onChange: (c: ConditionPair[] | undefined) => void; dict: any; what: string }) {
+  return (
+    <div style={{ marginTop: 4 }}>
+      <ConditionsHybridEditor
+        conditions={conditions || []}
+        onChange={(next) => onChange(next && next.length > 0 ? next : undefined)}
+        dict={dict}
+        title="置き先の条件"
+        hint={'（どの' + what + 'の下に置けるか。複数指定時はAND）'}
+        theme="action"
+        defaultSubject=""
+        showSubjectSelector={false}
+        supportsMultiValue={true}
+      />
+    </div>
+  );
+}
 // filter / onFilterChange: 置き先（自分のデジモン／テイマー）の条件（selections[].place_target_filter。{feature, name}）。
 // 「特徴『グローイングドーン』を持つ自分のテイマーの下に裏向きで置く」（12/8 エディタのみ・エンジン未対応）
 function PlaceTargetPicker({ value, onChange, accent, conditions, onConditionsChange, dict }: { value?: string; onChange: (v: string | undefined) => void; accent: string; conditions?: ConditionPair[]; onConditionsChange?: (c: ConditionPair[] | undefined) => void; dict?: any }) {
@@ -10692,6 +10710,10 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
                   <PlaceTargetPicker value={step.placeTarget} onChange={(v) => onChange({ placeTarget: v, ...(v === 'self' || !v ? { placeTargetConditions: undefined, placeTargetFilterRaw: undefined } : {}) })} accent="#1976d2"
                     conditions={step.placeTargetConditions} onConditionsChange={(c) => onChange({ placeTargetConditions: c, placeTargetFilterRaw: undefined })} dict={dict} />
                 )}
+                {/* 〔テイマー〕（テイマーの下に置く）: どのテイマーの下に置くかの条件（selections[].place_target_filter） */}
+                {activeRulePlaceZone === 'tamer' && (
+                  <PlaceTargetCondEditor conditions={step.placeTargetConditions} onChange={(c) => onChange({ placeTargetConditions: c, placeTargetFilterRaw: undefined })} dict={dict} what="テイマー" />
+                )}
                 {(() => {
                   const z = PLACE_ZONE_MAP.find((zz) => zz.code === activeRulePlaceZone);
                   if (!z?.hasPosition) return null;
@@ -11140,6 +11162,9 @@ function RuleStepEditor({ index, step, dict, onChange, onRemove, onUp, onDown, i
                             {gActivePlaceZone === 'evo_source' && (
                               <PlaceTargetPicker value={g.placeTarget} onChange={(v) => updateGroup(gi, { placeTarget: v, ...(v === 'self' || !v ? { placeTargetConditions: undefined, placeTargetFilterRaw: undefined } : {}) })} accent="#946200"
                                 conditions={g.placeTargetConditions} onConditionsChange={(c) => updateGroup(gi, { placeTargetConditions: c, placeTargetFilterRaw: undefined })} dict={dict} />
+                            )}
+                            {gActivePlaceZone === 'tamer' && (
+                              <PlaceTargetCondEditor conditions={g.placeTargetConditions} onChange={(c) => updateGroup(gi, { placeTargetConditions: c, placeTargetFilterRaw: undefined })} dict={dict} what="テイマー" />
                             )}
                           </div>
                         )}

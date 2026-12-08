@@ -192,6 +192,9 @@ export interface EffectBlock {
   // アクション実行時にしかセットされないため、それ以外のイベントでは常に「原因なし」扱いになる
   destroyCause?: CauseCode;
   destroyCauseSubject?: string;
+  // 「破棄」トリガーの［する］［される］を画面で選んだ値（保存はしない。保存の形は原因で表す）。
+  // 未設定なら原因（効果で＋原因の対象「自分」）から推し量る（12/8: 原因選択で「効果で」を選ぶと［する］に変わっていた）
+  discardMode?: 'do' | 'done';
   // 原因の「どの効果で」（destroyCause が効果で のときだけ意味を持つ）。キーワード（≪デジバースト≫等）や
   // タイミング（【メイン】【進化時】等）で、原因になった効果を絞り込む。両方指定したら両方満たすとき。
   // 例: P-032「このデジモンが発揮した【デジバースト】で」→ destroyCause='effect' + destroyCauseSubject='self'

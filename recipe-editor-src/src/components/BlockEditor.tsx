@@ -6431,17 +6431,21 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     const byCode = perTriggerCauseOpen;
                     const cause = byCode ? (block.triggerCauseByCode || {})[DISCARD_TRIGGER_CODE] : block.destroyCause;
                     const causeSubj = byCode ? (block.triggerCauseSubjectByCode || {})[DISCARD_TRIGGER_CODE] : block.destroyCauseSubject;
-                    const isDo = cause === 'effect' && (causeSubj === 'own' || causeSubj === 'self');
+                    // 画面で選んだ［する］［される］（block.discardMode）を優先する。未設定（読み込んだ直後）は原因から推し量る:
+                    // 原因「効果で」＋原因の対象「自分」なら［する］（「このデジモンの効果で」＝self は［される］のまま。
+                    // 以前は self も［する］にしていたため、原因選択で「効果で」を選ぶと既定の self で［する］に変わっていた）
+                    const isDo = block.discardMode ? block.discardMode === 'do' : (cause === 'effect' && causeSubj === 'own');
                     const setDo = (doIt: boolean) => {
                       const subj = doIt ? (causeSubj === 'self' ? 'self' : 'own') : undefined;
+                      const mode: 'do' | 'done' = doIt ? 'do' : 'done';
                       if (byCode) {
                         const cm: Record<string, CauseCodeT> = { ...(block.triggerCauseByCode || {}) };
                         const sm: Record<string, string> = { ...(block.triggerCauseSubjectByCode || {}) };
                         if (doIt) { cm[DISCARD_TRIGGER_CODE] = 'effect'; sm[DISCARD_TRIGGER_CODE] = subj!; }
                         else { delete cm[DISCARD_TRIGGER_CODE]; delete sm[DISCARD_TRIGGER_CODE]; }
-                        onChange({ ...block, triggerCauseByCode: cm, triggerCauseSubjectByCode: sm });
+                        onChange({ ...block, discardMode: mode, triggerCauseByCode: cm, triggerCauseSubjectByCode: sm });
                       } else {
-                        onChange({ ...block, destroyCause: doIt ? 'effect' : undefined, destroyCauseSubject: subj });
+                        onChange({ ...block, discardMode: mode, destroyCause: doIt ? 'effect' : undefined, destroyCauseSubject: subj });
                       }
                     };
                     return (

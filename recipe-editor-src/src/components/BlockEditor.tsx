@@ -3835,6 +3835,108 @@ const DISCARD_TRIGGER_FROM_OPTIONS = [
   { code: 'security', label: 'セキュリティ' },
 ];
 const DISCARD_TRIGGER_FROM_UNIMPLEMENTED = new Set(['deck', 'security']);
+
+// ===== 「破棄」トリガーの発動主体（誰の・どこから・種類。12/8 ユーザー指定）=====
+// 保存の形は今までどおり（subject / subject の配列＝OR / trigger_from）。画面だけ「誰の」「どこから」「種類」に分けて見せる。
+// 読み込みでは subject と trigger_from から組み立て、ボタンを押したときだけ両方を作り直す（開いて保存しただけなら変わらない）
+type DiscardWho = '' | 'self' | 'own' | 'opp' | 'both';
+const DISCARD_WHO_OPTIONS = [{ code: 'self', label: 'このカード' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }];
+const DISCARD_ZONE_OPTIONS = [
+  { code: 'hand', label: '手札' }, { code: 'battle_area', label: 'バトルエリア' }, { code: 'evo_source', label: '進化元' },
+  { code: 'tamer', label: 'テイマーの下' }, { code: 'linked', label: 'リンクカード' }, { code: 'deck', label: 'デッキ' }, { code: 'security', label: 'セキュリティ' },
+];
+const DISCARD_TYPE_OPTIONS = [{ code: 'digimon', label: 'デジモン' }, { code: 'tamer', label: 'テイマー' }, { code: 'option', label: 'オプション' }];
+// trigger_from にも書く場所（手札・テイマーの下・リンクカードは subject だけで表す。今までのレシピの書き方に合わせる）
+const DISCARD_ZONE_WITH_FROM = new Set(['battle_area', 'evo_source', 'deck', 'security']);
+export function parseDiscardSubject(code: string): { who: DiscardWho; zone: string; type: string } | null {
+  const c = String(code || '');
+  if (c === '') return { who: '', zone: '', type: '' };
+  if (c === 'self') return { who: 'self', zone: '', type: '' };
+  let m = c.match(/^self_(hand|deck|security|linked)$/); if (m) return { who: 'self', zone: m[1], type: '' };
+  if (c === 'self_evo_card') return { who: 'self', zone: 'evo_source', type: '' };
+  m = c.match(/^(own|opp)_(hand|deck|security)$/); if (m) return { who: m[1] as DiscardWho, zone: m[2], type: '' };
+  m = c.match(/^(own|opp)_evo_stack$/); if (m) return { who: m[1] as DiscardWho, zone: 'evo_source', type: '' };
+  m = c.match(/^(own|opp)_tamer_stack$/); if (m) return { who: m[1] as DiscardWho, zone: 'tamer', type: '' };
+  m = c.match(/^(own|opp|both)_linked$/); if (m) return { who: m[1] as DiscardWho, zone: 'linked', type: '' };
+  m = c.match(/^(own|opp|both)_(option|tamer)$/); if (m) return { who: m[1] as DiscardWho, zone: 'battle_area', type: m[2] };
+  if (c === 'both_digimon') return { who: 'both', zone: 'battle_area', type: 'digimon' };
+  m = c.match(/^(own|opp)$/); if (m) return { who: m[1] as DiscardWho, zone: '', type: '' };
+  m = c.match(/^(own|opp|both)_card$/); if (m) return { who: m[1] as DiscardWho, zone: '', type: '' };
+  if (c === 'both') return { who: 'both', zone: '', type: '' };
+  return null;
+}
+// 今の subject の並びと trigger_from から、誰の・どこから・種類 を作る。読み取れない subject があれば null（今までの選び方を出す）
+export function readDiscardSubject(subjects: string[], fromZones: string[] | undefined): { who: DiscardWho; zones: string[]; type: string } | null {
+  const parts = (subjects.length > 0 ? subjects : ['']).map(parseDiscardSubject);
+  if (parts.some((p) => !p)) return null;
+  const ps = parts as { who: DiscardWho; zone: string; type: string }[];
+  const sides = new Set(ps.map((p) => p.who).filter(Boolean));
+  let who: DiscardWho = '';
+  if (sides.has('self')) who = sides.size === 1 ? 'self' : '';
+  else if (sides.has('both') || (sides.has('own') && sides.has('opp'))) who = 'both';
+  else if (sides.has('own')) who = 'own';
+  else if (sides.has('opp')) who = 'opp';
+  if (sides.has('self') && sides.size > 1) return null;
+  const zones = [...new Set([...ps.map((p) => p.zone).filter(Boolean), ...(fromZones || [])])];
+  const type = ps.map((p) => p.type).find(Boolean) || '';
+  return { who, zones: DISCARD_ZONE_OPTIONS.map((o) => o.code).filter((z) => zones.includes(z)), type };
+}
+export function composeDiscardSubject(who: DiscardWho, zones: string[], type: string): { subjects: string[]; fromZones: string[] } {
+  const sides: ('own' | 'opp')[] = who === 'both' ? ['own', 'opp'] : (who === 'own' || who === 'opp') ? [who] : [];
+  const out: string[] = [];
+  const add = (c: string) => { if (!out.includes(c)) out.push(c); };
+  if (who === '') return { subjects: [''], fromZones: zones.filter((z) => DISCARD_ZONE_WITH_FROM.has(z)) };
+  if (zones.length === 0) add(who === 'self' ? 'self' : who + '_card');
+  zones.forEach((z) => {
+    if (who === 'self') {
+      add(z === 'hand' ? 'self_hand' : z === 'deck' ? 'self_deck' : z === 'security' ? 'self_security' : z === 'evo_source' ? 'self_evo_card' : z === 'linked' ? 'self_linked' : 'self');
+      return;
+    }
+    if (z === 'linked') { add(who + '_linked'); return; }
+    if (z === 'battle_area') {
+      if (type === 'option' || type === 'tamer') add(who + '_' + type);
+      else if (type === 'digimon') { if (who === 'both') add('both_digimon'); else add(who); }
+      else add(who + '_card');
+      return;
+    }
+    sides.forEach((s) => {
+      if (z === 'hand' || z === 'deck' || z === 'security') add(s + '_' + z);
+      else if (z === 'evo_source') add(s + '_evo_stack');
+      else if (z === 'tamer') add(s + '_tamer_stack');
+    });
+  });
+  return { subjects: out.length > 0 ? out : [''], fromZones: zones.filter((z) => DISCARD_ZONE_WITH_FROM.has(z)) };
+}
+function DiscardSubjectPicker({ who, zones, type, onChange }: { who: DiscardWho; zones: string[]; type: string; onChange: (who: DiscardWho, zones: string[], type: string) => void }) {
+  const whoVals = who === 'both' ? ['own', 'opp'] : who ? [who] : [];
+  const toggleWho = (code: string, on: boolean) => {
+    if (code === 'self') { onChange(on ? 'self' : '', zones, type); return; }
+    const cur = new Set(whoVals.filter((w) => w !== 'self'));
+    if (on) cur.add(code); else cur.delete(code);
+    const next: DiscardWho = cur.has('own') && cur.has('opp') ? 'both' : cur.has('own') ? 'own' : cur.has('opp') ? 'opp' : '';
+    onChange(next, zones, type);
+  };
+  const toggleZone = (code: string, on: boolean) => {
+    const next = on ? [...zones.filter((z) => z !== code), code] : zones.filter((z) => z !== code);
+    onChange(who, DISCARD_ZONE_OPTIONS.map((o) => o.code).filter((z) => next.includes(z)), next.includes('battle_area') ? type : '');
+  };
+  const row = (label: string, el: React.ReactNode) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 11, color: '#666', minWidth: 52 }}>{label}</span>{el}
+    </div>
+  );
+  return (
+    <div>
+      {row('誰の:', <MultiButtonGroup options={DISCARD_WHO_OPTIONS} values={whoVals} onToggle={toggleWho} accentColor="#2e7d32" />)}
+      {row('どこから:', <MultiButtonGroup options={DISCARD_ZONE_OPTIONS} values={zones} onToggle={toggleZone} accentColor="#2e7d32" />)}
+      {zones.includes('battle_area') && who !== 'self' && row('種類:', <ButtonGroup options={[{ code: '', label: '指定なし' }, ...DISCARD_TYPE_OPTIONS]} value={type} onChange={(v) => onChange(who, zones, v)} accentColor="#2e7d32" />)}
+      <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>
+        自分＋相手＝お互い／どこからを複数選ぶとどれか／どこから未選択＝場所を問わない
+        {zones.some((z) => DISCARD_TRIGGER_FROM_UNIMPLEMENTED.has(z)) && <span style={{ color: '#c62828' }}>　⚠ デッキ・セキュリティからの破棄は、エンジンは「このカードがデッキから破棄されたとき」だけ対応</span>}
+      </div>
+    </div>
+  );
+}
 // 原因の「どの効果で」のキーワード候補のうち、キーワード辞書に無いもの（コスト等で表すキーワード）
 const CAUSE_EFFECT_EXTRA_KEYWORDS = [
   { code: 'digiburst', label: 'デジバースト' },
@@ -6464,8 +6566,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                             ? '発動主体の側が効果で破棄したとき（原因：効果で・原因の対象：自分 で保存。「このデジモンの効果で」なら下の原因の対象を「このデジモン」に）。何を破棄したかは発動主体（相手の手札・相手のデジモンの進化元 等）で選ぶ'
                             : 'カードが破棄されたとき。「効果で破棄されたとき」等は下の「原因選択」で足す'}
                         </div>
-                        {/* どこから（場所）: 破棄元のゾーン（trigger_from）。複数選ぶとどれか（OR）。未選択＝場所を問わない */}
+                        {/* どこから（場所）: 破棄元のゾーン（trigger_from）。複数選ぶとどれか（OR）。未選択＝場所を問わない。
+                            「破棄」だけのトリガーで発動主体を「誰の・どこから」で選べるときは、そちらで選ぶのでここには出さない */}
                         {(() => {
+                          const _sl = (block.triggerSubjects && block.triggerSubjects.length > 0) ? block.triggerSubjects : [block.triggerSubject || ''];
+                          if (currentTriggers.length === 1 && readDiscardSubject(_sl.map((s) => s || ''), block.triggerFromZones)) return null;
                           const tf = block.triggerFromZones || [];
                           return (
                             <div style={{ marginTop: 4 }}>
@@ -6607,6 +6712,19 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     // エンジン対応済み（_resolveStepSubjectList・各反応スキャン関数）。
                     // それ以外のトリガーで使うと保存はできるが2件目以降は無視される
                     const orSupported = currentTriggers.includes('discard');
+                    // 「破棄」トリガーだけのときは、発動主体を「誰の・どこから・種類」で選ぶ（読み取れない古い指定なら今までの選び方）
+                    const _dState = (currentTriggers.length === 1 && currentTriggers[0] === DISCARD_TRIGGER_CODE)
+                      ? readDiscardSubject(subjList.map((s) => s || ''), block.triggerFromZones) : null;
+                    if (_dState) {
+                      return (
+                        <DiscardSubjectPicker who={_dState.who} zones={_dState.zones} type={_dState.type}
+                          onChange={(w, z, t) => {
+                            const { subjects, fromZones } = composeDiscardSubject(w, z, t);
+                            onChange({ ...block, triggerSubjects: subjects.length > 1 ? subjects : undefined, triggerSubject: subjects[0] || '',
+                              triggerFromZones: fromZones.length > 0 ? fromZones : undefined, triggerFromZonesOp: undefined });
+                          }} />
+                      );
+                    }
                     return (
                       <>
                         {subjList.map((subj, si) => (

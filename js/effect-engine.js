@@ -12772,8 +12772,13 @@ if (typeof window !== 'undefined') window._scheduleRuleDestroyCheck = () => { tr
 const _ruleDestroyAckWaiters = [];
 // _runRuleDestroyCheckNow の force（checkPendingDestroys の最初の集める処理の間だけ立てる）
 let _ruleForceNow = false;
+// 相手の端末は頼みを受け取ったらすぐ fx_ruleDestroyStarted を返す。5秒たっても返事が無ければ（相手が古い版・通信が途切れた等）
+// 待たずに進む（12/8。相手がアタック中の保留で消滅させず、こちらはアタック終了の知らせを送る前に待ち続け、両方の画面が止まっていた。EX13-057）
+let _ruleDestroyStarted = false;
 function _waitRemoteRuleDestroy(bs, cards, cb) {
   let fin = false, goneAt = 0, timer = null;
+  const t0 = Date.now();
+  _ruleDestroyStarted = false;
   const go = () => { if (fin) return; fin = true; if (timer) clearTimeout(timer); const k = _ruleDestroyAckWaiters.indexOf(onAck); if (k >= 0) _ruleDestroyAckWaiters.splice(k, 1); _remoteWaitDepth = Math.max(0, _remoteWaitDepth - 1); cb && cb(); };
   const onAck = () => go();
   _ruleDestroyAckWaiters.push(onAck);
@@ -12783,6 +12788,7 @@ function _waitRemoteRuleDestroy(bs, cards, cb) {
     const b = (typeof window !== 'undefined' && window._lastBattleState) || bs;
     const area = (b && b.ai && b.ai.battleArea) || [];
     const still = (cards || []).some(c => c && area.some(x => x && (x === c || (x.cardNo === c.cardNo && x.name === c.name)) && (parseInt(x.dp, 10) || 0) <= 0));
+    if (!_ruleDestroyStarted && Date.now() - t0 > 5000) { console.warn('[ruleDestroy] 相手の端末から返事が無いので待たずに進む'); go(); return; }
     if (still) goneAt = 0;
     else if (!goneAt) goneAt = Date.now();
     else if (Date.now() - goneAt > 6000) { console.warn('[ruleDestroy] 相手の消滅完了の知らせが届かないまま進む'); go(); return; }
@@ -12790,6 +12796,7 @@ function _waitRemoteRuleDestroy(bs, cards, cb) {
   };
   timer = setTimeout(tick, 300);
 }
+if (typeof window !== 'undefined') window._onRuleDestroyStarted = () => { _ruleDestroyStarted = true; };
 if (typeof window !== 'undefined') window._onRuleDestroyDone = () => { const w = _ruleDestroyAckWaiters.splice(0); w.forEach(f => { try { f(); } catch (_) {} }); };
 function checkPendingDestroys(ctx, callback) {
   // 消滅対象を「演出 → 削除 → on_destroy」の順で逐次処理する
@@ -12831,7 +12838,10 @@ function checkPendingDestroys(ctx, callback) {
         // 消滅の処理中（演出・「離れるとき」の確認中）のカードは、その途中で走った別の判定では扱わない
         // （【デコード】で登場したプルートモンの【登場時】の前の判定で、ゾンビプルートモンを二重に消滅させていた）
         if (area[i]._destroyInProgress) continue;
-        if (_holdForAttack) { ctx.bs._dp0HeldForAttack = true; continue; }
+        // 相手の端末から「今がルールチェックの時点」と頼まれたとき（_forceNow）は、こちらが相手のアタック中と思っていても消滅させる
+        // （頼む側は自分のセキュリティチェック・バトルの解決中には頼まない。アタック終了時の頼みで、こちらには attack_end がまだ
+        // 届いておらず保留していた。EX13-057）
+        if (_holdForAttack && !_forceNow) { ctx.bs._dp0HeldForAttack = true; continue; }
         // 効果に続く操作（デュアルカードを使った後のアーツ進化〜【進化時】。window._effectBusy）の途中も保留し、
         // それが終わったとき（window._effectBusyEnd）に消滅させる（ムラサメモン＆豪ノ斬・叢時雨のオプション側の DP- で DP0 に
         // なったベックモンが、アーツ進化の対象を選んでいる途中に消滅していた）

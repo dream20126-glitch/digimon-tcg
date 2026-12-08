@@ -1872,11 +1872,17 @@ function onRemoteCommand(cmd) {
       // 相手の効果で DP0 になったこちらのデジモンを、相手のルールチェックの時点で消滅させる（持ち主として1回だけ）
       // wantAck: 相手は消滅し終えるのを待っているので、終わったら fx_ruleDestroyDone で知らせる。相手がルールチェックの時点だと
       // 決めているので、こちらの効果の処理中の保留は無視して今すぐ消滅させる（force）
+      // 受け取ったことをすぐ知らせる（相手は、これが届けば消滅し終えるまで待つ。届かなければ5秒で待つのをやめる）
+      if (cmd.wantAck) sendCommand({ type: 'fx_ruleDestroyStarted' });
       if (window._runRuleDestroyCheckNow) window._runRuleDestroyCheckNow(() => {
         renderAll(); sendStateSync();
         if (cmd.wantAck) sendCommand({ type: 'fx_ruleDestroyDone' });
       }, { force: !!cmd.wantAck });
       else if (cmd.wantAck) sendCommand({ type: 'fx_ruleDestroyDone' });
+      break;
+    }
+    case 'fx_ruleDestroyStarted': {
+      if (typeof window._onRuleDestroyStarted === 'function') window._onRuleDestroyStarted();
       break;
     }
     case 'fx_ruleDestroyDone': {

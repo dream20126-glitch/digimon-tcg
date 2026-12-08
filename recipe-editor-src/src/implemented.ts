@@ -148,7 +148,7 @@ export const IMPLEMENTED_CONDITIONS = new Set<string>([
   // 2026-11-01: 進化元に〜がN枚以上（P-008）・AとBが両方いる（P-022）・手札/トラッシュの条件に合う枚数（P-034）
   'cond_evo_exists', 'cond_name_each',
   // 2026-11-02: 色の数（「2色のカード」P-076）・Lvの同じカード（コスト P-072/P-073）
-  'cond_color_count', 'cond_lv_same',
+  'cond_color_count', 'cond_lv_same', 'cond_lv_same_as_prev',
   // 2026-11-06: 色の数の以上/以下（P-121/P-149）・進化元に〜がない等（P-144）
   'cond_color_count_ge', 'cond_color_count_le',
   'cond_evo_match_le', 'cond_evo_match_eq', 'cond_evo_match_gt', 'cond_evo_match_lt',

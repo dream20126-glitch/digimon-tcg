@@ -237,7 +237,7 @@ export const CONDITIONS: DictEntry[] = [
   { code: 'cond_lv_le', kind: 'condition', label: 'Lv.以下' },
   { code: 'cond_lv_ge', kind: 'condition', label: 'Lv.以上' },
   // 「自分のデジモンが〜を持つ同じLv.のデジモンに進化したとき」: 進化したデジモンのLvと、進化前（進化元のいちばん上）のLvが同じ。
-  // トリガー条件（発火元カードへのフィルタ）の「Lv」の「進化前と同じ」。値なし（12/8。エンジンは未対応）
+  // トリガー条件（発火元カードへのフィルタ）の「Lv」の「進化前と同じ」。値なし（12/8。エンジン対応済み）
   { code: 'cond_lv_same_as_prev', kind: 'condition', label: 'Lv.が進化前と同じ' },
   { code: 'cond_cost', kind: 'condition', label: 'コスト（完全一致）' },
   { code: 'cond_cost_le', kind: 'condition', label: 'コスト以下' },

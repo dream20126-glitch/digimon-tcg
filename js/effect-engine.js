@@ -11352,6 +11352,15 @@ function checkConditions(conditions, card, bs, side) {
   for (const cond of orderedConds) {
     switch (cond.code) {
       case 'cond_has_evo': if (!card.stack || card.stack.length < (cond.value || 0)) return false; break;
+      // 「〜を持つ同じLv.のデジモンに進化したとき」（トリガー条件の Lv「進化前と同じ」。クールボーイ BT9-092）: 進化したデジモンのLvと、
+      // 進化前のデジモン（進化元のいちばん上＝stack[0]）のLvが同じ。Lv の無いカード同士は満たさない
+      case 'cond_lv_same_as_prev': {
+        const _prev = card && Array.isArray(card.stack) ? card.stack[0] : null;
+        const _lvNow = parseInt(card && (card.level != null ? card.level : card.Lv), 10);
+        const _lvPrev = parseInt(_prev && (_prev.level != null ? _prev.level : _prev.Lv), 10);
+        if (!_prev || isNaN(_lvNow) || isNaN(_lvPrev) || _lvNow !== _lvPrev) return false;
+        break;
+      }
       case 'cond_no_evo': if (card.stack && card.stack.length > 0) return false; break;
       // 「このデジモンにLv.の同じカードがN枚以上重ねられているなら」:
       // 進化元（stack＝一番上のカードを除いた重なっているカード）を Lv ごとに数え、
@@ -26286,9 +26295,17 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _psWantDigi = _psM[2] !== '_tamer';
           // 種類の条件（condition の cond_type「デジモン,テイマー」。〔カード〕だとオプションも入るため）
           const _psTypeConds = (step.condition ? parseRecipeCondition(String(step.condition)) : []).filter(c => c && c.code === 'cond_type');
+          // 対象の性質の条件（condition / when / extra_conditions の「進化元の枚数0」「Lv.N以下」等。陣営つきの盤面の条件は除く）も
+          // 候補の絞り込みに使う（スカーディモン EX8-028 のコスト「進化元を持たないデジモン1体をセキュリティの下に置くことで」で、
+          // 進化元のあるデジモンも選べていた。12/8）
+          const _psAttrConds = [step.condition, step.when, ...(Array.isArray(step.extra_conditions) ? step.extra_conditions : [])]
+            .filter(Boolean).reduce((acc, s) => acc.concat(parseRecipeCondition(String(s))), [])
+            .filter(c => c && c.code !== 'cond_type' && !c.subject
+              && (TARGET_FILTER_COND_CODES.has(c.code) || /^cond_evo_count_(ge|le|eq|gt|lt)$/.test(c.code) || /^cond_has_evo(_(le|eq|gt|lt))?$/.test(c.code)));
           const _psOk = (c) => c && !(_psOther && c === ctx.card)
             && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card))
-            && (_psTypeConds.length === 0 || checkConditions(_psTypeConds, c, ctx.bs, ctx.side));
+            && (_psTypeConds.length === 0 || checkConditions(_psTypeConds, c, ctx.bs, ctx.side))
+            && (_psAttrConds.length === 0 || checkConditions(_psAttrConds, c, ctx.bs, ctx.side));
           const _psEntries = [];
           const _psCollect = (P, isOpp) => {
             if (_psWantDigi) (P.battleArea || []).forEach((c, i) => { if (_psOk(c)) _psEntries.push({ card: c, zone: 'battleArea', idx: i, own: !isOpp }); });

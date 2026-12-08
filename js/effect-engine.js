@@ -6365,6 +6365,18 @@ function _handInPlacePick(candidates, opts) {
   const host = hw.closest('.scroll-wrap') || hw;
   const r0 = host.getBoundingClientRect();
   if (!hw.offsetParent || r0.height < 20 || r0.width < 50) return false;
+  // 画面の手札（.h-card）が今の手札と合っていない（引いたばかりのカードがまだ描かれていない等）と、候補が光らず選べないまま
+  // 止まる（堂本コータ EX13-072 の【メインフェイズ開始時】のコスト。そのターンに引いた「希望をつなぐ仲間」が候補）。
+  // 描き直して、それでも合わなければ一覧の画面で選ぶ
+  const _handDomOk = () => {
+    const els = Array.from(hw.querySelectorAll('.h-card'));
+    return els.length === b.player.hand.length
+      && els.every((el, i) => !el.dataset || el.dataset.cardNo === undefined || String(el.dataset.cardNo) === String((b.player.hand[i] && b.player.hand[i].cardNo) || ''));
+  };
+  if (!_handDomOk()) {
+    try { window.renderAll && window.renderAll(true); } catch (_) {}
+    if (!_handDomOk()) return false;
+  }
 
   if (!document.getElementById('_hand-pick-style')) {
     const st = document.createElement('style');

@@ -3854,6 +3854,8 @@ export function parseDiscardSubject(code: string): { who: DiscardWho; zone: stri
   if (c === 'self') return { who: 'self', zone: '', type: '' };
   let m = c.match(/^self_(hand|deck|security|linked)$/); if (m) return { who: 'self', zone: m[1], type: '' };
   if (c === 'self_evo_card') return { who: 'self', zone: 'evo_source', type: '' };
+  // このテイマーの下のカード（BT26-091 で確認済みの形）
+  if (c === 'self_stack') return { who: 'self', zone: 'tamer', type: '' };
   m = c.match(/^(own|opp)_(hand|deck|security)$/); if (m) return { who: m[1] as DiscardWho, zone: m[2], type: '' };
   m = c.match(/^(own|opp)_evo_stack$/); if (m) return { who: m[1] as DiscardWho, zone: 'evo_source', type: '' };
   m = c.match(/^(own|opp)_tamer_stack$/); if (m) return { who: m[1] as DiscardWho, zone: 'tamer', type: '' };
@@ -3891,7 +3893,7 @@ export function composeDiscardSubject(who: DiscardWho, zones: string[], type: st
   if (zones.length === 0) add(who === 'self' ? 'self' : who + '_card');
   zones.forEach((z) => {
     if (who === 'self') {
-      add(z === 'hand' ? 'self_hand' : z === 'deck' ? 'self_deck' : z === 'security' ? 'self_security' : z === 'evo_source' ? 'self_evo_card' : z === 'linked' ? 'self_linked' : 'self');
+      add(z === 'hand' ? 'self_hand' : z === 'deck' ? 'self_deck' : z === 'security' ? 'self_security' : z === 'evo_source' ? 'self_evo_card' : z === 'linked' ? 'self_linked' : z === 'tamer' ? 'self_stack' : 'self');
       return;
     }
     if (z === 'linked') { add(who + '_linked'); return; }

@@ -3885,7 +3885,9 @@ export function composeDiscardSubject(who: DiscardWho, zones: string[], type: st
   const sides: ('own' | 'opp')[] = who === 'both' ? ['own', 'opp'] : (who === 'own' || who === 'opp') ? [who] : [];
   const out: string[] = [];
   const add = (c: string) => { if (!out.includes(c)) out.push(c); };
-  if (who === '') return { subjects: [''], fromZones: zones.filter((z) => DISCARD_ZONE_WITH_FROM.has(z)) };
+  // 誰のを選んでいない（誰のカードでも）: 場所は全部 trigger_from で持つ（以前は手札・テイマーの下・リンクカードが残らず、
+  // 「どこから」のボタンが押せないように見えていた）
+  if (who === '') return { subjects: [''], fromZones: zones.slice() };
   if (zones.length === 0) add(who === 'self' ? 'self' : who + '_card');
   zones.forEach((z) => {
     if (who === 'self') {

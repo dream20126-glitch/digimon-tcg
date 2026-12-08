@@ -6465,14 +6465,16 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           || dict.triggers.find((d) => d.code === code)?.label
                           || code;
                         const curCause = (block.triggerCauseByCode || {})[code];
-                        const curCauseSubj = (block.triggerCauseSubjectByCode || {})[code] || 'self';
+                        // 未設定＝指定なし（誰の原因でも）。以前は未設定を「このデジモン」と表示していた（保存は未設定のまま＝誰の原因でも）
+                        const curCauseSubj = (block.triggerCauseSubjectByCode || {})[code] || '__none';
                         const setThisCause = (v: '' | CauseCodeT) => {
                           const nextMap = { ...(block.triggerCauseByCode || {}) };
                           if (!v) delete nextMap[code]; else nextMap[code] = v;
                           onChange({ ...block, triggerCauseByCode: nextMap });
                         };
                         const setThisCauseSubj = (v: string) => {
-                          const nextMap = { ...(block.triggerCauseSubjectByCode || {}), [code]: v };
+                          const nextMap: Record<string, string> = { ...(block.triggerCauseSubjectByCode || {}), [code]: v };
+                          if (v === '__none') delete nextMap[code];
                           onChange({ ...block, triggerCauseSubjectByCode: nextMap });
                         };
                         return (
@@ -6484,7 +6486,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                               <div style={{ marginTop: 3 }}>
                                 <span style={{ fontSize: 10, color: '#666', marginRight: 4 }}>原因の対象:</span>
                                 <ButtonGroup
-                                  options={[{ code: 'self', label: 'このデジモン' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }, { code: 'both', label: '両方' }]}
+                                  options={[{ code: '__none', label: '指定なし' }, { code: 'self', label: 'このデジモン' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }, { code: 'both', label: '両方' }]}
                                   value={curCauseSubj}
                                   onChange={setThisCauseSubj}
                                   accentColor="#1a5a1a"
@@ -6855,9 +6857,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   <span title="バトルで消滅した場合、通常の勝敗（相打ち/道連れ含む）なら「このデジモン」は実際に勝ったカードまで正確に判定されます。ただし【衝突】の自滅やセキュリティデジモンとのバトルなど一部の特殊ケースでは「自分」と同じ扱いになります">ℹ️</span>
                 </div>
                 <ButtonGroup
-                  options={[{ code: 'self', label: 'このデジモン' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }, { code: 'both', label: '両方' }]}
-                  value={block.destroyCauseSubject || 'both'}
-                  onChange={(v) => update('destroyCauseSubject', v)}
+                  options={[{ code: '__none', label: '指定なし' }, { code: 'self', label: 'このデジモン' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }, { code: 'both', label: '両方' }]}
+                  value={block.destroyCauseSubject || '__none'}
+                  onChange={(v) => update('destroyCauseSubject', v === '__none' ? undefined : v)}
                   accentColor="#1a5a1a"
                 />
               </div>

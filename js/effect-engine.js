@@ -1868,13 +1868,14 @@ function executeQueueEntry(entry, context, callback0) {
   if (!context.alreadyConfirmed && Array.isArray(_recipeStepsForLookup) && _recipeStepsForLookup.length > 0) {
     let _allNg = false;
     try {
-      _allNg = _recipeStepsForLookup.every((st) => {
+      const _tcCtx = { card, bs: ctx.bs, side: actualSide, block };
+      _allNg = _effectGroupsOf(_recipeStepsForLookup).every((g) => _leadTriggerFails(g[0], _tcCtx) || g.every((st) => {
         if (!st) return true;
         const tcNg = Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
-          && !checkStepTriggerConditions(st, { card, bs: ctx.bs, side: actualSide, block });
+          && !checkStepTriggerConditions(st, _tcCtx);
         const costNg = Array.isArray(st.cost) && st.cost.length > 0 && _costStepsInfeasible(st.cost, card, ctx.bs, actualSide);
         return tcNg || costNg;
-      });
+      }));
     } catch (_) { _allNg = false; }
     if (_allNg) {
       ctx.addLog && ctx.addLog('💨 「' + card.name + '」の効果は条件を満たさない（またはコストを支払えない）ため発動しない');
@@ -12694,6 +12695,21 @@ function _fireWhenSecurityDecreaseQueuedWithCause(cause, decreasedSide, bs, ctxB
 // 登場させたベックモンの【登場時】が、残りの【消滅時】より後に回っていた
 // 反応がまだ発揮できるか: どれかのステップが【ターンに1回】等の回数を使い切っておらず、コストも払えるか
 // （recipeWillExecuteAnything のうち回数制限とコストの判定だけ。発火元カードに対する条件は誘発した時点で判定済みなので見ない）
+// 1つのトリガーのレシピ（手順の並び）を効果ごとに分ける。as_type で始まる手順が効果の本体、続く手順（その後〜）はその効果の一部。
+// 本体の発動の条件（trigger_conditions）・【ターンに1回】は効果全体のもの（12/8。アルファモン EX13-060 で、クロニクルでない
+// デジモンの登場でも「その後、【進化時】効果1つを発揮できる」だけ発揮されていた）
+function _effectGroupsOf(recipe) {
+  const gs = [];
+  (Array.isArray(recipe) ? recipe : []).forEach((st) => {
+    if (!st || typeof st !== 'object') return;
+    if (gs.length === 0 || st.as_type) gs.push([st]); else gs[gs.length - 1].push(st);
+  });
+  return gs;
+}
+// 効果の本体の発動の条件を満たさないか（本体に trigger_conditions があるときだけ）
+function _leadTriggerFails(lead, tcCtx) {
+  return !!(lead && Array.isArray(lead.trigger_conditions) && lead.trigger_conditions.length > 0 && !checkStepTriggerConditions(lead, tcCtx));
+}
 function _reactionCanStillRun(r, side, bs, code) {
   try {
     if (!r || !Array.isArray(r.recipe) || r.recipe.length === 0 || !bs) return true;
@@ -12702,8 +12718,7 @@ function _reactionCanStillRun(r, side, bs, code) {
     // （アルファモン EX13-060「アタックできる。その後、【進化時】効果1つを発揮できる」で、アタックの回数を使い切っていても
     // 確認が出て、【進化時】だけ発揮されていた。12/8）
     // 同じトリガーに別の効果（as_type で始まる手順）があれば、効果ごとに判定する
-    const _groups = [];
-    r.recipe.forEach((st, i) => { if (!st || typeof st !== 'object') return; if (i === 0 || st.as_type || _groups.length === 0) _groups.push([st]); else _groups[_groups.length - 1].push(st); });
+    const _groups = _effectGroupsOf(r.recipe);
     const _leadUsedUp = (g) => { const lMax0 = getLimitMaxUses(g[0]); return lMax0 > 0 && bs._usedLimits && (bs._usedLimits[_stepLimitKey(src, r.card, g[0])] || 0) >= lMax0; };
     return _groups.filter((g) => !_leadUsedUp(g)).some((g) => g.some((step) => {
       if (!step) return false;
@@ -15170,8 +15185,8 @@ function _runReactionEffect(reaction, side, bs, ctxBase, done0x, opts) {
   // （キューの効果の確認前の判定と同じ。サンゾモン EX12-045 の【自分のターン】「セキュリティが減ったとき」が、相手のターンにも
   // 「発動しますか？」を出し、「はい」を押しても何も起きなかった）
   try {
-    if (bs && Array.isArray(recipe) && recipe.length > 0 && recipe.every(st => st && Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
-        && !checkStepTriggerConditions(st, { card, bs, side, block: ctx.block }))) {
+    if (bs && Array.isArray(recipe) && recipe.length > 0 && _effectGroupsOf(recipe).every((g) => _leadTriggerFails(g[0], { card, bs, side, block: ctx.block })
+        || g.every(st => st && Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0 && !checkStepTriggerConditions(st, { card, bs, side, block: ctx.block })))) {
       ctxBase && ctxBase.addLog && ctxBase.addLog('💨 「' + (sourceCard && sourceCard.name || card.name) + '」の効果は発動の条件を満たさないため発揮しない');
       finish();
       return;
@@ -18153,7 +18168,8 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
   // → 実行されないリアクションは選択 UI に出さない
   const filtered = reactions.filter(({ sourceCard, recipe, carrier }) => {
     if (!Array.isArray(recipe) || recipe.length === 0) return false;
-    return recipe.some(step => {
+    const _dTcCtx = { card: carrier, bs, side: reactSide, block: bs._lastDestroyedCard ? { _eventSourceCard: bs._lastDestroyedCard } : undefined };
+    return _effectGroupsOf(recipe).filter((g) => !_leadTriggerFails(g[0], _dTcCtx)).some((g) => g.some(step => {
       // 条件チェック
       if (step.condition) {
         const conds = parseRecipeCondition(step.condition);
@@ -18174,7 +18190,7 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
         if (bs._usedLimits && bs._usedLimits[limitKey]) return false;
       }
       return true;
-    });
+    }));
   });
 
   const _fresh = _sdgTake(filtered);
@@ -19179,7 +19195,11 @@ function recipeWillExecuteAnything(recipe, ctx) {
   // 続きのステップ（requires_prev_cost）も発動しない。以前は続きだけで判定し、鼓堂リツ P-087 の「セキュリティ3枚以下なら
   // メモリー+1」が、パルスモン以外の登場やレスト中でも発動の表示を出していた
   let _prevCostBlocked = false;
+  // 効果の本体の発動の条件を満たさなければ、その効果の続きの手順（その後〜）も発動しない
+  let _leadTcFail = false;
   for (const step of recipe) {
+    if (step && (step === recipe[0] || step.as_type)) _leadTcFail = _leadTriggerFails(step, ctx);
+    else if (_leadTcFail) continue;
     if (step && step.requires_prev_cost && _prevCostBlocked) continue;
     if (step && Array.isArray(step.cost) && step.cost.length > 0) _prevCostBlocked = true;
     // trigger_conditions: 発火元カードへのフィルタ（NG なら次の step）
@@ -20119,6 +20139,7 @@ if (typeof window !== 'undefined') window._serializeSecurityCard = (c) => _seria
 
 function runRecipe(steps, ctx, callback) {
   const store = {}; // ステップ間データ受け渡し用
+  if (ctx) delete ctx._limitAbort; // 前の効果の「この効果の残りを飛ばす」印を持ち越さない
   // 「選ぶ」（select・store）で選んだデジモンを、あとの手順で手札/デッキに戻す（コキュートスブレス ST2-16「相手のデジモン1体を手札に戻す」）
   // なら、手札/デッキに戻らない効果を持つデジモンは選ぶ候補にしない（選べるデジモンがいなければ選ぶ画面を出さない）
   if (Array.isArray(steps)) steps.forEach((st, i) => {
@@ -21027,6 +21048,8 @@ function executeRecipeStep(step, ctx, store, callback) {
   // trigger_conditions ゲート: 発火元カードへのフィルタが NG ならステップスキップ
   if (!checkStepTriggerConditions(step, ctx)) {
     console.log('[executeRecipeStep] trigger_conditions blocked → skip step');
+    // 効果の本体（as_type で始まる手順）の発動の条件を満たさないなら、その効果の続き（その後〜）も行わない
+    if (step.as_type) ctx._limitAbort = true;
     callback && callback();
     return;
   }

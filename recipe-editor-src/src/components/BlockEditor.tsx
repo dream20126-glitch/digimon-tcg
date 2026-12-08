@@ -3956,6 +3956,8 @@ const PRE_EVENT_TRIGGER_PAIR: Record<string, string> = {
   on_destroy: 'when_destroy',
   // 「カードが戻ったとき」（辞書のトリガー deck_bounce）⇔「手札/デッキに戻るとき」（戻る前・置換効果用。⚠ エンジン未対応）
   deck_bounce: 'when_deck_bounce',
+  // 「オプションを使用したとき」⇔「オプションを使用するとき」（使用する前。⚠ エンジン未対応。12/8 エディタのみ）
+  on_option_used: 'when_option_use',
 };
 const TIMING_OPTIONS: { code: TimingKey; label: string }[] = [
   { code: 'self', label: '自分' },
@@ -4458,7 +4460,7 @@ function inferTiming(currentTriggers: string[], triggerConditions: ConditionPair
   return 'any';
 }
 // 辞書に存在しない可能性がある新規プレースホルダーコード（メイン+相手 等）の表示名フォールバック
-const FAMILY_VARIANT_FALLBACK_LABELS: Record<string, string> = { when_deck_bounce: 'カードが戻るとき' };
+const FAMILY_VARIANT_FALLBACK_LABELS: Record<string, string> = { when_deck_bounce: 'カードが戻るとき', when_option_use: 'オプションを使用するとき' };
 [...COMMON_TRIGGER_FAMILIES, ...KEYWORD_ONLY_TRIGGER_FAMILIES].forEach((fam) => {
   if (fam.kind !== 'timing' || !fam.variants) return;
   (Object.keys(fam.variants) as TimingKey[]).forEach((k) => {

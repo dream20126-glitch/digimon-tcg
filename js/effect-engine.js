@@ -19083,6 +19083,16 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
       const pool = [...(zs.includes('hand') ? (me.hand || []) : []), ...(zs.includes('trash') ? (me.trash || []) : [])];
       return !pool.some(x => x && cardMatchesFilter(x, f, bs, side, carrier) && (!gate || _evalStepConditionGate(c, x, bs, side)));
     }
+    // 「自分のセキュリティを上からN枚破棄することで」等: セキュリティがN枚に足りなければ払えない（確認も出さない）。
+    // 0枚でも「離れない」が使えていた（EX13-057 の進化元効果。12/8）。どちらのセキュリティかは実行時（security_trash_top）と
+    // 同じ決め方: 対象が own_security なら自分、それ以外は相手
+    if (/^security_(trash_top|trash_bottom|trash_select|discard)$/.test(String(c.action || '')) && bs) {
+      const tg = String(c.target || '');
+      const m = tg.match(/:(\d+)$/);
+      const want = Math.max(1, parseInt(c.value != null ? c.value : (m ? m[1] : 1), 10) || 1);
+      const who = /^own_security/.test(tg) ? bs[side] : bs[side === 'player' ? 'ai' : 'player'];
+      if (who && (who.security || []).length < want) return true;
+    }
     // 「（レスト状態の他の）デジモンN体をデッキに戻すことで」で、戻せるデジモンが足りない（ロゼモン：バーストモード
     // BT26-050。発動しますか？を出してからコストを払えないで終わっていた）
     if (c.action === 'return_deck' && !c.from) {

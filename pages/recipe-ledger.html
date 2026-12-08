@@ -119,7 +119,7 @@ textarea{resize:vertical;min-height:64px}
     <button class="btn" style="background:var(--warn)" id="eng-btn" type="button">🔧 エンジン追加を依頼する</button>
   </div>
   <div class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-    <div><b>挙動確認台帳への追加</b><div class="hint">レシピ修正・エンジン追加が終わったら押してください。カード情報一覧で挙動OKに✅が無いレシピ入りのカードを全部見て、挙動確認台帳に追加します（✅が付いたカードは台帳から外します）。</div><div class="hint" id="bl-state"></div></div>
+    <div><b>挙動確認台帳への追加</b><div class="hint">レシピ修正・エンジン追加が終わったら押してください。カード情報一覧で挙動OKに✅が無いレシピ入りのカードを全部見て、挙動確認台帳に追加します（✅が付いたカードは台帳から外します）。効果がすべて他のカードで確認済みのカードは、挙動確認台帳には入れず、この台帳に「挙動も確認済み（✅待ち）」で出します。中身を見てスプシの挙動OKに✅をつけたら「✅をつけた（OKにする）」を押してください。</div><div class="hint" id="bl-state"></div></div>
     <button class="btn ok" id="bl-btn" type="button">挙動確認台帳への追加を依頼</button>
   </div>
 
@@ -154,13 +154,17 @@ const KEY_STORE = 'rl-key';
 
 // ステータス: requested 確認依頼（利用者が溜める）→「確認依頼をする」（meta/request）で Claude がまとめて確認 →
 // needs_fix 要修正 / engine エンジン対応待ち / ok 問題なし。直したら「確認依頼に入れる」で requested に戻す
+// covered 挙動も確認済み: 挙動確認台帳に入れるとき、効果がすべて他のカードで確認済みだったカード（挙動確認台帳には入れない）。
+// 利用者が中身を見てスプシの挙動OKに✅をつけたら「✅をつけた（OKにする）」で ok にする（12/8 ユーザー指定）。
+// ok（レシピもエンジンも確認済み）のカードは、次の確認依頼のときに Claude が台帳から消す
 const STATUS = {
   requested: { label: '確認依頼', color: 'var(--wait)', order: 2 },
   needs_fix: { label: '要修正', color: 'var(--ng)', order: 0 },
   engine:    { label: 'エンジン対応待ち', color: 'var(--warn)', order: 1 },
+  covered:   { label: '挙動も確認済み（✅待ち）', color: 'var(--accent)', order: 3 },
   ok:        { label: '問題なし', color: 'var(--ok)', order: 5 },
 };
-const FILTERS = ['all', 'needs_fix', 'engine', 'requested', 'ok'];
+const FILTERS = ['all', 'needs_fix', 'engine', 'requested', 'covered', 'ok'];
 const isReq = (c) => !!c && (c.status === 'requested' || c.status === 'fixed' || c.status === 'reviewing');
 
 const $ = (id) => document.getElementById(id);
@@ -228,6 +232,7 @@ function renderCard(k, c) {
     + '<div class="row" style="margin-top:6px"><button class="btn small" data-act="note" data-k="' + esc(k) + '" type="button">メモを送る</button>'
     + '<span class="hint" id="nm-' + esc(k) + '">' + (c.userNoteAt ? '送信済み ' + esc(fmt(c.userNoteAt)) : '') + '</span></div></div>';
   const acts = [];
+  if (c.status === 'covered') acts.push('<button class="btn small" data-act="okcov" data-k="' + esc(k) + '" type="button">✅をつけた（OKにする）</button>');
   if (!isReq(c)) acts.push('<button class="btn fixed small" data-act="again" data-k="' + esc(k) + '" type="button">確認依頼に入れる</button>');
   else if (c.prevStatus && STATUS[c.prevStatus]) acts.push('<button class="btn ghost small" data-act="undo" data-k="' + esc(k) + '" type="button">確認依頼から外す</button>');
   // エンジン追加を依頼中なら表示（依頼は上の「エンジン追加を依頼する」で、エンジン対応待ちをまとめて）
@@ -282,6 +287,7 @@ $('list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const k = b.dataset.k;
   if (b.dataset.act === 'again') setStatus(k, 'requested', '確認依頼に入れた');
+  else if (b.dataset.act === 'okcov') setStatus(k, 'ok', 'スプシの挙動OKに✅をつけた（OKにした）');
   else if (b.dataset.act === 'undo') setStatus(k, cards[k].prevStatus, '確認依頼から外した');
   else if (b.dataset.act === 'del') delCard(k);
   else if (b.dataset.act === 'note') sendNote(k, b);

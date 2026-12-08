@@ -3087,12 +3087,14 @@ export function offerHandJogressOnEmpty(card, handIdx, slotIdx, elsePlay) {
   const byBase = new Map();
   bases.forEach((b) => { const ps = _handJogressPairs(card, b); if (ps.length > 0) byBase.set(b, ps); });
   if (byBase.size === 0) return false;
+  // デュアルカード（アルファモン：王竜剣ACE BT27-103 等）は登場できないので、しないなら「オプションとして使用」（doPlay がオプションとして使う）
+  const _isDual = card.type === 'デュアル';
   showConfirm({
     title: 'ジョグレス進化',
-    message: '「' + card.name + '」を場のデジモン2体でジョグレス進化しますか？',
-    yesText: '🔀 ジョグレス進化', noText: (card.playCost === null || card.playCost === undefined) ? 'やめる' : '⬇ 登場させる', color: '#ffd54f',
+    message: '「' + card.name + '」を場のデジモン2体でジョグレス進化しますか？' + (_isDual ? '<br>（しない場合はオプションとして使用します）' : ''),
+    yesText: '🔀 ジョグレス進化', noText: _isDual ? '🃏 オプションを使用' : ((card.playCost === null || card.playCost === undefined) ? 'やめる' : '⬇ 登場させる'), color: '#ffd54f',
   }).then((yes) => {
-    if (!yes) { if (card.playCost === null || card.playCost === undefined) { addLog('☓ ジョグレス進化をやめた'); return; } elsePlay && elsePlay(); return; }
+    if (!yes) { if (!_isDual && (card.playCost === null || card.playCost === undefined)) { addLog('☓ ジョグレス進化をやめた'); return; } elsePlay && elsePlay(); return; }
     const firsts = [...byBase.keys()];
     // 素材にできるデジモンが1体だけ（他は無い）ことは無いので、常に1体目を選んでもらう（自動で決めない）
     if (firsts.length <= 1) { const b = firsts[0]; _doHandJogress(card, b, byBase.get(b)); return; }

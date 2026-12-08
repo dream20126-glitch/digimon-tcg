@@ -20148,7 +20148,7 @@ if (typeof window !== 'undefined') window._serializeSecurityCard = (c) => _seria
 
 function runRecipe(steps, ctx, callback) {
   const store = {}; // ステップ間データ受け渡し用
-  if (ctx) delete ctx._limitAbort; // 前の効果の「この効果の残りを飛ばす」印を持ち越さない
+  if (ctx) { delete ctx._limitAbort; delete ctx._limitCountedKey; } // 前の効果の印を持ち越さない
   // 「選ぶ」（select・store）で選んだデジモンを、あとの手順で手札/デッキに戻す（コキュートスブレス ST2-16「相手のデジモン1体を手札に戻す」）
   // なら、手札/デッキに戻らない効果を持つデジモンは選ぶ候補にしない（選べるデジモンがいなければ選ぶ画面を出さない）
   if (Array.isArray(steps)) steps.forEach((st, i) => {
@@ -20227,6 +20227,7 @@ function runRecipe(steps, ctx, callback) {
     }
     if (idx >= steps.length) { console.log('[runRecipe] completed all steps'); _curStepConfirmed = false; ctx.renderAll(); callback && callback(); return; }
     const step = steps[idx++];
+    delete ctx._limitCountedKey; // 【ターンに1回】の「この手順で数え済み」は手順ごと
     ctx._stepsLeft = steps.length - idx; // この効果の残りの手順の数（効果で進化したときの【進化時】を保留するかの判定用）
     // 次の手順（summon_from_trash が続くとき、選ぶのを先に済ませてまとめて登場させるのに使う）
     store._nextStep = steps[idx] || null;
@@ -21100,7 +21101,11 @@ function executeRecipeStep(step, ctx, store, callback) {
         ? _evoSourceLimitKey(ctx._evoLimitSource, step)
         : _stepLimitKey(_srcCard, ctx.card, step);
       if (!ctx.bs._usedLimits) ctx.bs._usedLimits = {};
-      const _used = ctx.bs._usedLimits[_limitKey] || 0;
+      // 同じ手順の中での再実行（アタックするデジモンを選んだ後・対象を選んだ後等に、印を付けたコピーでもう一度呼ぶ）は、
+      // 最初の呼び出しで数え済みなので数えない・止めない（12/8。アルファモン EX13-060「自分のデジモン1体でアタックできる」で、
+      // アタックするデジモンを選んだ後の再実行が自分の数えた1回で「ターンに1回の制限」になり、アタックできなかった）
+      const _reentry = ctx._limitCountedKey === _limitKey;
+      const _used = _reentry ? 0 : (ctx.bs._usedLimits[_limitKey] || 0);
       if (_used >= _limitMax) {
         ctx.addLog && ctx.addLog('⏸ ターンに' + _limitMax + '回の制限（' + (_srcCard ? _srcCard.name : '?') + '）');
         // 効果の本体（「その後」でつながっていない手順）が回数切れなら、続く「その後〜」も行わない（【ターンに1回】は効果全体の回数）
@@ -21109,8 +21114,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         return;
       }
       // 加算はコスト解決後の本体実行段階でのみ行う（コストが無いstepは常にここで加算）
-      if (!_hasCost || step._costsResolved) {
+      if ((!_hasCost || step._costsResolved) && !_reentry) {
         ctx.bs._usedLimits[_limitKey] = _used + 1;
+        ctx._limitCountedKey = _limitKey;
       }
     }
   }

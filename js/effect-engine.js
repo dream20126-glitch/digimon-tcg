@@ -12698,7 +12698,14 @@ function _reactionCanStillRun(r, side, bs, code) {
   try {
     if (!r || !Array.isArray(r.recipe) || r.recipe.length === 0 || !bs) return true;
     const src = r.sourceCard || r.card;
-    return r.recipe.some((step) => {
+    // 【ターンに1回】は効果全体の回数。最初の手順（効果の本体）がもう使えないなら、「その後〜」の手順が使えても発揮できない
+    // （アルファモン EX13-060「アタックできる。その後、【進化時】効果1つを発揮できる」で、アタックの回数を使い切っていても
+    // 確認が出て、【進化時】だけ発揮されていた。12/8）
+    // 同じトリガーに別の効果（as_type で始まる手順）があれば、効果ごとに判定する
+    const _groups = [];
+    r.recipe.forEach((st, i) => { if (!st || typeof st !== 'object') return; if (i === 0 || st.as_type || _groups.length === 0) _groups.push([st]); else _groups[_groups.length - 1].push(st); });
+    const _leadUsedUp = (g) => { const lMax0 = getLimitMaxUses(g[0]); return lMax0 > 0 && bs._usedLimits && (bs._usedLimits[_stepLimitKey(src, r.card, g[0])] || 0) >= lMax0; };
+    return _groups.filter((g) => !_leadUsedUp(g)).some((g) => g.some((step) => {
       if (!step) return false;
       // 【カウンター】は1回のアタックに1つだけ（公式ルール 16-14）。このアタックでもう使っていれば、他の【カウンター】は
       // 発揮できないので、確認のポップアップも出さない（ウォーグレイモンの【カウンター】の後にプロキシマモンのが出ていた）
@@ -12707,7 +12714,7 @@ function _reactionCanStillRun(r, side, bs, code) {
       if (lMax > 0 && bs._usedLimits && (bs._usedLimits[_stepLimitKey(src, r.card, step)] || 0) >= lMax) return false;
       if (_costStepsInfeasible(step.cost, r.card, bs, side)) return false;
       return true;
-    });
+    }));
   } catch (_) { return true; }
 }
 function _snapPendingReactions(bs) { return new Set((bs && Array.isArray(bs._pendingReactions)) ? bs._pendingReactions : []); }
@@ -20159,6 +20166,14 @@ function runRecipe(steps, ctx, callback) {
   const _initGateSkipped = Array.isArray(steps) ? steps.map(st => !!(st && _stateGateFamilies(st) && !_stepCondsPassNow(st, ctx))) : [];
 
   function nextStep(success) {
+    // 効果の本体が【ターンに1回】の回数切れで止まった: 「その後」（continue_on_fail）の手順も行わずに終える
+    // 同じトリガーの別の効果（as_type で始まる手順）が続くなら、そこから続ける
+    if (ctx._limitAbort) {
+      delete ctx._limitAbort;
+      while (idx < steps.length && !(steps[idx] && steps[idx].as_type)) idx++;
+      console.log('[runRecipe] limit reached → この効果の残りの手順を飛ばす');
+      success = true;
+    }
     // コスト不足等で効果不発: 次ステップに `continue_on_fail` 修飾子があれば継続
     // （「その後」連結のデジカ公式ルール対応）
     if (success === false) {
@@ -21056,6 +21071,8 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _used = ctx.bs._usedLimits[_limitKey] || 0;
       if (_used >= _limitMax) {
         ctx.addLog && ctx.addLog('⏸ ターンに' + _limitMax + '回の制限（' + (_srcCard ? _srcCard.name : '?') + '）');
+        // 効果の本体（「その後」でつながっていない手順）が回数切れなら、続く「その後〜」も行わない（【ターンに1回】は効果全体の回数）
+        if (!(Array.isArray(step.options) && step.options.includes('continue_on_fail'))) ctx._limitAbort = true;
         callback && callback();
         return;
       }

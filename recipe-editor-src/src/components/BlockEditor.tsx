@@ -11364,7 +11364,7 @@ const NO_VALUE_CONDS = new Set([
   'cond_evolved_this_turn', 'cond_no_tamer_evo', 'cond_not_own_effect', 'cond_has_evo_digimon',
   'cond_attack_target_highest_dp', 'cond_attack_target_lowest_dp',
   'cond_dp_highest', 'cond_dp_lowest', 'cond_cost_highest', 'cond_cost_lowest',
-  'cond_lv_highest', 'cond_lv_lowest', 'cond_evo_highest', 'cond_evo_lowest',
+  'cond_lv_highest', 'cond_lv_lowest', 'cond_evo_highest', 'cond_evo_lowest', 'cond_lv_same_as_prev',
   'cond_face_down', 'cond_face_up', 'cond_designated_name',
   'cond_name_distinct', 'cond_lv_distinct', 'cond_description_distinct', 'cond_color_distinct',
   'cond_target_stack', 'cond_target_evo_source',
@@ -11820,7 +11820,7 @@ function baseToCategory(base: string): CondCategory {
   if (base === 'cond_type') return 'type';
   if (base === 'cond_feature_contains' || base === 'cond_feature') return 'feature';
   if (base === 'cond_lv_ge' || base === 'cond_lv_le' || base === 'cond_lv' || base === 'cond_lv_distinct' || base === 'cond_lv_same'
-    || base === 'cond_lv_highest' || base === 'cond_lv_lowest' || base === 'cond_lv_sum_le') return 'lv';
+    || base === 'cond_lv_highest' || base === 'cond_lv_lowest' || base === 'cond_lv_sum_le' || base === 'cond_lv_same_as_prev') return 'lv';
   if (base === 'cond_dp_ge' || base === 'cond_dp_le' || base === 'cond_dp' || base === 'cond_dp_sum_le'
     || base === 'cond_dp_highest' || base === 'cond_dp_lowest'
     || base === 'cond_attack_target_highest_dp' || base === 'cond_attack_target_lowest_dp') return 'dp';
@@ -11884,6 +11884,9 @@ function ConditionsHybridEditor({
     const base = catCode === 'dp' ? dpVariantOptions
       : (catCode === 'name' && supportsMultiValue) ? [...(CATEGORY_VARIANTS.name || []), { value: 'cond_name_same_self', label: 'このカードと同じ' }]
       : (catCode === 'lv' && allowSameLv) ? [...(CATEGORY_VARIANTS.lv || []), { value: 'cond_lv_same', label: '同じ（選ぶカード同士）' }]
+      // トリガー条件（発火元カードへのフィルタ）だけ「進化前と同じ」（「自分のデジモンが〜を持つ同じLv.のデジモンに進化したとき」。
+      // 進化したデジモンのLvと、進化元のいちばん上＝進化前のカードのLvが同じ。cond_lv_same_as_prev。値なし）
+      : (catCode === 'lv' && theme === 'trigger') ? [...(CATEGORY_VARIANTS.lv || []), { value: 'cond_lv_same_as_prev', label: '進化前と同じ' }]
       : CATEGORY_VARIANTS[catCode];
     const distinct = allowDistinctVariants ? DISTINCT_VARIANT_BY_CATEGORY[catCode] : undefined;
     if (!base && !distinct) return undefined;
@@ -11908,7 +11911,7 @@ function ConditionsHybridEditor({
   // 「その他」用: 色/タイプ/特徴/Lv/DP/名前として直接選べるコード群を除いた残り
   const CATEGORIZED_CODES = new Set<string>([
     'cond_color', 'cond_color_not', 'cond_type', 'cond_feature_contains', 'cond_feature',
-    'cond_lv_ge', 'cond_lv_le', 'cond_lv', 'cond_lv_highest', 'cond_lv_lowest', 'cond_lv_sum_le', 'cond_lv_same',
+    'cond_lv_ge', 'cond_lv_le', 'cond_lv', 'cond_lv_highest', 'cond_lv_lowest', 'cond_lv_sum_le', 'cond_lv_same', 'cond_lv_same_as_prev',
     'cond_dp_ge', 'cond_dp_le', 'cond_dp', 'cond_dp_sum_le', 'cond_color_count', 'cond_color_count_ge', 'cond_color_count_le', 'cond_has_keyword',
     'cond_dp_highest', 'cond_dp_lowest',
     'cond_attack_target_highest_dp', 'cond_attack_target_lowest_dp',

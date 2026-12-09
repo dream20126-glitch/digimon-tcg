@@ -10785,7 +10785,8 @@ function _applyPermanentEffectsImpl(bs, side, context) {
               card._permEffects.securityAttackPlus = (card._permEffects.securityAttackPlus || 0) + (value || 1);
             } else if (step.action === 'grant_keyword' || step.action === 'grant_keyword_to') {
               // ライズグレイモン/メタルグレイモン等: 進化元として持つ間、条件成立でキーワード付与
-              const kw = step.keyword || step.flag || '';
+              // 「penetrate,security_attack_plus」のように複数のキーワードを一度に得るもの（ポーラーベアモン EX11-016）は1つずつ付ける
+              String(step.keyword || step.flag || '').split(',').map(s => s.trim()).filter(Boolean).forEach((kw) => {
               const gv = value != null ? value : 1;
               // 付ける先: 無指定・self はこのデジモン。own:all / target_other_own:all（他の自分のデジモン全て）は
               // 対象の条件（filter。「このデジモンと同じ名称の」same_name_as_self はこのデジモンと比べる）に合うもの全て
@@ -10819,6 +10820,7 @@ function _applyPermanentEffectsImpl(bs, side, context) {
                 if (!card._evoGrantedKeywords) card._evoGrantedKeywords = new Set();
                 card._evoGrantedKeywords.add(kw);
               }
+              });
               });
             }
           });
@@ -10968,7 +10970,8 @@ function _applyPermanentEffectsImpl(bs, side, context) {
               if (!card._permEffects) card._permEffects = {};
               card._permEffects.securityAttackPlus = (card._permEffects.securityAttackPlus || 0) + (value || 1);
             } else if (step.action === 'grant_keyword' || step.action === 'grant_keyword_to') {
-              const kw = step.keyword || step.flag || '';
+              // 「penetrate,security_attack_plus」のように複数のキーワードを一度に得るもの（ポーラーベアモン EX11-016）は1つずつ付ける
+              String(step.keyword || step.flag || '').split(',').map(s => s.trim()).filter(Boolean).forEach((kw) => {
               const gv = value != null ? value : 1;
               // 付ける先: 無指定・self はこのデジモン。own:all / target_other_own:all（他の自分のデジモン全て）は
               // 対象の条件（filter。「このデジモンと同じ名称の」same_name_as_self はこのデジモンと比べる）に合うもの全て
@@ -11000,6 +11003,7 @@ function _applyPermanentEffectsImpl(bs, side, context) {
                 if (!card._evoGrantedKeywords) card._evoGrantedKeywords = new Set();
                 card._evoGrantedKeywords.add(kw);
               }
+              });
               });
             }
           });

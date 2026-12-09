@@ -259,6 +259,10 @@ const SONGS = {
   },
   // 対戦: MusMus-BGM-045「Edge of the galaxy」（12/9 194 から差し替え。194 は歌入りのため）
   battle: { file: 'audio/MusMus-BGM-045.mp3', level: 0.75, resume: true },
+  // AI 対戦の難易度ごと（12/9）: 見習い＝MusMus「ゆっくり急げ！」、ベテラン＝上の battle（045）、マスター＝MusMus「Lightning Brain」。
+  // オンライン・チュートリアル等は battle（045）。緊迫（tense）は全部共通
+  battleNovice: { file: 'audio/battle-novice.mp3', level: 0.75, resume: true },
+  battleMaster: { file: 'audio/battle-master.mp3', level: 0.75, resume: true },
   // 対戦・緊迫（どちらかのセキュリティが2枚以下）: MusMus-BGM-069
   tense: { file: 'audio/MusMus-BGM-069.mp3', level: 0.75 },
 };
@@ -372,10 +376,21 @@ function fileTrack(url) {
   _fileEls[url] = { el, g };
   return _fileEls[url];
 }
+const isBattleSong = (n) => n === 'tense' || /^battle/.test(String(n || ''));
+// 今の対戦の通常の曲（AI 対戦は難易度で変える）
+function battleSongName() {
+  // オンライン対戦は常に通常の曲（AI 対戦の印が残っていても）
+  const online = typeof window._isOnlineMode === 'function' && window._isOnlineMode();
+  if (window._aiBattleActive && !online) {
+    if (window._aiLevel === 'high') return 'battleMaster';
+    if (window._aiLevel === 'low') return 'battleNovice';
+  }
+  return 'battle';
+}
 function playSong(name) {
   if (!ctx || ctx.state !== 'running' || jinglePlaying) return;
   if (cur && cur.name === name) return;
-  const battleSwap = cur && (cur.name === 'battle' || cur.name === 'tense') && (name === 'battle' || name === 'tense');
+  const battleSwap = cur && isBattleSong(cur.name) && isBattleSong(name);
   fadeOutCur(battleSwap ? 0.4 : 0.6);
   if (!name || !SONGS[name]) return;
   const song = SONGS[name];
@@ -696,11 +711,11 @@ function activeScreenId() {
 }
 function songForScreen() {
   const id = activeScreenId();
-  if (gateBattle && id !== 'battle-screen') return 'battle';
+  if (gateBattle && id !== 'battle-screen') return battleSongName();
   if (!id || id === '管理画面-screen' || /^admin|^tutorial-(flow|scenario)/.test(id)) return null;
   if (id === 'battle-screen') {
     if (battleEnded) return null;
-    return tense ? 'tense' : 'battle';
+    return tense ? 'tense' : battleSongName();
   }
   return SCREEN_SONG[id] || 'menu';
 }
@@ -712,7 +727,7 @@ function refresh() {
   const name = songForScreen();
   playSong(name);
   // 対戦の曲のときだけ下げる
-  if (duck && ctx) duck.gain.setTargetAtTime((name === 'battle' || name === 'tense') ? BATTLE_DUCK : 1, ctx.currentTime, 0.3);
+  if (duck && ctx) duck.gain.setTargetAtTime(isBattleSong(name) ? BATTLE_DUCK : 1, ctx.currentTime, 0.3);
   updateButtonPlace();
 }
 
@@ -854,7 +869,7 @@ window._sfx = sfx;
 window._audioBattleStart = () => {
   resetBattleWatch(); gateBattle = true;
   // 新しい対戦は対戦曲の頭から
-  if (ctx && SONGS.battle.file && _fileEls[SONGS.battle.file]) { try { _fileEls[SONGS.battle.file].el.currentTime = 0; } catch (_) {} }
+  ['battle', 'battleNovice', 'battleMaster'].forEach((k) => { const sg = SONGS[k]; if (ctx && sg && sg.file && _fileEls[sg.file]) { try { _fileEls[sg.file].el.currentTime = 0; } catch (_) {} } });
   setTimeout(() => { gateBattle = false; }, 30000);
   refresh(); sfx('gate');
 };

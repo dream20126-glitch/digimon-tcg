@@ -756,6 +756,6 @@ window._audioGameEnd = (type) => {
   if (duck && ctx) duck.gain.setTargetAtTime(1, ctx.currentTime, 0.05);
   playJingle(type === 'victory' ? 'victory' : 'defeat');
 };
-window._audio = { playSong, sfx, settings, refresh, renderOffline, state: () => ({ ctx: ctx && ctx.state, song: cur && cur.name, tense, battleEnded, jingle: jinglePlaying, duck: duck ? Math.round(duck.gain.value * 100) / 100 : null }) };
+window._audio = { playSong, sfx, settings, refresh, renderOffline, state: () => ({ ctx: ctx && ctx.state, song: cur && cur.name, tense, battleEnded, jingle: jinglePlaying, duck: duck ? Math.round(duck.gain.value * 100) / 100 : null, filePos: cur && cur.file ? (cur.file.el.paused ? 'paused' : Math.round(cur.file.el.currentTime * 10) / 10) : null }) };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

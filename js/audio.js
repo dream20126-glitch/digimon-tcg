@@ -258,7 +258,7 @@ const SONGS = {
     drums: { kick: 'x.........x.....', snare: '........x.......', hat: '..x...x...x...x.' }, drumVel: 0.45,
   },
   // 対戦: MusMus-BGM-194「聖戦のオブスキュラ」
-  battle: { file: 'audio/MusMus-BGM-194.mp3', level: 0.75 },
+  battle: { file: 'audio/MusMus-BGM-194.mp3', level: 0.75, resume: true },
   // 対戦・緊迫（どちらかのセキュリティが2枚以下）: MusMus-BGM-069
   tense: { file: 'audio/MusMus-BGM-069.mp3', level: 0.75 },
 };
@@ -387,7 +387,8 @@ function playSong(name) {
     outG.gain.setValueAtTime(0.0001, t); outG.gain.linearRampToValueAtTime(song.level || 1, t + 0.5);
     try { ft.g.disconnect(); } catch (_) {}
     ft.g.connect(outG);
-    try { ft.el.currentTime = 0; } catch (_) {}
+    // resume: 前に止めたところから続ける（緊迫の曲から戻ったとき等。新しい対戦ではゲートオープンで頭に戻す）
+    if (!song.resume) { try { ft.el.currentTime = 0; } catch (_) {} }
     const p = ft.el.play(); if (p && p.catch) p.catch((e) => console.warn('[audio] file play', e));
     cur = { name, song, file: ft, out: outG };
     return;
@@ -747,6 +748,8 @@ window._sfx = sfx;
 // 「デジタルゲートオープン」の演出の頭で呼ぶ: 対戦曲に切り替え、ゲートの効果音
 window._audioBattleStart = () => {
   resetBattleWatch(); gateBattle = true;
+  // 新しい対戦は対戦曲の頭から
+  if (ctx && SONGS.battle.file && _fileEls[SONGS.battle.file]) { try { _fileEls[SONGS.battle.file].el.currentTime = 0; } catch (_) {} }
   setTimeout(() => { gateBattle = false; }, 30000);
   refresh(); sfx('gate');
 };

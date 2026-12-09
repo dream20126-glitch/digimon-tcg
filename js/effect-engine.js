@@ -28373,6 +28373,10 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _crApply = (c) => {
         c.cantRest = true;
         if (addBuffDirect(c, 'cant_rest', 0, _crDur, ctx) !== false) ctx.addLog('🔒 「' + c.name + '」はレストできない');
+        // 「レストできず、【進化時】効果は発揮しない」の「そのデジモン」（same_target）用に、選んだカードを残す
+        // （ポーラーベアモン EX8-023。以前は残しておらず、前に選んだ別のデジモンに【進化時】の無効が付いていた。
+        // ほかの「〜できない」cant_evolve / cant_attack / cant_dp_minus 等と同じ）
+        if (ctx.bs && !/:all$/.test(_crTgtStr)) ctx.bs._lastPickedCard = c;
         // 相手のカードなら相手の端末にも付ける（state_sync は持ち主の状態で上書きするため。メールモン BT26-019 の
         // 【リンク時】で選んだカードに「レスト不可」が付かなかった）
         if (_crIsOpponent) _sendRemoteStatusBuff(ctx, opponent, c, 'cant_rest', _crDur);

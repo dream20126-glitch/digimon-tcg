@@ -870,6 +870,7 @@ export function fxAppGattai(baseCard, partnerCards, resultCard, cost, callback) 
 // =====================================================
 
 export function fxJogressEvolve(card1, card2, resultCard, callback) {
+  try { window._sfx && window._sfx('evolve'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:55000;display:flex;align-items:center;justify-content:center;flex-direction:column;';
 
@@ -1462,6 +1463,7 @@ export function fxVsBattle(card1, card2, opts, callback) {
 // =====================================================
 
 export function fxHatchEffect(card, callback) {
+  try { window._sfx && window._sfx('hatch'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.getElementById('hatch-overlay');
   if (!overlay) { callback && callback(); return; }
   const flash = document.getElementById('hatch-flash');
@@ -1499,6 +1501,7 @@ export function fxHatchEffect(card, callback) {
  * effect-confirm-overlay を使用した確認ダイアログ
  */
 export function fxShield(blocker, attacker, callback) {
+  try { window._sfx && window._sfx('block'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.getElementById('effect-confirm-overlay');
   if (!overlay) { callback && callback(false); return; }
   const nameEl = document.getElementById('effect-confirm-name');
@@ -1538,6 +1541,7 @@ export function fxRotate(slotEl, toSuspended, callback) {
 // =====================================================
 
 export function fxEffectFailed(message, callback) {
+  try { window._sfx && window._sfx('failed'); } catch (_) {} // 効果音（js/audio.js）
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;top:45%;left:0;z-index:60000;font-size:clamp(0.85rem,3.5vw,1.1rem);font-weight:700;color:#aaa;background:rgba(30,30,40,0.85);padding:10px 28px;border-radius:20px;border:1px solid #555;box-shadow:0 2px 12px rgba(0,0,0,0.4);white-space:nowrap;cursor:pointer;animation:effectFizzleSlide 3.5s cubic-bezier(0.25,1,0.5,1) forwards;';
   el.innerText = '💨 ' + (message || '対象がいませんでした');

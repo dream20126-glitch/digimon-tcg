@@ -13423,6 +13423,7 @@ export function extractTriggerSectionText(fullText, triggerCode, recipeSteps) {
 // ===== 効果発動アナウンス（カード画像＋効果テキストを数秒表示） =====
 
 export function showEffectAnnounce(card, effectText, side, callback, evoSourceCard) {
+  try { window._sfx && window._sfx('effect'); } catch (_) {} // 効果音（js/audio.js）
   // 対戦の振り返り: 効果の発動
   try {
     if (typeof window !== 'undefined' && window._replayEvent) {

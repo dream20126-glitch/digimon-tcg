@@ -98,6 +98,7 @@ export function setOnlineHandlers(online, myKey, handlers = {}) {
 // ===== 演出: ターン開始オーバーレイ =====
 
 export function showYourTurn(text, sub, color, callback) {
+  try { window._sfx && window._sfx('turn'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.getElementById('your-turn-overlay');
   const textEl = document.getElementById('your-turn-text');
   const subEl = document.getElementById('your-turn-sub');
@@ -141,6 +142,7 @@ export function showYourTurn(text, sub, color, callback) {
 // ===== 演出: フェーズアナウンス =====
 
 export function showPhaseAnnounce(text, color, callback) {
+  try { window._sfx && window._sfx('phase'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.getElementById('phase-announce-overlay');
   const textEl = document.getElementById('phase-announce-text');
   const bar = document.getElementById('phase-highlight-bar');
@@ -209,6 +211,7 @@ export function doDraw(side, reason, callback, options) {
 // 効果エンジンのドロー演出のフォールバック用に公開（effect-engine.js の draw アクション）
 if (typeof window !== 'undefined') window._showDrawEffect = (...args) => showDrawEffect(...args);
 export function showDrawEffect(card, isLv6Plus, callback, options) {
+  try { window._sfx && window._sfx('draw'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.getElementById('draw-overlay');
   if (!overlay) { callback && callback(); return; }
 

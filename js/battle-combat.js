@@ -2780,6 +2780,7 @@ function _finishAppGattaiEvolve(card, base, handIdx, slotIdx, appGattai, onDone)
 // アプ合体演出（fxAppGattai）を呼び、完了後にonDoneする薄いラッパー。
 // showEvolveEffectと違いテンプレートDOMに依存せず自己完結のオーバーレイを都度生成する
 export function showAppGattaiEffect(cost, baseCard, partnerCards, resultCard, onDone) {
+  try { window._sfx && window._sfx('evolve'); } catch (_) {} // 効果音（js/audio.js）
   try {
     fxAppGattai(baseCard, partnerCards, resultCard, cost, () => { onDone && onDone(); });
   } catch (e) {
@@ -3869,6 +3870,7 @@ function _evolvedAttacker(atk, slotIdx) {
 }
 
 export function resolveAttackTarget(target, targetIdx) {
+  try { window._sfx && window._sfx('attack'); } catch (_) {} // 効果音（js/audio.js）
   if (!_atkState) { console.warn('[resolveAttackTarget] _atkState is null'); return; }
   _attackInProgress = true;
   console.log('[resolveAttackTarget]', target, targetIdx, '_atkState:', _atkState.card?.name);
@@ -6679,6 +6681,7 @@ function _aiAttackPhaseBody(callback) {
   // プレイヤーのアタック（startAttack）と同じく、アタックの処理中の印を立てる（アタック終了の _attackEndCommon で外す）。
   // アタック中は保留中の DP0 の消滅・【衝突】のブロッカー等がアタック中として扱われる
   _attackInProgress = true;
+  try { window._sfx && window._sfx('attack'); } catch (_) {} // 効果音（js/audio.js）
   if (typeof window !== 'undefined') window._destroyFxBatch = null;
   // 効果の「レストせずアタックできる」（without_rest）ならレストしない
   if (!(_aiEffectAtkSet && _aiEffectAtkWithoutRest)) { atk.suspended = true; _markRuleRest(atk); }
@@ -8467,6 +8470,7 @@ function _evoOverlayRun(fn) {
   try { fn(end); } catch (e) { console.error('[evoOverlay]', e); end(); }
 }
 export function showPlayEffect(card, onDone0) {
+  try { window._sfx && window._sfx('play'); } catch (_) {} // 効果音（js/audio.js）
   // デジクロスで登場: 素材が交差して1体になる演出（_offerDigixros が card._digixrossMats を付ける。相手の画面は play コマンドの digixrossMats）
   if (card && Array.isArray(card._digixrossMats) && card._digixrossMats.length > 0) {
     const mats = card._digixrossMats;
@@ -8521,6 +8525,7 @@ function _showPlayEffectBody(card, onDone) {
 // opts.arts: アーツ進化（デュアルカード BT26-056 等）の演出。通常の進化と見分けられるよう、金色で
 // 「ARTS EVOLUTION」と出し、カードを2回転させて光の輪を広げる
 export function showEvolveEffect(cost, baseName, baseCard, evolvedCard, onDone0, opts) {
+  try { window._sfx && window._sfx('evolve'); } catch (_) {} // 効果音（js/audio.js）
   _evoOverlayRun((end) => _showEvolveEffectBody(cost, baseName, baseCard, evolvedCard, () => { end(); onDone0 && onDone0(); }, opts));
 }
 function _showEvolveEffectBody(cost, baseName, baseCard, evolvedCard, onDone, opts) {
@@ -8718,6 +8723,7 @@ function _optionMagicFx(layer) {
 }
 
 export function showOptionEffect(card, onDone) {
+  try { window._sfx && window._sfx('option'); } catch (_) {} // 効果音（js/audio.js）
   // 表示するコスト（効果で軽減したら軽減後）。相手の画面にも同じコストを出す
   const _shownCost = card._costReduction ? (card.playCost - card._costReduction) : card.playCost;
   if (_onlineMode && _sendCommand && !window._suppressFxSend) _sendCommand({ type: 'fx_option', cardName: card.name, cardImg: cardImg(card), cost: _shownCost });
@@ -8895,6 +8901,7 @@ function _vsBoardLayout(overlay, secCard, atkCard, mode) {
 //   revealOnly: めくるだけ（セキュリティデジモンでもまだぶつからない。アタックしているカードは出さない）
 //   clashOnly : めくったあとのぶつかり合い（守る側のカードはもう表向きで置いてある）
 export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpen, vsOpts) {
+  try { window._sfx && window._sfx('security'); } catch (_) {} // 効果音（js/audio.js）
   vsOpts = vsOpts || {};
   // 対戦の振り返り: セキュリティチェック・バトル（VS画面）
   try {
@@ -9285,6 +9292,7 @@ function _clashFinishSync(hint, cb) {
 // ----- バトル結果演出 -----
 
 export function showBattleResult(text, color, sub, callback, oppText, oppColor) {
+  try { window._sfx && window._sfx('clash'); } catch (_) {} // 効果音（js/audio.js）
   _closeRemoteConfirm();
   // VS画面の押し合いが続いていれば、先に決着の演出を見せる
   if (_clashPending) { _clashFinishSync(text, () => showBattleResult(text, color, sub, callback, oppText, oppColor)); return; }
@@ -9377,6 +9385,7 @@ if (typeof window !== 'undefined') window._showSecurityDigimonLeave = showSecuri
 // ----- 消滅演出 -----
 
 export function showDestroyEffect(card, callback) {
+  try { window._sfx && window._sfx('destroy'); } catch (_) {} // 効果音（js/audio.js）
   // VS画面の押し合い中・効果での消滅回避（稲妻）の判定中に消滅したカード（【スケープゴート】の身代わり）は、
   // 決着・稲妻の演出で見せるので、消滅演出を重ねない
   if (typeof window !== 'undefined' && window._fxMoveHold > 0 && !(_clashPending && _clashSideOf(card))) {
@@ -9476,6 +9485,7 @@ export function showDestroyBatch(cards, callback, opts) {
 // ----- ダイレクトアタック演出 -----
 
 export function showDirectAttack(atkCard, side, callback) {
+  try { window._sfx && window._sfx('attack'); } catch (_) {} // 効果音（js/audio.js）
   try { if (typeof window !== 'undefined' && window._replayEvent) window._replayEvent({ k: 'direct', w: bs.isPlayerTurn ? 'P' : 'A', n: (atkCard && atkCard.cardNo) || '' }); } catch (_) {}
   if (_onlineMode && _sendCommand && !window._suppressFxSend) _sendCommand({ type: 'fx_directAttack', atkName: atkCard.name, atkImg: cardImg(atkCard), side });
   hideCombatBackdrop();
@@ -9556,6 +9566,7 @@ function showSAttackPlusAnnounce(n, callback) {
 // ----- 勝敗演出 -----
 
 export function showGameEndOverlay(text, type, callback) {
+  try { window._audioGameEnd && window._audioGameEnd(type); } catch (_) {} // 勝敗のジングル（js/audio.js）
   // 勝敗が決まったら、オンライン対戦の再接続の見張り（相手の接続待ちの表示）と端末の保存をやめる
   // （相手が先に結果を閉じてルームを消すと、こちらの結果画面の上に「相手がルームを退出しました」が出ないように）
   try { if (window._onlineResume) window._onlineResume.onBattleEnded(); } catch (_) {}

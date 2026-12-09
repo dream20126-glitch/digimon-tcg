@@ -10386,10 +10386,57 @@ function _purgeOffFieldGrants(bs) {
 // こちらで計算し直すと、相手のセキュリティ・手札など見えていない情報で条件の判定がずれ、DP+ 等が外れる
 // （相手のダーク・フィールド等による DP+3000 が外れ、プルートモン DP16000 が巨神兵器 DP14000 に負けていた）。
 // セキュリティのデジモンへのバフ（bs._securityBuffs）は再計算したいので処理は行い、カードの状態だけ元に戻す
+// 継続効果の「〜全ては〜できない」（during_* の cant_rest / cant_attack / cant_block / cant_attack_block で、対象が
+// opponent:all・own:all・other_own:all 等）。ヘクセブラウモン EX7-023「【相手のターン】進化元枚数がこのデジモン以下の相手の
+// デジモン全てはレストできない」。以前は継続効果の対象が自分自身のもの（「このデジモンはアタックできない」）しか扱っておらず、
+// 相手のデジモンはレスト（アタック等）できていた。効果を受ける側（side）の継続効果を計算し直すたびに、両方の場のカードの
+// 継続効果から引いてきて印を立てる（オンラインでは持ち主の端末が自分のカードに付ける）
+const _CONT_CANT_FLAGS = { cant_rest: ['cantRest'], cant_attack: ['cantAttack'], cant_block: ['cantBlock'], cant_attack_block: ['cantAttack', 'cantBlock'] };
+function _applyIncomingContinuousCants(bs, side) {
+  if (!bs || !bs[side]) return;
+  const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
+  const tgtBattle = (bs[side].battleArea || []).filter(Boolean);
+  const tgtTamer = (bs[side].tamerArea || []).filter(Boolean);
+  if (tgtBattle.length === 0 && tgtTamer.length === 0) return;
+  ['player', 'ai'].forEach((srcSide) => {
+    if (!bs[srcSide]) return;
+    const keys = ['during_any_turn', srcSide === turnSide ? 'during_own_turn' : 'during_opp_turn'];
+    [...(bs[srcSide].battleArea || []), ...(bs[srcSide].tamerArea || [])].forEach((src) => {
+      if (!src) return;
+      _continuousStepsOf(src, keys).forEach((st) => {
+        const flags = _CONT_CANT_FLAGS[st.action];
+        if (!flags) return;
+        const m = /^(opponent|own|other_own|target_other_own|both)(_card)?:all$/.exec(String(st.target || ''));
+        if (!m) return;
+        const scope = m[1];
+        if (scope === 'opponent' && srcSide === side) return;
+        if (scope !== 'opponent' && scope !== 'both' && srcSide !== side) return;
+        if (!_passiveTriggerCondsOk(st, src, bs, srcSide)) return;
+        if (st.condition) {
+          const conds = parseRecipeCondition(st.condition);
+          if (conds.some(c => c && _EXISTS_META_CODES.has(c.code))) { if (!_evalStepConditionGate(st, src, bs, srcSide)) return; }
+          else if (!checkConditions(conds, src, bs, srcSide)) return;
+        }
+        const wantTamer = !!m[2] || _filterWantsTamer(st.filter || null);
+        const wantDigi = _filterWantsDigimon(st.filter || null);
+        const srcType = src.type === 'テイマー' ? 'tamer' : src.type === 'オプション' ? 'option' : 'digimon';
+        const apply = (c) => {
+          if ((scope === 'other_own' || scope === 'target_other_own') && c === src) return;
+          if (st.filter && !cardMatchesFilter(c, st.filter, bs, srcSide, src)) return;
+          if (srcSide !== side && hasActiveImmuneEffects(c, srcSide, srcType, st.action)) return;
+          flags.forEach((f) => { c[f] = true; });
+        };
+        if (wantDigi) tgtBattle.forEach(apply);
+        if (wantTamer) tgtTamer.forEach(apply);
+      });
+    });
+  });
+}
 export function applyPermanentEffects(bs, side, context) {
   const _keepSynced = side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
   if (!_keepSynced) {
     const _r = _applyPermanentEffectsImpl(bs, side, context);
+    try { _applyIncomingContinuousCants(bs, side); } catch (e) { console.error('[continuousCants]', e); }
     try { _refreshGlobalEffects(bs, side); } catch (e) { console.error('[refreshGlobalEffects]', e); }
     try { _wakeDormantBuffs(bs); } catch (_) {}
     return _r;
@@ -10397,11 +10444,11 @@ export function applyPermanentEffects(bs, side, context) {
   const _cards = [...(bs.ai.battleArea || []), ...(bs.ai.tamerArea || [])].filter(Boolean);
   const _snap = _cards.map(c => ({ c, dp: c.dp, dpModifier: c.dpModifier, buffs: Array.isArray(c.buffs) ? c.buffs.slice() : c.buffs,
     perm: c._permEffects ? Object.assign({}, c._permEffects) : c._permEffects, evoKw: c._evoGrantedKeywords,
-    cantAttack: c.cantAttack, cantBlock: c.cantBlock, linkPlus: c._linkPlusPassive }));
+    cantAttack: c.cantAttack, cantBlock: c.cantBlock, cantRest: c.cantRest, linkPlus: c._linkPlusPassive }));
   try { return _applyPermanentEffectsImpl(bs, side, context); }
   finally {
     _snap.forEach(x => { const c = x.c; c.dp = x.dp; c.dpModifier = x.dpModifier; c.buffs = x.buffs; c._permEffects = x.perm;
-      c._evoGrantedKeywords = x.evoKw; c.cantAttack = x.cantAttack; c.cantBlock = x.cantBlock; c._linkPlusPassive = x.linkPlus; });
+      c._evoGrantedKeywords = x.evoKw; c.cantAttack = x.cantAttack; c.cantBlock = x.cantBlock; c.cantRest = x.cantRest; c._linkPlusPassive = x.linkPlus; });
   }
 }
 function _applyPermanentEffectsImpl(bs, side, context) {
@@ -10427,6 +10474,9 @@ function _applyPermanentEffectsImpl(bs, side, context) {
     // バフを持ったままアタックできていた／≪急襲≫の発動が出ていた）
     if (card.buffs && card.buffs.some(b => b && ['cant_attack_block', 'cant_attack'].includes(b.type))) card.cantAttack = true;
     if (card.buffs && card.buffs.some(b => b && ['cant_attack_block', 'cant_block'].includes(b.type))) card.cantBlock = true;
+    // 「レストできない」も、バフ由来のものだけ残して毎回付け直す（継続効果の「〜全てはレストできない」は
+    // _applyIncomingContinuousCants が条件を見て立て直す。条件を満たさなくなったら外れる）
+    card.cantRest = !!(card.buffs && card.buffs.some(b => b && b.type === 'cant_rest'));
   });
   // 継続的（during_X）由来のセキュリティバフもクリア（再評価のため）
   // source='recipe_perm_security' / 'evo_recipe_perm_security' は applyPermanentEffects で毎回再構築される
@@ -10604,8 +10654,10 @@ function _applyPermanentEffectsImpl(bs, side, context) {
           } else if (step.action === 'security_attack_plus') {
             if (!card._permEffects) card._permEffects = {};
             card._permEffects.securityAttackPlus = (card._permEffects.securityAttackPlus || 0) + (value || 1);
-          } else if (step.action === 'cant_attack' || step.action === 'cant_block' || step.action === 'cant_attack_block') {
+          } else if ((step.action === 'cant_attack' || step.action === 'cant_block' || step.action === 'cant_attack_block')
+            && (!step.target || /^self(_card)?$/.test(String(step.target)))) {
             // ガードロモン等「【自分のターン】このデジモンはアタックできない」
+            // （「相手のデジモン全ては〜」等、ほかのカードが対象のものは _applyIncomingContinuousCants）
             if (step.action !== 'cant_block') card.cantAttack = true;
             if (step.action !== 'cant_attack') card.cantBlock = true;
           } else if (step.action === 'cant_redirect_attack' && (!step.target || step.target === 'self_card' || step.target === 'self')) {

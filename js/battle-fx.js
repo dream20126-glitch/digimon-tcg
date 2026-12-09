@@ -2346,6 +2346,9 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     const info = dest === 'to_hand' ? ['🖐', '手札', '#4ad8ff', 'HAND!'] : dest === 'to_deck' ? ['🂠', 'デッキ', '#a8ff4a', 'DECK!'] : dest === 'to_security' ? ['🛡', 'セキュリティ', '#ffd84a', 'SECURITY!'] : ['🗑', 'トラッシュ', '#ff4d4d', 'TRASH!'];
     const { b, bx, by, vortex } = binAt(dir, info[0], info[1], info[2], area, dest);
     const fire = dest === 'trash' ? ['#ffffff', '#ffe27a', '#ff9a00', '#ff4d1f', '#ff2a2a'] : ['#ffffff', info[2], info[2], '#ffffff'];
+    // 効果音（js/audio.js）: 発射の「ドン」と風切り → 着弾（1.4秒）でトラッシュなら「スポッ」、ほかの場所は軽い音
+    try { window._sfx && window._sfx('blowLaunch'); } catch (_) {}
+    setTimeout(() => { try { window._sfx && window._sfx(dest === 'trash' ? 'trashIn' : 'flip'); } catch (_) {} }, dest === 'trash' ? 1280 : 1400);
     // 発射の爆発
     flashAt(cx0, cy0, 0.85, 'rgba(255,120,60,0.7)');
     ringsAt(cx0, cy0, ['#ffffff', fire[2]], 60);

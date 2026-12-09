@@ -101,7 +101,8 @@ export function showYourTurn(text, sub, color, callback) {
   // 効果音（js/audio.js）: 表示の文で分ける。自分のターン開始／相手のターン開始／ターン終了／相手のアタック
   try {
     const _tx = String(text || '');
-    const _nm = /ターン終了/.test(_tx) ? 'turnEnd' : /自分のターン開始/.test(_tx) ? 'turnStart' : /相手のターン/.test(_tx) ? 'oppTurnStart' : /アタック/.test(_tx) ? 'attack' : '';
+    // ターン開始・終了の音は無し（12/9 ユーザー指定）。「相手アタック！」だけアタックの音
+    const _nm = /アタック/.test(_tx) ? 'attack' : '';
     if (_nm && window._sfx) window._sfx(_nm);
   } catch (_) {}
   const overlay = document.getElementById('your-turn-overlay');

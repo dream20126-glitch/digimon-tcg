@@ -515,6 +515,30 @@ function impact(t, notes, out, vel = 1) {
   INST.crash(t, out, 1.2 * vel);
   if (notes) INST.supersaw(t, notes, 0.7, out, 1.4 * vel, { f0: 8000, f1: 700, fdur: 1.0, decay: 0.2, sustain: 0.5, release: 0.6 });
 }
+// 低い「ドゴッ」（ぶつかる音の芯）: 低い音程が落ちる胴鳴り＋つぶれる中低域＋一瞬のアタック
+function thud(t, o, vel = 1) {
+  const b = osc('sine', 110, t, t + 0.6); b.frequency.exponentialRampToValueAtTime(38, t + 0.22);
+  chain([b, envGain(t, 0.6 * vel, 0.002, 0.42, 0.0001, 0.01, 0.06)], o);
+  nz(t, 'lowpass', 1100, 180, 0.16, 0.5 * vel, o, 0.8);
+  chain([noiseSrc(t, 0.01), envGain(t, 0.35 * vel, 0.0005, 0.004, 0.0001, 0.01, 0.003)], o);
+  const k = ctx.createGain(); k.gain.value = 1;
+  [190, 310, 470].forEach((hz) => { const x = osc('triangle', hz, t, t + 0.2); x.frequency.exponentialRampToValueAtTime(hz * 0.8, t + 0.15); x.connect(k); });
+  chain([k, envGain(t, 0.05 * vel, 0.002, 0.13, 0.0001, 0.01, 0.03)], o);
+}
+// 火花: ごく短い（1〜5ms）ノイズの粒を、はじめは密に・だんだんまばらに散らす。高さ・大きさ・左右はばらばら
+function crackle(t, dur, n, level, o) {
+  for (let i = 0; i < n; i++) {
+    const u = Math.pow(Math.random(), 1.8);
+    const at = t + u * dur;
+    const len = 0.001 + Math.random() * 0.004;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2500 + Math.random() * 6500; f.Q.value = 0.6 + Math.random();
+    const amp = level * (0.3 + Math.random() * 0.7) * (1 - u * 0.6);
+    chain([noiseSrc(at, len + 0.01), f, envGain(at, amp, 0.0003, len, 0.0001, 0.001, 0.004), panner(Math.random() * 1.6 - 0.8)], o);
+  }
+  // 粒の後ろのかすかなジリジリ
+  const sf = ctx.createBiquadFilter(); sf.type = 'highpass'; sf.frequency.value = 4500;
+  chain([noiseSrc(t, dur), sf, envGain(t, level * 0.08, 0.005, dur * 0.8, 0.0001, 0.01, 0.05)], o);
+}
 const SFX = {
   // カードを引く「シュッ」
   draw(t, o) {
@@ -638,29 +662,43 @@ const SFX = {
   },
   apResult(t, o) { impact(t, [38, 50, 57, 62], o, 1); SFX.fusionReveal(t + 0.15, o); },
   // ===== バトルの押し合い（火花） =====
-  // ぶつかる: 金属の「ガキン」＋火花のパチパチ
-  clashHit(t, o) {
-    const g = envGain(t, 0.12, 0.001, 0.35, 0.0001, 0.01, 0.05);
-    [1180, 1730, 2650].forEach((f) => osc('triangle', f, t, t + 0.4).connect(g)); g.connect(o);
-    nz(t, 'bandpass', 3500, 1200, 0.08, 0.45, o, 0.9);
-    INST.kick(t, o, 0.7);
-    for (let i = 0; i < 7; i++) nz(t + 0.03 + Math.random() * 0.25, 'highpass', 6000, 6000, 0.012, 0.2 + Math.random() * 0.15, o, 1, Math.random() * 1.6 - 0.8);
-  },
-  // 3回目の大きくぶつかる音
+  // 12/9 作り直し: 高い「ガキン」をやめ、低い「ドゴッ」とぶつかる音＋本物に近い火花（ごく短いノイズの粒をばらばらに散らす）
+  // ぶつかる（1・2回目）
+  clashHit(t, o) { thud(t, o, 1); crackle(t + 0.01, 0.5, 34, 1.5, o); },
+  // 3回目の大きな衝突
   clashBig(t, o) {
-    SFX.clashHit(t, o);
-    impact(t, [40, 47, 52], o, 0.8);
-    for (let i = 0; i < 10; i++) nz(t + 0.05 + Math.random() * 0.45, 'highpass', 6000, 6000, 0.012, 0.25, o, 1, Math.random() * 1.6 - 0.8);
+    thud(t, o, 1.5);
+    INST.sub(t, 28, 0.9, o, 1.2);
+    nz(t, 'lowpass', 2500, 120, 0.7, 0.35, o, 0.7);
+    crackle(t + 0.01, 1.0, 70, 1.8, o);
   },
-  // 押し合い: 電気がバチバチと擦れ合う（約1.2秒）
+  // 押し合い: 低いうなり＋バチバチと鳴り続ける火花（約1.2秒）
   clashHold(t, o) {
     const d = 1.2;
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2;
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 13; const lg = ctx.createGain(); lg.gain.value = 500; lfo.connect(lg); lg.connect(f.frequency); lfo.start(t); lfo.stop(t + d + 0.1);
-    const g = envGain(t, 0.15, 0.05, 0.2, 0.8, d - 0.3, 0.25);
-    [78, 81].forEach((hz) => osc('sawtooth', hz, t, t + d + 0.3).connect(f));
-    chain([f, g], o);
-    for (let i = 0; i < 18; i++) nz(t + Math.random() * d, 'highpass', 5000, 5000, 0.012, 0.4 + Math.random() * 0.25, o, 1, Math.random() * 1.6 - 0.8);
+    const g = envGain(t, 0.35, 0.08, 0.2, 0.75, d - 0.3, 0.3);
+    const f = lp(t, 160, 160, 0, 1.5);
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 7; const lg = ctx.createGain(); lg.gain.value = 0.12;
+    lfo.connect(lg); lg.connect(g.gain); lfo.start(t); lfo.stop(t + d + 0.3);
+    chain([noiseSrc(t, d + 0.3), f, g], o);
+    // ジリジリ（高い帯域のこすれ）
+    const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 5200; sf.Q.value = 0.6;
+    chain([noiseSrc(t, d + 0.2), sf, envGain(t, 0.12, 0.05, 0.2, 0.7, d - 0.3, 0.25)], o);
+    crackle(t, d, 80, 1.4, o);
+  },
+  // 負けたカードが吹き飛ばされる（発射の「ドン」と風切り）
+  blowLaunch(t, o) {
+    thud(t, o, 1.1);
+    nz(t + 0.05, 'bandpass', 600, 3500, 0.55, 0.5, o, 1.0);
+    crackle(t, 0.35, 20, 1.2, o);
+  },
+  // トラッシュに「スポッ」と入る（吸い込まれる音 → 短く音程が下がる「ポッ」→ 低い「トン」）
+  trashIn(t, o) {
+    nz(t, 'bandpass', 1500, 400, 0.13, 0.35, o, 1.2);
+    const tp = t + 0.12;
+    const p = osc('sine', 950, tp, tp + 0.12); p.frequency.exponentialRampToValueAtTime(230, tp + 0.05);
+    chain([p, envGain(tp, 0.55, 0.002, 0.08, 0.0001, 0.01, 0.03)], o);
+    const b = osc('sine', 120, tp + 0.01, tp + 0.25); b.frequency.exponentialRampToValueAtTime(55, tp + 0.15);
+    chain([b, envGain(tp + 0.01, 0.5, 0.003, 0.18, 0.0001, 0.01, 0.04)], o);
   },
   // バトルの結果の表示
   resultWin(t, o) {

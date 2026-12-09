@@ -2780,7 +2780,6 @@ function _finishAppGattaiEvolve(card, base, handIdx, slotIdx, appGattai, onDone)
 // アプ合体演出（fxAppGattai）を呼び、完了後にonDoneする薄いラッパー。
 // showEvolveEffectと違いテンプレートDOMに依存せず自己完結のオーバーレイを都度生成する
 export function showAppGattaiEffect(cost, baseCard, partnerCards, resultCard, onDone) {
-  try { window._sfx && window._sfx('evolve'); } catch (_) {} // 効果音（js/audio.js）
   try {
     fxAppGattai(baseCard, partnerCards, resultCard, cost, () => { onDone && onDone(); });
   } catch (e) {
@@ -8470,7 +8469,8 @@ function _evoOverlayRun(fn) {
   try { fn(end); } catch (e) { console.error('[evoOverlay]', e); end(); }
 }
 export function showPlayEffect(card, onDone0) {
-  try { window._sfx && window._sfx('play'); } catch (_) {} // 効果音（js/audio.js）
+  // 効果音（js/audio.js）: Lv.6以上のデジモンの登場だけ（デジクロスは演出の中で鳴らす）
+  try { if (card && !(Array.isArray(card._digixrossMats) && card._digixrossMats.length) && card.type !== 'オプション' && parseInt(card.level, 10) >= 6 && window._sfx) window._sfx('megaAppear'); } catch (_) {}
   // デジクロスで登場: 素材が交差して1体になる演出（_offerDigixros が card._digixrossMats を付ける。相手の画面は play コマンドの digixrossMats）
   if (card && Array.isArray(card._digixrossMats) && card._digixrossMats.length > 0) {
     const mats = card._digixrossMats;
@@ -8525,7 +8525,8 @@ function _showPlayEffectBody(card, onDone) {
 // opts.arts: アーツ進化（デュアルカード BT26-056 等）の演出。通常の進化と見分けられるよう、金色で
 // 「ARTS EVOLUTION」と出し、カードを2回転させて光の輪を広げる
 export function showEvolveEffect(cost, baseName, baseCard, evolvedCard, onDone0, opts) {
-  try { window._sfx && window._sfx('evolve'); } catch (_) {} // 効果音（js/audio.js）
+  // 効果音（js/audio.js）: Lv.6以上への進化（★ MEGA EVOLUTION ★）とアーツ進化だけ
+  try { if (((opts && opts.arts) || parseInt(evolvedCard && evolvedCard.level, 10) >= 6) && window._sfx) window._sfx('megaEvolve'); } catch (_) {}
   _evoOverlayRun((end) => _showEvolveEffectBody(cost, baseName, baseCard, evolvedCard, () => { end(); onDone0 && onDone0(); }, opts));
 }
 function _showEvolveEffectBody(cost, baseName, baseCard, evolvedCard, onDone, opts) {
@@ -9292,7 +9293,8 @@ function _clashFinishSync(hint, cb) {
 // ----- バトル結果演出 -----
 
 export function showBattleResult(text, color, sub, callback, oppText, oppColor) {
-  try { window._sfx && window._sfx('clash'); } catch (_) {} // 効果音（js/audio.js）
+  // 効果音（js/audio.js）: 結果の文で分ける（勝ち／負け・両者消滅／回避）
+  try { const _rt = String(text || ''); const _rn = /Win|撃破|突破/.test(_rt) ? 'resultWin' : /Lost|両者/.test(_rt) ? 'resultLose' : /回避|ジャミング/.test(_rt) ? 'resultSave' : ''; if (_rn && window._sfx) window._sfx(_rn); } catch (_) {}
   _closeRemoteConfirm();
   // VS画面の押し合いが続いていれば、先に決着の演出を見せる
   if (_clashPending) { _clashFinishSync(text, () => showBattleResult(text, color, sub, callback, oppText, oppColor)); return; }

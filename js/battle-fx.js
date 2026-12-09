@@ -834,13 +834,14 @@ export function fxAppGattai(baseCard, partnerCards, resultCard, cost, callback) 
   document.body.appendChild(overlay);
 
   cardEls.forEach((el, i) => {
-    setTimeout(() => { el.style.opacity = '1'; el.style.transform = 'translateX(0)'; }, 300 + i * 300);
+    setTimeout(() => { el.style.opacity = '1'; el.style.transform = 'translateX(0)'; try { window._sfx && window._sfx('apCard'); } catch (_) {} }, 300 + i * 300); // 効果音: カードが並ぶ
   });
   plusEls.forEach((plus, i) => {
     setTimeout(() => { plus.style.opacity = '1'; }, 900 + i * 300);
   });
   const convergeDelay = 900 + plusEls.length * 300 + 1000;
   setTimeout(() => {
+    try { window._sfx && window._sfx('apConverge'); } catch (_) {} // 効果音: 回って集まる
     cardEls.forEach((el, i) => {
       el.style.transition = 'all 1s ease';
       const dir = i % 2 === 0 ? 1 : -1;
@@ -851,6 +852,7 @@ export function fxAppGattai(baseCard, partnerCards, resultCard, cost, callback) 
   }, convergeDelay);
   const resultDelay = convergeDelay + 1400;
   setTimeout(() => {
+    try { window._sfx && window._sfx('apResult'); } catch (_) {} // 効果音: 合体
     container.innerHTML = '';
     container.style.flexDirection = 'column';
     const result = makeCard(resultCard, '_apResult');
@@ -870,7 +872,7 @@ export function fxAppGattai(baseCard, partnerCards, resultCard, cost, callback) 
 // =====================================================
 
 export function fxJogressEvolve(card1, card2, resultCard, callback) {
-  try { window._sfx && window._sfx('evolve'); } catch (_) {} // 効果音（js/audio.js）
+  try { window._sfx && window._sfx('megaEvolve'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.9);z-index:55000;display:flex;align-items:center;justify-content:center;flex-direction:column;';
 
@@ -1748,6 +1750,7 @@ export function getFxRunners() {
 // =====================================================
 // left / right: 進化元の2体（左＝上に重なる方） / result: 進化後のカード / cost: 進化コスト（null なら表示しない）
 export function fxJogressFusion(left, right, result, cost, callback) {
+  try { window._sfx && window._sfx('jogressStart'); } catch (_) {} // 効果音: 飛び込み・螺旋（js/audio.js）
   let _cbDone = false;
   const done = () => { if (_cbDone) return; _cbDone = true; try { callback && callback(); } catch (_) {} };
   if (typeof document === 'undefined' || !document.body) { done(); return; }
@@ -1909,6 +1912,7 @@ export function fxJogressFusion(left, right, result, cost, callback) {
 
   // ③ 衝突
   const collide = () => {
+    try { window._sfx && window._sfx('jogressCollide'); } catch (_) {} // 効果音: 衝突
     a.remove(); b.remove();
     const flash = document.createElement('div');
     flash.style.cssText = 'position:absolute;inset:0;background:#fff;animation:jfFlash 0.8s ease-out forwards;z-index:4;';
@@ -1938,6 +1942,7 @@ export function fxJogressFusion(left, right, result, cost, callback) {
 
   // ④ 魔法陣と光の柱 → 進化後のカード・タイトル
   const reveal = () => {
+    try { window._sfx && window._sfx('fusionReveal'); } catch (_) {} // 効果音: 進化後のカードが現れる
     phase = 'reveal';
     // 足元の魔法陣（傾けて回す）
     const circ = document.createElement('div');
@@ -2039,12 +2044,13 @@ export function fxDigixrossFusion(mats, result, cost, callback) {
     el.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
     el._x = x; el._y = y; el._col = col;
     stage.appendChild(el);
-    setTimeout(() => { el.style.opacity = '1'; el.style.transform = 'translateY(0) rotate(' + ((i - (n - 1) / 2) * 8) + 'deg)'; }, 120 + i * 140);
+    setTimeout(() => { el.style.opacity = '1'; el.style.transform = 'translateY(0) rotate(' + ((i - (n - 1) / 2) * 8) + 'deg)'; try { window._sfx && window._sfx('flip'); } catch (_) {} }, 120 + i * 140); // 素材が並ぶ音
     return el;
   });
   // ② X字に交差しながら中心へ（左右の素材が反対側をかすめてから中心に集まる）
   const t0 = performance.now() + 450 + n * 140;
   const DUR = 1100;
+  setTimeout(() => { try { window._sfx && window._sfx('dxCross'); } catch (_) {} }, 450 + n * 140); // 効果音: X字に交差しながら集まる
   const step = (now) => {
     const t = now - t0;
     if (t < 0) { requestAnimationFrame(step); return; }
@@ -2075,6 +2081,7 @@ export function fxDigixrossFusion(mats, result, cost, callback) {
   requestAnimationFrame(step);
   // ③ 合体: X の光・閃光・衝撃波・揺れ
   const burst = () => {
+    try { window._sfx && window._sfx('dxBurst'); } catch (_) {} // 効果音: 合体
     els.forEach(el => el.remove());
     const flash = document.createElement('div');
     flash.style.cssText = 'position:absolute;inset:0;background:#fff;animation:dxFlash 0.55s ease-out forwards;';
@@ -2120,6 +2127,7 @@ export function fxDigixrossFusion(mats, result, cost, callback) {
   };
   // ④ 1体のデジモンが現れる
   const reveal = () => {
+    try { window._sfx && window._sfx('fusionReveal'); } catch (_) {} // 効果音: 1体のデジモンが現れる
     const RW = Math.min(140, W * 0.32), RH = RW * 1.4;
     const res = face(result, '#ffb000', RW, RH);
     res.style.left = cx + 'px'; res.style.top = cy + 'px';
@@ -2271,6 +2279,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     setTimeout(() => { setT(atkEl, AT(-16, -5), '0.16s ease-out'); setT(defEl, AT(16, 5), '0.16s ease-out'); }, at);
     setTimeout(() => { setT(atkEl, AT(push, 7), '0.17s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -7), '0.17s cubic-bezier(.55,0,.9,.35)'); }, at + 170);
     setTimeout(() => {
+      try { window._sfx && window._sfx('clashHit'); } catch (_) {} // 効果音: ぶつかる・火花（js/audio.js）
       flashAt(ix, iy, 0.6 + power * 0.25); sparks(55 + power * 35, 0.8 + power * 0.3); ringsAt(ix, iy, ['#ffffff', '#ffd84a'], 50 + power * 20); shake('fcShakeS', 260);
       setT(atkEl, AT(-10, -2), '0.28s cubic-bezier(.2,.9,.3,1.3)'); setT(defEl, AT(10, 2), '0.28s cubic-bezier(.2,.9,.3,1.3)');
     }, at + 340);
@@ -2282,6 +2291,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
   setTimeout(() => { setT(atkEl, AT(push, 5), '0.18s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -5), '0.18s cubic-bezier(.55,0,.9,.35)'); }, T3 + 210);
   let glow = null, jitterTimer = null, holdStart = 0, pendingFinish = null, finished = false, _clashDimmed = false;
   setTimeout(() => {
+    try { window._sfx && window._sfx('clashBig'); } catch (_) {} try { window._sfx && window._sfx('clashHold'); } catch (_) {} // 効果音: 3回目の大きな衝突・押し合いの火花
     flashAt(ix, iy, 0.9); sparks(60, 1.3); ringsAt(ix, iy, ['#ffffff', '#ffd84a', '#ff6a00'], 70); shake('fcShake', 380);
     holdSpark = true; holdStart = performance.now();
     glow = el('position:absolute;left:' + ix + 'px;top:' + iy + 'px;width:120px;height:180px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,255,255,0.95) 0%,rgba(255,216,74,0.7) 35%,rgba(255,106,0,0) 70%);animation:fcGlow 0.22s ease-in-out infinite;');

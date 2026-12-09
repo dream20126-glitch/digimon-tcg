@@ -98,7 +98,12 @@ export function setOnlineHandlers(online, myKey, handlers = {}) {
 // ===== 演出: ターン開始オーバーレイ =====
 
 export function showYourTurn(text, sub, color, callback) {
-  try { window._sfx && window._sfx('turn'); } catch (_) {} // 効果音（js/audio.js）
+  // 効果音（js/audio.js）: 表示の文で分ける。自分のターン開始／相手のターン開始／ターン終了／相手のアタック
+  try {
+    const _tx = String(text || '');
+    const _nm = /ターン終了/.test(_tx) ? 'turnEnd' : /自分のターン開始/.test(_tx) ? 'turnStart' : /相手のターン/.test(_tx) ? 'oppTurnStart' : /アタック/.test(_tx) ? 'attack' : '';
+    if (_nm && window._sfx) window._sfx(_nm);
+  } catch (_) {}
   const overlay = document.getElementById('your-turn-overlay');
   const textEl = document.getElementById('your-turn-text');
   const subEl = document.getElementById('your-turn-sub');

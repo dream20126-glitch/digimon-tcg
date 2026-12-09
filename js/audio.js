@@ -4,7 +4,7 @@
 //  - 画面（.screen.active）に合わせて BGM を切り替える。「デジタルゲートオープン」の頭から対戦曲
 //  - 対戦中、どちらかのセキュリティが2枚以下になったら緊迫の曲に（どちらも3枚以上に戻ったら通常の曲に）
 //  - 対戦の曲は半分の音量にする（効果音が聞こえるように。ユーザーの音量設定とは別）
-//  - 効果音は window._sfx('play') のように各演出の頭で呼ぶ（ボタンの音は無し）
+//  - 効果音は window._sfx('draw') のように各演出の頭で呼ぶ（ボタン・フェイズの音は無し。登場/進化は特別演出だけ）
 //  - 音量・ミュートは画面の 🔊 ボタンで変えられる（端末に保存）。MusMus のクレジットはその中とログイン/トップ画面の右下
 // ブラウザは操作の前に音を鳴らせないので、最初のタップ／キー入力で鳴り始める。
 
@@ -512,19 +512,6 @@ const SFX = {
     nz(t, 'bandpass', 1200, 5500, 0.07, 1.3, o, 1.2, 0.2);
     nz(t + 0.055, 'highpass', 5000, 5000, 0.025, 0.35, o);
   },
-  // 登場: データが集まって実体化する
-  play(t, o) {
-    charge(t, 0.35, [64, 71], o, 0.6);
-    [76, 79, 83, 88, 91].forEach((m, i) => INST.glass(t + 0.05 + i * 0.05, m, 0.1, o, 1.6, i % 2 ? 0.4 : -0.4));
-    impact(t + 0.35, [52, 59, 64], o, 0.55);
-  },
-  // 進化: ためて、一気に決める
-  evolve(t, o) {
-    charge(t, 0.95, [64, 71, 76], o, 1.1);
-    for (let i = 0; i < 8; i++) INST.glass(t + 0.3 + i * 0.08, 72 + i * 3, 0.08, o, 0.9 + i * 0.1, i % 2 ? 0.5 : -0.5);
-    impact(t + 0.95, [40, 52, 59, 64, 71], o, 1.1);
-    [88, 91, 95, 100].forEach((m, i) => INST.bell(t + 1.0 + i * 0.06, m, 0.5, o, 0.9));
-  },
   option(t, o) {
     [84, 91, 96, 103].forEach((m, i) => INST.bell(t + i * 0.06, m, 0.6, o, 1.1));
     nz(t, 'highpass', 5000, 9000, 0.5, 0.05, o);
@@ -544,7 +531,6 @@ const SFX = {
     [0, 0.15].forEach((d) => { sweep(t + d, 'square', 1480, 1480, 0.09, 0.05, o); sweep(t + d, 'square', 1975, 1975, 0.09, 0.03, o); });
     charge(t + 0.3, 0.25, [71, 76], o, 0.5);
   },
-  clash(t, o) { impact(t, [40, 47, 52], o, 1); },
   // 消滅: データが崩れて消える
   destroy(t, o) {
     for (let i = 0; i < 9; i++) INST.blip(t + i * 0.035, 1600 - i * 150 + Math.random() * 200, o, 2.2, Math.random() * 1.2 - 0.6);
@@ -553,18 +539,132 @@ const SFX = {
     chain([s, lp(t, 3000, 200, 0.5, 4), envGain(t, 0.08, 0.005, 0.55, 0.0001, 0.01, 0.05)], o);
     INST.sub(t + 0.05, 31, 0.6, o, 1);
   },
-  turn(t, o) {
-    INST.supersaw(t, [64, 71, 76], 0.14, o, 1.3, { f0: 6000, f1: 2500 });
-    INST.supersaw(t + 0.16, [66, 73, 78], 0.5, o, 1.4, { f0: 7000, f1: 1800, sustain: 0.6, release: 0.4 });
-    INST.kick(t + 0.16, o, 0.7);
+  // ===== ターン =====
+  // 自分のターン開始「さあ、始まり！」: 上がる風切り → 2段の和音のファンファーレ ＋ 光の粒
+  turnStart(t, o) {
+    nz(t, 'bandpass', 400, 6000, 0.28, 0.35, o, 1.2);
+    INST.supersaw(t + 0.24, [62, 66, 69, 74], 0.14, o, 1.4, { f0: 6500, f1: 3000 });
+    INST.supersaw(t + 0.42, [67, 71, 74, 79], 0.75, o, 1.6, { f0: 8000, f1: 2200, fdur: 0.8, sustain: 0.65, release: 0.5 });
+    INST.lead(t + 0.42, 79, 0.2, o, 1.1); INST.lead(t + 0.62, 86, 0.55, o, 1.1);
+    INST.kick(t + 0.42, o, 0.8); INST.crash(t + 0.42, o, 0.7);
+    [86, 91, 95, 98, 103].forEach((m, i) => INST.glass(t + 0.5 + i * 0.05, m, 0.1, o, 1.2, i % 2 ? 0.5 : -0.5));
   },
+  // 相手のターン開始: 低く身構える（短調の和音・低い音）
+  oppTurnStart(t, o) {
+    nz(t, 'bandpass', 300, 3000, 0.25, 0.3, o, 1.2);
+    INST.supersaw(t + 0.22, [62, 65, 69], 0.14, o, 1.3, { f0: 4000, f1: 1500 });
+    INST.supersaw(t + 0.4, [58, 62, 65, 70], 0.8, o, 1.4, { f0: 3500, f1: 900, fdur: 0.8, sustain: 0.6, release: 0.5 });
+    INST.sub(t + 0.4, 34, 0.8, o, 1); INST.kick(t + 0.4, o, 0.8);
+  },
+  // ターン終了「おしまい」: 光の粒が下りていき、やわらかい和音で落ち着く
+  turnEnd(t, o) {
+    nz(t, 'bandpass', 5000, 500, 0.4, 0.5, o, 1.2);
+    [91, 88, 84, 79, 76].forEach((m, i) => INST.glass(t + i * 0.07, m, 0.12, o, 2.4, i % 2 ? 0.4 : -0.4));
+    INST.supersaw(t + 0.32, [60, 64, 67, 72], 0.9, o, 1.9, { attack: 0.03, f0: 2500, f1: 500, fdur: 1.0, sustain: 0.5, release: 0.6 });
+    INST.bell(t + 0.32, 84, 0.8, o, 1.4);
+  },
+  // ===== 特別演出（Lv.6以上の登場・進化、アーツ進化、ジョグレス、デジクロス、アプ合体）=====
+  // Lv.6以上・アーツの進化: 回って消える間にため（0.7秒）→ 閃光で一気に決める → 勝ちどきの和音と鐘
+  megaEvolve(t, o) {
+    charge(t, 0.7, [64, 71, 76], o, 1.2);
+    for (let i = 0; i < 8; i++) INST.glass(t + 0.15 + i * 0.065, 76 + i * 2, 0.08, o, 0.9 + i * 0.1, i % 2 ? 0.5 : -0.5);
+    impact(t + 0.7, [40, 52, 59, 64, 71], o, 1.15);
+    INST.supersaw(t + 0.82, [64, 68, 71, 76, 80], 1.4, o, 1.3, { attack: 0.08, f0: 6000, f1: 2500, fdur: 1.4, sustain: 0.7, release: 0.8 });
+    [88, 92, 95, 100].forEach((m, i) => INST.bell(t + 0.85 + i * 0.07, m, 0.6, o, 0.9));
+  },
+  // Lv.6以上の登場: 光が集まって実体化 → 堂々とした和音
+  megaAppear(t, o) {
+    charge(t, 0.4, [64, 71], o, 0.8);
+    [76, 79, 83, 88, 91, 95].forEach((m, i) => INST.glass(t + 0.05 + i * 0.05, m, 0.1, o, 1.5, i % 2 ? 0.4 : -0.4));
+    impact(t + 0.4, [40, 52, 59, 64], o, 0.9);
+    INST.supersaw(t + 0.5, [59, 64, 68, 71, 76], 1.2, o, 1.2, { attack: 0.06, f0: 5000, f1: 2000, fdur: 1.2, sustain: 0.65, release: 0.7 });
+  },
+  // ジョグレス ① 2体が左右から飛び込む ② 螺旋で近づく（上がっていく音と稲妻）。③④ は collide / reveal で鳴らす
+  jogressStart(t, o) {
+    nz(t, 'bandpass', 500, 5000, 0.55, 1.1, o, 1.1, -0.8);
+    nz(t + 0.1, 'bandpass', 500, 5000, 0.55, 1.1, o, 1.1, 0.8);
+    charge(t + 0.8, 1.9, [62, 69, 74], o, 1.9);
+    for (let i = 0; i < 9; i++) {
+      const z = t + 1.15 + i * 0.17 + Math.random() * 0.06;
+      nz(z, 'highpass', 3000 + Math.random() * 3000, 1500, 0.06, 0.6, o, 1, Math.random() * 1.6 - 0.8);
+      sweep(z, 'square', 2400 - i * 120, 700, 0.06, 0.07, o);
+    }
+  },
+  // ジョグレス ③ 衝突: 大きな閃光と衝撃
+  jogressCollide(t, o) {
+    impact(t, [36, 48, 55, 60, 67], o, 1.3);
+    INST.sub(t, 28, 1.2, o, 1.3);
+    nz(t + 0.05, 'bandpass', 8000, 400, 0.9, 0.25, o, 0.8);
+  },
+  // 合体の結果が現れる（ジョグレス ④・デジクロス・アプ合体）: 魔法陣の鐘と金色の和音
+  fusionReveal(t, o) {
+    [76, 79, 83, 88, 91, 95, 100].forEach((m, i) => INST.bell(t + i * 0.06, m, 0.6, o, 0.9));
+    INST.supersaw(t + 0.1, [64, 68, 71, 76, 80], 1.8, o, 1.3, { attack: 0.25, f0: 6000, f1: 3000, fdur: 1.8, sustain: 0.8, release: 1.0 });
+    INST.sub(t + 0.1, 40, 1.4, o, 0.8);
+    nz(t, 'highpass', 6000, 9000, 1.2, 0.06, o);
+  },
+  // デジクロス ② X字に交差しながら集まる（左右から交差する風切り＋上がる音）
+  dxCross(t, o) {
+    nz(t, 'bandpass', 600, 6000, 1.1, 0.9, o, 1.1, -0.7);
+    nz(t + 0.05, 'bandpass', 600, 6000, 1.1, 0.9, o, 1.1, 0.7);
+    charge(t, 1.1, [64, 71], o, 1.7);
+  },
+  // デジクロス ③ 合体: X に切り裂く音 → 衝撃
+  dxBurst(t, o) {
+    nz(t, 'highpass', 9000, 1500, 0.12, 0.5, o, 1, -0.6);
+    nz(t + 0.06, 'highpass', 9000, 1500, 0.12, 0.5, o, 1, 0.6);
+    impact(t + 0.1, [38, 50, 57, 62, 69], o, 1.1);
+  },
+  // アプ合体: カードが並ぶ（デジタルな「ポン」）→ 回って集まる → 合体
+  apCard(t, o) { INST.glass(t, 88, 0.1, o, 3.2); INST.glass(t + 0.04, 95, 0.1, o, 2); INST.blip(t + 0.02, 2600, o, 3); },
+  apConverge(t, o) {
+    charge(t, 1.3, [62, 69], o, 1.9);
+    for (let i = 0; i < 6; i++) nz(t + i * 0.2, 'bandpass', 800, 4000, 0.18, 0.55, o, 1.3, i % 2 ? 0.6 : -0.6);
+  },
+  apResult(t, o) { impact(t, [38, 50, 57, 62], o, 1); SFX.fusionReveal(t + 0.15, o); },
+  // ===== バトルの押し合い（火花） =====
+  // ぶつかる: 金属の「ガキン」＋火花のパチパチ
+  clashHit(t, o) {
+    const g = envGain(t, 0.12, 0.001, 0.35, 0.0001, 0.01, 0.05);
+    [1180, 1730, 2650].forEach((f) => osc('triangle', f, t, t + 0.4).connect(g)); g.connect(o);
+    nz(t, 'bandpass', 3500, 1200, 0.08, 0.45, o, 0.9);
+    INST.kick(t, o, 0.7);
+    for (let i = 0; i < 7; i++) nz(t + 0.03 + Math.random() * 0.25, 'highpass', 6000, 6000, 0.012, 0.2 + Math.random() * 0.15, o, 1, Math.random() * 1.6 - 0.8);
+  },
+  // 3回目の大きくぶつかる音
+  clashBig(t, o) {
+    SFX.clashHit(t, o);
+    impact(t, [40, 47, 52], o, 0.8);
+    for (let i = 0; i < 10; i++) nz(t + 0.05 + Math.random() * 0.45, 'highpass', 6000, 6000, 0.012, 0.25, o, 1, Math.random() * 1.6 - 0.8);
+  },
+  // 押し合い: 電気がバチバチと擦れ合う（約1.2秒）
+  clashHold(t, o) {
+    const d = 1.2;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 2;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 13; const lg = ctx.createGain(); lg.gain.value = 500; lfo.connect(lg); lg.connect(f.frequency); lfo.start(t); lfo.stop(t + d + 0.1);
+    const g = envGain(t, 0.15, 0.05, 0.2, 0.8, d - 0.3, 0.25);
+    [78, 81].forEach((hz) => osc('sawtooth', hz, t, t + d + 0.3).connect(f));
+    chain([f, g], o);
+    for (let i = 0; i < 18; i++) nz(t + Math.random() * d, 'highpass', 5000, 5000, 0.012, 0.4 + Math.random() * 0.25, o, 1, Math.random() * 1.6 - 0.8);
+  },
+  // バトルの結果の表示
+  resultWin(t, o) {
+    [72, 76, 79, 84].forEach((m, i) => INST.supersaw(t + i * 0.06, [m], 0.1, o, 2.2, { f0: 7000, f1: 3000 }));
+    INST.supersaw(t + 0.26, [72, 76, 79, 84], 0.5, o, 2, { f0: 7000, f1: 2500, sustain: 0.6, release: 0.4 });
+    [88, 91, 96].forEach((m, i) => INST.glass(t + 0.3 + i * 0.05, m, 0.1, o, 2.2));
+  },
+  resultLose(t, o) {
+    sweep(t, 'sawtooth', 300, 90, 0.5, 0.05, o);
+    INST.supersaw(t + 0.05, [57, 60, 64], 0.6, o, 1.1, { attack: 0.02, f0: 1500, f1: 400, fdur: 0.6, sustain: 0.5, release: 0.4 });
+    INST.sub(t, 33, 0.6, o, 0.9);
+  },
+  resultSave(t, o) { [84, 91, 96].forEach((m, i) => INST.bell(t + i * 0.05, m, 0.6, o, 1.9)); nz(t, 'highpass', 5000, 8000, 0.4, 0.16, o); },
   // デジタルゲートオープン: ためて、開く
   gate(t, o) {
     charge(t, 0.7, [62, 69, 74], o, 0.9);
     impact(t + 0.7, [38, 50, 57, 62, 69], o, 0.9);
     for (let i = 0; i < 10; i++) INST.glass(t + 0.75 + i * 0.06, [86, 90, 93, 98][i % 4], 0.1, o, 1.3, i % 2 ? 0.6 : -0.6);
   },
-  phase(t, o) { sweep(t, 'sine', 880, 1320, 0.08, 0.05, o); },
   hatch(t, o) { [0, 0.07, 0.14].forEach((d, i) => sweep(t + d, 'sine', 300 + i * 200, 900 + i * 300, 0.08, 0.1, o)); INST.glass(t + 0.2, 88, 0.2, o, 1.2); },
   block(t, o) { sweep(t, 'triangle', 1800, 1650, 0.35, 0.1, o); sweep(t, 'square', 2600, 2400, 0.15, 0.03, o); INST.kick(t, o, 0.7); nz(t, 'highpass', 4000, 4000, 0.25, 0.06, o); },
   failed(t, o) { sweep(t, 'square', 300, 160, 0.25, 0.06, o); },

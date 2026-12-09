@@ -274,7 +274,7 @@ function renderMulliganPreview(animate) {
     // タップでカード詳細
     div.onclick = ((idx) => () => { if (window.showBCD) window.showBCD(idx, 'mulliganHand'); })(i);
     div.style.cursor = 'pointer';
-    if (animate) div.style.animation = `mulliganDeal 0.4s ease ${i * 0.15}s forwards`;
+    if (animate) { div.style.animation = `mulliganDeal 0.4s ease ${i * 0.15}s forwards`; setTimeout(() => { try { window._sfx && window._sfx('draw'); } catch (_) {} }, i * 150); } // 配る「シュッ」（js/audio.js）
     else { div.style.opacity = '1'; const inner = div.querySelector('.mulligan-card-inner'); if (inner) inner.style.transform = 'rotateY(180deg)'; }
     area.appendChild(div);
     cards.push(div);
@@ -285,6 +285,7 @@ function renderMulliganPreview(animate) {
       cards.forEach((div, i) => {
         const inner = div.querySelector('.mulligan-card-inner');
         if (inner) { inner.style.transition = `transform 0.5s ease ${i * 0.08}s`; inner.style.transform = 'rotateY(180deg)'; }
+        setTimeout(() => { try { window._sfx && window._sfx('flip'); } catch (_) {} }, i * 80); // めくる音（js/audio.js）
       });
       // 反転完了後にチュートリアルUI（ハイライト/グレーアウト）を再適用
       if (typeof window._tutorialReapplyUiControl === 'function') {
@@ -315,6 +316,7 @@ function animateSecuritySet(callback) {
     if ((bs._aiSecurityInitSeq || 0) === aiInitSeqAtStart && tempAiSec[count]) bs.ai.security.push(tempAiSec[count]);
     count++;
     renderAll();
+    try { window._sfx && window._sfx('draw'); } catch (_) {} // セキュリティを置く「シュッ」（js/audio.js）
     // セキュリティエリアにアニメーション
     ['pl', 'ai'].forEach(side => {
       const area = document.getElementById(side + '-sec-area'); if (!area) return;

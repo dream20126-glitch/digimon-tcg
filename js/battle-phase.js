@@ -142,7 +142,6 @@ export function showYourTurn(text, sub, color, callback) {
 // ===== 演出: フェーズアナウンス =====
 
 export function showPhaseAnnounce(text, color, callback) {
-  try { window._sfx && window._sfx('phase'); } catch (_) {} // 効果音（js/audio.js）
   const overlay = document.getElementById('phase-announce-overlay');
   const textEl = document.getElementById('phase-announce-text');
   const bar = document.getElementById('phase-highlight-bar');

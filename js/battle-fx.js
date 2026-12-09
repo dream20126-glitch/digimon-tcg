@@ -770,7 +770,7 @@ export function fxDeckOpen(cards, callback) {
     numLabel.innerText = (i + 1) + '枚目';
     slot.appendChild(numLabel);
     row.appendChild(slot);
-    setTimeout(() => { flipper.style.transform = 'rotateY(0)'; }, 800 + i * 500);
+    setTimeout(() => { flipper.style.transform = 'rotateY(0)'; setTimeout(() => { if (overlay.parentNode) { try { window._sfx && window._sfx('flip'); } catch (_) {} } }, 800 + i * 500); }, 800 + i * 500); // めくる音（js/audio.js）
   });
 
   overlay.appendChild(row);
@@ -1306,6 +1306,7 @@ export function fxLinkEffect(baseCard, linkCard, callback, cost, replacedCard) {
 // =====================================================
 
 export function fxSecurityAdd(card, callback) {
+  try { window._sfx && window._sfx('draw'); } catch (_) {} // セキュリティに置く「シュッ」（js/audio.js）
   // セキュリティへ加えるカードは秘匿情報なので裏向きで移動演出する
   fxCardMove(card || { name: 'カード' }, 'デッキ', 'セキュリティ', callback, true);
 }

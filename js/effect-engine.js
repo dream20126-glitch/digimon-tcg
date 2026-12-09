@@ -18877,6 +18877,21 @@ function _resolveStepConditionGate(step) {
   // 進化元の絞り込みで、効果の対象の性質ではない。全体を発動条件として先に判定する（ディルビットモン P-090「自分のデジモン1体を
   // アクティブにする」で、cond_name:アンゴラモン が対象の絞り込みに残り、名前がアンゴラモンのデジモンしか選べず何も起きなかった）
   if (all.some(c => c && (c.code === 'cond_evo_exists' || /^cond_evo_match_/.test(String(c.code || ''))))) return { gateSrc: step, stripped: strip(step) };
+  // 「〜を持つ自分のテイマーがいるなら」（cond_exists@own_tamer ＋ 兄弟の属性条件）のように、いるかを見る陣営・種類が効果の対象
+  // （相手のデジモン等）と違うなら、対象の絞り込みにはならないので全体を発動条件として先に判定する（レナモン P-252「『氷雪型』の
+  // 記述があるか特徴『アリシオン』を持つ自分のテイマーがいるなら、相手のデジモン1体の進化元を〜」で、相手のデジモン1体ずつに
+  // 「自分のテイマーがいるか」を当てはめてしまい「対象がいません」になっていた）
+  {
+    const _tgtS = String(step.target || '');
+    const _tSide = /^own/.test(_tgtS) ? 'own' : /^(opponent|opp)/.test(_tgtS) ? 'opp' : '';
+    const _tTamer = /_tamer(:|$)/.test(_tgtS);
+    const _exC = all.filter(c => c && c.code === 'cond_exists');
+    if (_tSide && _exC.length > 0 && _exC.every((c) => {
+      const s = String(c.subject || '');
+      const sSide = /^own/.test(s) ? 'own' : /^opp/.test(s) ? 'opp' : '';
+      return !!sSide && (sSide !== _tSide || /tamer/.test(s) !== _tTamer);
+    })) return { gateSrc: step, stripped: strip(step) };
+  }
   if (STEP_GATE_ACTIONS.has(step.action)) {
     if (step.action === 'grant_keyword' || step.action === 'grant_keyword_to') {
       const t = String(step.target || '');

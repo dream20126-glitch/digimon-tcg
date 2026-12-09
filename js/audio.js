@@ -257,8 +257,8 @@ const SONGS = {
     pad: true, delay: { beats: 0.75, fb: 0.3, wet: 0.2 },
     drums: { kick: 'x.........x.....', snare: '........x.......', hat: '..x...x...x...x.' }, drumVel: 0.45,
   },
-  // 対戦: MusMus-BGM-194「聖戦のオブスキュラ」
-  battle: { file: 'audio/MusMus-BGM-194.mp3', level: 0.75, resume: true },
+  // 対戦: MusMus-BGM-045「Edge of the galaxy」（12/9 194 から差し替え。194 は歌入りのため）
+  battle: { file: 'audio/MusMus-BGM-045.mp3', level: 0.75, resume: true },
   // 対戦・緊迫（どちらかのセキュリティが2枚以下）: MusMus-BGM-069
   tense: { file: 'audio/MusMus-BGM-069.mp3', level: 0.75 },
 };

@@ -551,6 +551,19 @@ function onRemoteCommand(cmd) {
           sendStateSync();
           break;
         }
+        // 相手の効果でテイマーをデッキに戻された（「相手のテイマー1体をデッキの下に戻す」ヘクセブラウモン EX7-023）:
+        // テイマーは持ち主のデッキの上/下へ、下のカード・リンクカードはトラッシュへ
+        if (tamer && cmd.reason === 'return_deck') {
+          _ta.splice(_tIdx, 1);
+          if (tamer.stack) tamer.stack.forEach(s => { delete s._faceDown; bs.player.trash.push(s); });
+          if (tamer.linkedCards) tamer.linkedCards.forEach(s => bs.player.trash.push(s));
+          tamer.stack = []; tamer.linkedCards = []; tamer.buffs = []; tamer._permEffects = {}; tamer.suspended = false;
+          if (cmd.top) bs.player.deck.unshift(tamer); else bs.player.deck.push(tamer);
+          addLog('🔄 「' + tamer.name + '」（テイマー）がデッキの' + (cmd.top ? '上' : '下') + 'に戻された');
+          renderAll();
+          sendStateSync();
+          break;
+        }
         if (tamer) {
           _ta.splice(_tIdx, 1);
           bs.player.trash.push(tamer);

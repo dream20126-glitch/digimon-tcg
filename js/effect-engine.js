@@ -27026,19 +27026,29 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (ctx.bs) { ctx.bs._lastActionCount = 0; ctx.bs._lastActionCards = []; }
         const _rdConds = step.condition ? parseRecipeCondition(step.condition) : [];
         const _rdCondSide = ctx.side === 'player' ? 'ai' : 'player';
+        // 対象の種類: 「相手のテイマー」（opponent_tamer）はテイマーだけ、「相手のデジモン/テイマー」（opponent_card ＋ 種類の条件）は両方。
+        // 以前はバトルエリアだけを見ていて、ヘクセブラウモン EX7-023「相手のテイマー1体をデッキの下に戻す」でデジモンを選べてしまった
+        const _rdKind = (/^(?:opponent|opp)(_tamer|_card|_digimon)?(?::|$)/.exec(_rdTStr) || [])[1] || '';
+        const _rdWantTamer = _rdKind === '_tamer' || ((_rdKind === '_card') && (!step.filter || _filterWantsTamer(step.filter))) || _filterWantsTamer(step.filter || null);
+        const _rdWantDigi = _rdKind !== '_tamer' && _filterWantsDigimon(step.filter || null);
+        const _rdOk = (c) => {
+          if (_rdConds.length > 0 && !checkConditions(_rdConds, c, ctx.bs, _rdCondSide)) return false;
+          if (step.filter && !cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card)) return false;
+          if (c.buffs && c.buffs.some(b => b.type === 'cant_return_deck')) return false;
+          if (_isImmuneToEffect(c, ctx)) return false;
+          return true;
+        };
         const _rdCands = [];
-        for (let i = 0; i < opponent.battleArea.length; i++) {
+        for (let i = 0; _rdWantDigi && i < opponent.battleArea.length; i++) {
           const c = opponent.battleArea[i];
           if (!c) continue;
-          if (_rdConds.length > 0 && !checkConditions(_rdConds, c, ctx.bs, _rdCondSide)) continue;
-          if (step.filter && !cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card)) continue;
-          if (c.buffs && c.buffs.some(b => b.type === 'cant_return_deck')) continue;
-          if (_isImmuneToEffect(c, ctx)) continue;
+          if (!_rdOk(c)) continue;
           _rdCands.push(i);
         }
         // 「最もLvの低い相手のデジモン」等（filter.lv_extreme 等）は候補がそろってから絞る（イーランモン EX12-034）
         if (step.filter) { const _rdExt = applyExtremeFilterIdxs(_rdCands, opponent.battleArea, step.filter); _rdCands.length = 0; _rdCands.push(..._rdExt); }
-        if (_rdCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
+        const _rdTamerCands = _rdWantTamer ? (opponent.tamerArea || []).filter((c) => c && _rdOk(c)) : [];
+        if (_rdCands.length === 0 && _rdTamerCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
         const _rdTop = step.position === 'top' || step.deck_top;
         // executeRecipeStep では opponentRowSide / uiColor が未定義のため、ここで構築する
         const _rdRowId = ctx.side === 'player' ? 'ai' : 'pl';
@@ -27074,6 +27084,51 @@ function executeRecipeStep(step, ctx, store, callback) {
                 { remoteFrom: '自分のバトルエリア', remoteTo: '自分の' + _rdDk }));
           });
         };
+        // テイマーを持ち主のデッキに戻す（下のカード・リンクカードはトラッシュ。オンラインは card_removed zone:'tamer' reason:'return_deck'）
+        const _rdReturnTamer = (c, doneCb) => {
+          const ti = (opponent.tamerArea || []).indexOf(c);
+          if (ti === -1) { doneCb && doneCb(); return; }
+          const _rdSideName = (ctx.bs && opponent === ctx.bs.player) ? 'player' : 'ai';
+          opponent.tamerArea.splice(ti, 1);
+          if (c.stack) c.stack.forEach(s => { delete s._faceDown; opponent.trash.push(s); });
+          if (c.linkedCards) c.linkedCards.forEach(s => opponent.trash.push(s));
+          c.stack = []; c.linkedCards = []; c.buffs = []; c.suspended = false;
+          if (_rdTop) opponent.deck.unshift(c); else opponent.deck.push(c);
+          if (ctx.bs) { ctx.bs._lastActionCount = (ctx.bs._lastActionCount || 0) + 1; ctx.bs._lastActionCards = (ctx.bs._lastActionCards || []).concat([c]); }
+          ctx.addLog('🔄 「' + c.name + '」（テイマー）を持ち主のデッキの' + (_rdTop ? '上' : '下') + 'に戻す');
+          if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
+            window._onlineSendCommand({ type: 'card_removed', zone: 'tamer', tamerIdx: ti, reason: 'return_deck', top: !!_rdTop, cardName: c.name || '' });
+          }
+          ctx.renderAll();
+          const _after = () => _deckIncreased(ctx, _rdSideName, () => doneCb && doneCb());
+          if (ctx.side !== 'player') { _after(); return; }
+          const _rdDk = 'デッキ' + (_rdTop ? '(上)' : '(下)');
+          _fxMoveSync(ctx, c, '相手のテイマーエリア', '相手の' + _rdDk, _after, { remoteFrom: '自分のテイマーエリア', remoteTo: '自分の' + _rdDk });
+        };
+        // テイマーも候補になるとき（相手のテイマー／相手のデジモン/テイマー）: 盤面からまとめて選び、1つずつ戻す
+        if (_rdWantTamer) {
+          const _rdEntries = [
+            ..._rdCands.map(i => ({ card: opponent.battleArea[i], own: false, zone: 'battleArea', idx: i })),
+            ..._rdTamerCands.map(c => ({ card: c, own: false, zone: 'tamerArea', idx: opponent.tamerArea.indexOf(c) })),
+          ];
+          const _rdTN = /:all$/.test(_rdTStr) ? _rdEntries.length : (() => { const m = /:(\d+)$/.exec(_rdTStr); return m ? parseInt(m[1], 10) : 1; })();
+          const _rdRun = (picked) => {
+            const list = (picked || []).filter(e => e && e.card);
+            let k = 0;
+            const next = () => {
+              if (k >= list.length) { ctx.renderAll(); callback(); return; }
+              const e = list[k++];
+              if ((opponent.tamerArea || []).includes(e.card)) { _rdReturnTamer(e.card, next); return; }
+              const i = opponent.battleArea.indexOf(e.card);
+              if (i === -1) { next(); return; }
+              _doReturnDeck(i, next);
+            };
+            next();
+          };
+          if (_rdTN >= _rdEntries.length && /:all$/.test(_rdTStr)) { _rdRun(_rdEntries); break; }
+          _pickSideTargets(_rdEntries, _rdTN, ctx, effectiveSide, false, '🎯 デッキの' + (_rdTop ? '上' : '下') + 'に戻す' + (_rdKind === '_tamer' ? 'テイマー' : 'カード') + 'を選んでください', _rdRun);
+          break;
+        }
         // 「相手のデジモン2体をデッキの下に戻す」（opponent:2。ガブモン-友情の絆-ACE LM-022）: 指定の数だけ選んで順に戻す。
         // 以前は1体だけ選んで終わっていた
         const _rdN = (() => { const m = /:(\d+)$/.exec(_rdTStr); return m ? parseInt(m[1], 10) : 1; })();

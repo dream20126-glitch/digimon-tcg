@@ -1,12 +1,12 @@
 // ===== ゲームの音楽・効果音（2026-12-09）=====
-// 曲も効果音も Web Audio でその場で鳴らす（音声ファイルなし・オリジナル）。
-//  - 画面（.screen.active）に合わせて BGM を切り替える: タイトル / メニュー / デッキ作成 / 対戦
-//  - 対戦中、どちらかのセキュリティが1枚以下になったら緊迫の曲に（3枚以上に戻ったら通常の曲に）
-//  - 効果音は window._sfx('play') のように各演出の頭で呼ぶ
-//  - 音量・ミュートは画面の 🔊 ボタンで変えられる（端末に保存）
+// タイトル（電子音）・デッキ作成の曲と効果音は Web Audio でその場で鳴らす（オリジナル）。
+// メニュー・対戦の準備・対戦・対戦（緊迫）は MusMus の曲（audio/ の mp3。SONGS の file）。
+//  - 画面（.screen.active）に合わせて BGM を切り替える。「デジタルゲートオープン」の頭から対戦曲
+//  - 対戦中、どちらかのセキュリティが2枚以下になったら緊迫の曲に（どちらも3枚以上に戻ったら通常の曲に）
+//  - 対戦の曲は半分の音量にする（効果音が聞こえるように。ユーザーの音量設定とは別）
+//  - 効果音は window._sfx('play') のように各演出の頭で呼ぶ（ボタンの音は無し）
+//  - 音量・ミュートは画面の 🔊 ボタンで変えられる（端末に保存）。MusMus のクレジットはその中とログイン/トップ画面の右下
 // ブラウザは操作の前に音を鳴らせないので、最初のタップ／キー入力で鳴り始める。
-// 12/9 2回目: ボタンの音は無し。タイトル＝デジタル空間、メニュー＝カードバトル、対戦＝白熱。残響（リバーブ）と
-// 厚い音（スーパーソウ）を足し、進化・登場・消滅等の効果音を作り直し、ドローに「シュッ」を付けた
 
 const STORE_KEY = 'dtcg-audio-v1';
 const settings = (() => {
@@ -239,33 +239,13 @@ const SONGS = {
     pad: true, glitch: true, delay: { beats: 0.75, fb: 0.5, wet: 0.4 },
     ambient: { density: 0.38, scale: [62, 64, 67, 69, 71, 74, 76, 79, 81, 83, 86, 88], chirpEvery: 2 },
   },
-  // メニュー: 参考（MusMus「dear Dragon」: 144BPM前後・Gマイナー・4つ打ち・少し明るめ・だんだん盛り上がる）の雰囲気で書き下ろし
-  // Aメロ8（ベルのモチーフ・アルペジオ。後半から手拍子）→ サビ8（勇ましいリード・クラッシュ）
-  menu: {
-    bpm: 144, bars: 16,
-    chords: [[43, [55, 58, 62]], [39, [55, 58, 63]], [34, [58, 62, 65]], [41, [57, 60, 65]], [43, [55, 58, 62]], [39, [55, 58, 63]], [36, [55, 60, 63]], [38, [54, 57, 62]],
-             [43, [55, 58, 62]], [39, [55, 58, 63]], [34, [58, 62, 65]], [41, [57, 60, 65]], [43, [55, 58, 62]], [39, [55, 58, 63]], [36, [55, 60, 63]], [38, [54, 57, 62]]],
-    lead: [
-      [[0, 79, 4], [6, 82, 2], [8, 86, 8]], [[0, 84, 8], [8, 82, 8]], [[0, 82, 4], [6, 86, 2], [8, 89, 8]], [[0, 84, 16]],
-      [[0, 79, 4], [6, 82, 2], [8, 86, 8]], [[0, 87, 8], [8, 86, 8]], [[0, 84, 4], [4, 82, 4], [8, 79, 8]], [[0, 78, 16]],
-      [[0, 74, 8], [8, 79, 8]], [[0, 82, 8], [8, 79, 4], [12, 77, 4]], [[0, 77, 6], [6, 74, 2], [8, 70, 8]], [[0, 72, 8], [8, 74, 4], [12, 77, 4]],
-      [[0, 79, 8], [8, 82, 4], [12, 84, 4]], [[0, 86, 8], [8, 84, 4], [12, 82, 4]], [[0, 84, 6], [6, 82, 2], [8, 79, 8]], [[0, 78, 8], [8, 81, 4], [12, 74, 4]],
-    ],
-    pad: true,
-    sections: [
-      { from: 0, to: 7, leadInst: 'bell', leadVel: 1.1,
-        arp: { pat: [0, 1, 2, 3, 2, 1, 3, 2], every: 1, oct: 12, inst: 'pluck', vel: 1.1 },
-        bass: { pat: 'x...x...x...x...', inst: 'bass', len: 3 },
-        drums: { kick: 'x...x...x...x...', hat: '..x...x...x...x.' } },
-      { from: 8, to: 15, leadInst: 'lead', leadVel: 1.1,
-        arp: { pat: [0, 1, 2, 3, 2, 1, 3, 2], every: 1, oct: 12, inst: 'pluck', vel: 1.2 },
-        stab: { pat: 'x..x..x...x..x..', vel: 0.7, f0: 4500, f1: 1200 },
-        bass: { pat: 'x.o.x.o.x.o.x.o.', inst: 'bass' },
-        drums: { kick: 'x...x...x...x...', clap: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', ohat: '..x...x...x...x.' } },
-    ],
-    fills: { 4: { clap: '....x.......x...' }, 5: { clap: '....x.......x...' }, 6: { clap: '....x.......x...' }, 7: { clap: '....x...x.x.x.xx' }, 15: { snare: '........x.x.xxxx' } },
-    crashBar: [8, 12], riserBar: [7, 15], subBar: [8], drumVel: 0.85, bassVel: 0.3, kickVel: 0.45, subVel: 0.35, padVel: 0.8, toneOct: 12, level: 1.35,
-  },
+  // ===== MusMus の曲（フリーBGM・音楽素材MusMus https://musmus.main.jp 。作曲 watson）=====
+  // 利用規約: BGM として使う・著作権表示をする（サウンド設定とログイン/トップ画面の端に表示）・素材として再配布しない
+  // （公開リポジトリに置くことは MusMus に確認済み 2026-12-09）。曲の中身は変えない（ループ・音量・フェードだけ）
+  // メニュー: MusMus-BGM-053「dear Dragon」
+  menu: { file: 'audio/MusMus-BGM-053.mp3', level: 0.75 },
+  // 対戦の準備（オンライン・AI 対戦のデッキ選び等）: MusMus-BGM-067「reflectable」
+  prep: { file: 'audio/MusMus-BGM-067.mp3', level: 0.75 },
   // デッキ作成: 考えごと用のゆったりした曲
   deck: {
     bpm: 88, bars: 4,
@@ -277,60 +257,10 @@ const SONGS = {
     pad: true, delay: { beats: 0.75, fb: 0.3, wet: 0.2 },
     drums: { kick: 'x.........x.....', snare: '........x.......', hat: '..x...x...x...x.' }, drumVel: 0.45,
   },
-  // 対戦: 白熱のバトルロック（参考: 232BPM前後・Gマイナー付近・ひずんだギターの壁・走るベース。メロディと和音はオリジナル）
-  // 24小節＝Aメロ8（刻み）→ サビ8（伸ばすコード・高いメロディ）→ 間奏8（ハーフテンポ・デジタルなアルペジオ・最後に盛り上げ）
-  battle: {
-    bpm: 232, bars: 24,
-    chords: [[43, [55, 58, 62]], [43, [55, 58, 62]], [39, [55, 58, 63]], [41, [57, 60, 65]], [43, [55, 58, 62]], [43, [55, 58, 62]], [39, [55, 58, 63]], [38, [54, 57, 62]],
-             [39, [55, 58, 63]], [41, [57, 60, 65]], [38, [54, 57, 62]], [43, [55, 58, 62]], [39, [55, 58, 63]], [41, [57, 60, 65]], [36, [55, 60, 63]], [38, [54, 57, 62]],
-             [43, [55, 58, 62]], [43, [55, 58, 62]], [39, [55, 58, 63]], [39, [55, 58, 63]], [36, [55, 60, 63]], [36, [55, 60, 63]], [38, [54, 57, 62]], [38, [54, 57, 62]]],
-    lead: [
-      [[0, 74, 4], [4, 72, 2], [6, 70, 2], [8, 74, 6], [14, 77, 2]], [[0, 79, 6], [6, 77, 2], [8, 74, 8]],
-      [[0, 75, 4], [4, 74, 2], [6, 72, 2], [8, 70, 4], [12, 72, 4]], [[0, 72, 8], [8, 74, 4], [12, 77, 4]],
-      [[0, 74, 4], [4, 72, 2], [6, 70, 2], [8, 74, 6], [14, 79, 2]], [[0, 82, 6], [6, 81, 2], [8, 79, 8]],
-      [[0, 79, 4], [4, 77, 2], [6, 75, 2], [8, 74, 4], [12, 72, 4]], [[0, 74, 8], [8, 78, 4], [12, 81, 4]],
-      [[0, 82, 8], [8, 79, 4], [12, 82, 4]], [[0, 84, 8], [8, 81, 4], [12, 77, 4]],
-      [[0, 81, 6], [6, 78, 2], [8, 74, 8]], [[0, 79, 12], [12, 82, 4]],
-      [[0, 86, 8], [8, 84, 4], [12, 82, 4]], [[0, 84, 8], [8, 81, 4], [12, 84, 4]],
-      [[0, 87, 6], [6, 86, 2], [8, 84, 4], [12, 82, 4]], [[0, 81, 8], [8, 78, 8]],
-      [], [], [], [], [[0, 79, 8], [8, 75, 8]], [[0, 84, 8], [8, 82, 8]], [[0, 81, 16]], [[0, 86, 8], [8, 90, 8]],
-    ],
-    leadInst: 'lead', leadVel: 1.1, bassVel: 0.42, kickVel: 0.7, subVel: 0.45, guitarLevel: 0.5,
-    sections: [
-      { from: 0, to: 7, guitar: { pat: 'X.x.x.x.x.x.x.x.', len: 2 }, bass: { pat: 'x.x.x.x.x.x.x.x.', inst: 'bass' },
-        drums: { kick: 'x.....x.x.....x.', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' } },
-      { from: 8, to: 15, guitar: { pat: 'X.......X.....x.', len: 7 }, bass: { pat: 'x.x.x.x.x.x.x.x.', inst: 'bass' },
-        arp: { pat: [0, 1, 2, 3], every: 2, oct: 24, inst: 'glass', vel: 0.8 },
-        drums: { kick: 'x...x...x...x...', snare: '....x.......x...', ohat: 'x.x.x.x.x.x.x.x.' } },
-      { from: 16, to: 23, guitar: { pat: 'X...............', len: 15 }, bass: { pat: 'x.......x.......', inst: 'bass', len: 6 },
-        arp: { pat: [0, 2, 1, 3, 2, 0, 3, 1], every: 1, oct: 24, inst: 'glass', vel: 1 },
-        drums: { kick: 'x.........x.....', snare: '........x.......', hat: 'x...x...x...x...' } },
-    ],
-    fills: { 7: { snare: '....x.....xxxxxx' }, 15: { snare: '....x...x.x.xxxx', tom: '' }, 22: { tom: '........x.x.x.x.' }, 23: { snare: 'x.x.x.x.xxxxxxxx' } },
-    crashBar: [0, 8, 10, 12, 14, 16], riserBar: [23], subBar: [0, 8, 16],
-  },
-  // 対戦・緊迫: 同じロックで、暗く速く（刻みとツーバスが止まらない）
-  tense: {
-    bpm: 240, bars: 8,
-    chords: [[43, [55, 58, 62]], [44, [56, 60, 63]], [43, [55, 58, 62]], [42, [54, 57, 60]],
-             [39, [55, 58, 63]], [38, [54, 57, 62]], [39, [55, 58, 63]], [38, [54, 57, 62]]],
-    lead: [
-      [[0, 67, 2], [2, 74, 2], [4, 75, 2], [6, 74, 2], [8, 67, 2], [10, 74, 2], [12, 75, 2], [14, 77, 2]],
-      [[0, 68, 2], [2, 75, 2], [4, 79, 4], [8, 75, 2], [10, 72, 2], [12, 68, 4]],
-      [[0, 67, 2], [2, 74, 2], [4, 75, 2], [6, 74, 2], [8, 67, 2], [10, 74, 2], [12, 75, 2], [14, 77, 2]],
-      [[0, 66, 4], [4, 69, 4], [8, 72, 4], [12, 78, 4]],
-      [[0, 75, 6], [6, 74, 2], [8, 75, 4], [12, 79, 4]], [[0, 78, 6], [6, 74, 2], [8, 69, 4], [12, 66, 4]],
-      [[0, 79, 4], [4, 82, 4], [8, 79, 2], [10, 75, 2], [12, 79, 4]], [[0, 78, 4], [4, 74, 4], [8, 78, 4], [12, 81, 4]],
-    ],
-    leadInst: 'lead', leadVel: 1.1, bassVel: 0.42, kickVel: 0.7, subVel: 0.45, guitarLevel: 0.5,
-    guitar: { pat: 'X.x.x.x.x.x.x.x.', len: 2 },
-    bass: { pat: 'x.x.x.x.x.x.x.x.', inst: 'bass' },
-    arp: { pat: [0, 3, 1, 3, 2, 3, 1, 3], every: 1, oct: 24, inst: 'glass', vel: 0.7 },
-    pad: true,
-    drums: { kick: 'x.x.x.x.x.x.x.x.', snare: '....x.......x...', ohat: 'x...x...x...x...' },
-    fills: { 3: { tom: '........x.x.xxxx' }, 7: { snare: '....x...x.x.xxxx' } },
-    crashBar: [0, 2, 4, 6], riserBar: [7], subBar: [0, 4],
-  },
+  // 対戦: MusMus-BGM-194「聖戦のオブスキュラ」
+  battle: { file: 'audio/MusMus-BGM-194.mp3', level: 0.75 },
+  // 対戦・緊迫（どちらかのセキュリティが2枚以下）: MusMus-BGM-069
+  tense: { file: 'audio/MusMus-BGM-069.mp3', level: 0.75 },
 };
 
 // ===== 曲の再生（先読みスケジューラ） =====
@@ -435,7 +365,7 @@ function fadeOutCur(sec = 0.6) {
 const _fileEls = {};
 function fileTrack(url) {
   if (_fileEls[url]) return _fileEls[url];
-  const el = new Audio(); el.src = url; el.loop = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+  const el = new Audio(); el.crossOrigin = 'anonymous'; el.preload = 'metadata'; el.src = url; el.loop = true;
   el.setAttribute('playsinline', '');
   const node = ctx.createMediaElementSource(el);
   const g = ctx.createGain(); node.connect(g);
@@ -648,6 +578,8 @@ const SCREEN_SONG = {
   'login-screen': 'title',
   'deck-start-screen': 'deck', 'deck-make-screen': 'deck', 'save-settings-screen': 'deck', 'save-finish-screen': 'deck',
   'battle-screen': 'battle',
+  // 対戦の準備（オンライン・AI 対戦のデッキ選び・ルーム）
+  'battle-mode-screen': 'prep', 'room-entrance-screen': 'prep', 'battle-lobby-screen': 'prep', 'battle-register-screen': 'prep', 'ai-battle-screen': 'prep',
 };
 // battleEnded: 勝敗が決まった（曲を止めてジングル）。secReady: セキュリティが配られた（配る前は0枚なので緊迫と判定しない）
 let battleEnded = false, tense = false, secReady = false, lastTurn = 0, prevScreen = '', gateBattle = false;
@@ -691,12 +623,13 @@ function watchBattle() {
   const sp = (bs.player.security || []).length, sa = (bs.ai.security || []).length;
   if (!secReady) { if (sp >= 3 && sa >= 3) secReady = true; else return; }
   const low = Math.min(sp, sa);
-  if (!tense && low <= 1) { tense = true; refresh(); }
+  // どちらかのセキュリティが2枚以下で緊迫の曲、どちらも3枚以上に戻ったら通常の曲
+  if (!tense && low <= 2) { tense = true; refresh(); }
   else if (tense && low >= 3) { tense = false; refresh(); }
 }
 
 // ===== 音量ボタン =====
-let btn = null, panel = null;
+let btn = null, panel = null, credit = null;
 function buildUi() {
   if (btn) return;
   const style = document.createElement('style');
@@ -708,6 +641,8 @@ function buildUi() {
     display:inline-flex;background:none;border-color:#00fbff55;color:#00fbffbb}
   #dtcg-audio-panel{position:fixed;left:8px;bottom:50px;z-index:60001;background:rgba(0,12,24,.96);border:1px solid #00fbff66;border-radius:10px;
     padding:12px 14px;color:#cfefff;font-size:12px;width:220px;box-shadow:0 0 16px rgba(0,251,255,.25);display:none}
+  #dtcg-bgm-credit{position:fixed;right:8px;bottom:6px;z-index:59999;font-size:10px;color:#7fa9b8;opacity:.8;display:none}
+  #dtcg-bgm-credit a{color:#7fdfff;text-decoration:none}
   #dtcg-audio-panel label{display:block;margin:6px 0 2px}
   #dtcg-audio-panel input[type=range]{width:100%}
   #dtcg-audio-panel .row{display:flex;gap:8px;margin-top:10px}
@@ -722,9 +657,14 @@ function buildUi() {
     <div style="font-weight:bold;color:#00fbff;margin-bottom:4px">🎵 サウンド設定</div>
     <label>BGM <span id="dtcg-bgm-v"></span></label><input type="range" id="dtcg-bgm" min="0" max="100">
     <label>効果音 <span id="dtcg-sfx-v"></span></label><input type="range" id="dtcg-sfx" min="0" max="100">
-    <div class="row"><button type="button" id="dtcg-mute"></button><button type="button" id="dtcg-close">閉じる</button></div>`;
+    <div class="row"><button type="button" id="dtcg-mute"></button><button type="button" id="dtcg-close">閉じる</button></div>
+    <div style="margin-top:10px;font-size:10px;color:#8fb8c8;line-height:1.5">BGM: フリーBGM・音楽素材MusMus<br><a href="https://musmus.main.jp" target="_blank" rel="noopener" style="color:#00fbff">https://musmus.main.jp</a></div>`;
   panel.addEventListener('click', (e) => e.stopPropagation());
   document.body.appendChild(btn); document.body.appendChild(panel);
+  credit = document.createElement('div');
+  credit.id = 'dtcg-bgm-credit';
+  credit.innerHTML = 'BGM: <a href="https://musmus.main.jp" target="_blank" rel="noopener">フリーBGM・音楽素材MusMus</a>';
+  document.body.appendChild(credit);
   const bgm = panel.querySelector('#dtcg-bgm'), se = panel.querySelector('#dtcg-sfx');
   bgm.value = Math.round(settings.bgm * 100); se.value = Math.round(settings.sfx * 100);
   bgm.addEventListener('input', () => { settings.bgm = bgm.value / 100; saveSettings(); applyVolumes(); syncUi(); });
@@ -752,6 +692,7 @@ function togglePanel(force) {
 function updateButtonPlace() {
   if (!btn) return;
   const inBattle = activeScreenId() === 'battle-screen';
+  if (credit) credit.style.display = ['login-screen', 'top-menu-screen'].includes(activeScreenId()) ? 'block' : 'none';
   const exitBtn = document.getElementById('exit-gate-btn');
   if (inBattle && exitBtn && exitBtn.parentElement) {
     if (btn.parentElement !== exitBtn.parentElement) exitBtn.parentElement.appendChild(btn);
@@ -764,8 +705,23 @@ function updateButtonPlace() {
 }
 
 // ===== 起動 =====
+let _primed = false;
+function primeFiles() {
+  if (_primed || !ctx) return;
+  _primed = true;
+  Object.values(SONGS).forEach((sg) => {
+    if (!sg.file) return;
+    const ft = fileTrack(sg.file);
+    if (cur && cur.file === ft) return;
+    ft.el.muted = true;
+    const p = ft.el.play();
+    const stop = () => { if (!(cur && cur.file === ft)) { try { ft.el.pause(); } catch (_) {} } ft.el.muted = false; };
+    if (p && p.then) p.then(stop, stop); else stop();
+  });
+}
 function unlock() {
   if (!ensureCtx()) return;
+  primeFiles();
   if (ctx.state !== 'running') ctx.resume().then(() => refresh()).catch(() => {});
   else refresh();
 }

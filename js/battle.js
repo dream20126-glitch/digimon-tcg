@@ -583,6 +583,8 @@ function showLoading() {
 }
 
 function showGateOpen(callback) {
+  // 「デジタルゲートオープン」が出る前に対戦曲へ切り替え、ゲートの効果音（js/audio.js。以前はマリガンの画面で切り替わっていた）
+  try { window._audioBattleStart && window._audioBattleStart(); } catch (_) {}
   const ov = document.createElement('div');
   ov.style.cssText = 'position:fixed;inset:0;z-index:45000;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#000;overflow:hidden;';
 

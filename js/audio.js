@@ -15,7 +15,9 @@ const settings = (() => {
 })();
 function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (_) {} }
 
-let ctx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null, reverb = null;
+let ctx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null, reverb = null, duck = null;
+// 対戦中は曲を下げて効果音を聞こえやすくする（ユーザーの音量設定とは別に掛ける）
+const BATTLE_DUCK = 0.5;
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 // 残響の元（減衰するノイズ）
@@ -47,8 +49,9 @@ function buildGraph(masterLevel) {
   const revOut = ctx.createGain(); revOut.gain.value = 1;
   const musicRev = ctx.createGain(); musicRev.gain.value = 0.22;
   const sfxRev = ctx.createGain(); sfxRev.gain.value = 0.32;
-  musicBus.connect(master); sfxBus.connect(master);
-  musicBus.connect(musicRev); sfxBus.connect(sfxRev); musicRev.connect(reverb); sfxRev.connect(reverb);
+  duck = ctx.createGain(); duck.gain.value = 1;
+  musicBus.connect(duck); duck.connect(master); sfxBus.connect(master);
+  duck.connect(musicRev); sfxBus.connect(sfxRev); musicRev.connect(reverb); sfxRev.connect(reverb);
   reverb.connect(revOut); revOut.connect(master);
   // 最後に音割れ止め（リミッター）
   const lim = ctx.createDynamicsCompressor();
@@ -408,7 +411,7 @@ function scheduleStep(st, step, t) {
 
 let timer = null;
 function tick() {
-  if (!ctx || !cur) return;
+  if (!ctx || !cur || cur.file) return;
   const sd = 60 / cur.song.bpm / 4;
   // 裏に回っていた等で遅れたら、まとめて鳴らさずに今から続ける
   if (cur.nextTime < ctx.currentTime - 0.05) cur.nextTime = ctx.currentTime + 0.05;
@@ -424,8 +427,20 @@ function fadeOutCur(sec = 0.6) {
   if (!cur || !ctx) return;
   const g = cur.out, t = ctx.currentTime;
   g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0.0001, t + sec);
-  setTimeout(() => { try { g.disconnect(); } catch (_) {} }, sec * 1000 + 2500);
+  const ft = cur.file;
+  setTimeout(() => { try { g.disconnect(); } catch (_) {} if (ft && !(cur && cur.file === ft)) { try { ft.el.pause(); } catch (_) {} } }, sec * 1000 + (ft ? 100 : 2500));
   cur = null;
+}
+// 音声ファイルの曲: 1曲ごとに <audio> を1つ作って使い回す（createMediaElementSource は1要素1回まで）
+const _fileEls = {};
+function fileTrack(url) {
+  if (_fileEls[url]) return _fileEls[url];
+  const el = new Audio(); el.src = url; el.loop = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+  el.setAttribute('playsinline', '');
+  const node = ctx.createMediaElementSource(el);
+  const g = ctx.createGain(); node.connect(g);
+  _fileEls[url] = { el, g };
+  return _fileEls[url];
 }
 function playSong(name) {
   if (!ctx || ctx.state !== 'running' || jinglePlaying) return;
@@ -433,6 +448,20 @@ function playSong(name) {
   const battleSwap = cur && (cur.name === 'battle' || cur.name === 'tense') && (name === 'battle' || name === 'tense');
   fadeOutCur(battleSwap ? 0.4 : 0.6);
   if (!name || !SONGS[name]) return;
+  const song = SONGS[name];
+  if (song.file) {
+    // ファイルの曲: 最初から（loopStart があればそこから）流してフェードイン
+    const ft = fileTrack(song.file);
+    const t = ctx.currentTime;
+    const outG = ctx.createGain(); outG.connect(musicBus);
+    outG.gain.setValueAtTime(0.0001, t); outG.gain.linearRampToValueAtTime(song.level || 1, t + 0.5);
+    try { ft.g.disconnect(); } catch (_) {}
+    ft.g.connect(outG);
+    try { ft.el.currentTime = 0; } catch (_) {}
+    const p = ft.el.play(); if (p && p.catch) p.catch((e) => console.warn('[audio] file play', e));
+    cur = { name, song, file: ft, out: outG };
+    return;
+  }
   cur = makeSongState(name, ctx.currentTime);
   startTimer();
 }
@@ -593,6 +622,12 @@ const SFX = {
     INST.supersaw(t + 0.16, [66, 73, 78], 0.5, o, 1.4, { f0: 7000, f1: 1800, sustain: 0.6, release: 0.4 });
     INST.kick(t + 0.16, o, 0.7);
   },
+  // デジタルゲートオープン: ためて、開く
+  gate(t, o) {
+    charge(t, 0.7, [62, 69, 74], o, 0.9);
+    impact(t + 0.7, [38, 50, 57, 62, 69], o, 0.9);
+    for (let i = 0; i < 10; i++) INST.glass(t + 0.75 + i * 0.06, [86, 90, 93, 98][i % 4], 0.1, o, 1.3, i % 2 ? 0.6 : -0.6);
+  },
   phase(t, o) { sweep(t, 'sine', 880, 1320, 0.08, 0.05, o); },
   hatch(t, o) { [0, 0.07, 0.14].forEach((d, i) => sweep(t + d, 'sine', 300 + i * 200, 900 + i * 300, 0.08, 0.1, o)); INST.glass(t + 0.2, 88, 0.2, o, 1.2); },
   block(t, o) { sweep(t, 'triangle', 1800, 1650, 0.35, 0.1, o); sweep(t, 'square', 2600, 2400, 0.15, 0.03, o); INST.kick(t, o, 0.7); nz(t, 'highpass', 4000, 4000, 0.25, 0.06, o); },
@@ -615,7 +650,7 @@ const SCREEN_SONG = {
   'battle-screen': 'battle',
 };
 // battleEnded: 勝敗が決まった（曲を止めてジングル）。secReady: セキュリティが配られた（配る前は0枚なので緊迫と判定しない）
-let battleEnded = false, tense = false, secReady = false, lastTurn = 0, prevScreen = '';
+let battleEnded = false, tense = false, secReady = false, lastTurn = 0, prevScreen = '', gateBattle = false;
 function resetBattleWatch() { battleEnded = false; tense = false; secReady = false; lastTurn = 0; }
 function activeScreenId() {
   const el = document.querySelector('.screen.active');
@@ -623,6 +658,7 @@ function activeScreenId() {
 }
 function songForScreen() {
   const id = activeScreenId();
+  if (gateBattle && id !== 'battle-screen') return 'battle';
   if (!id || id === '管理画面-screen' || /^admin|^tutorial-(flow|scenario)/.test(id)) return null;
   if (id === 'battle-screen') {
     if (battleEnded) return null;
@@ -632,10 +668,14 @@ function songForScreen() {
 }
 function refresh() {
   const id = activeScreenId();
-  // 対戦画面に入り直したら新しい対戦として見る
-  if (id === 'battle-screen' && prevScreen !== 'battle-screen') resetBattleWatch();
+  // 対戦画面に入り直したら新しい対戦として見る（ゲートオープンから鳴らしている対戦曲はそのまま続ける）
+  if (id === 'battle-screen' && prevScreen !== 'battle-screen') { resetBattleWatch(); gateBattle = false; }
   prevScreen = id;
-  playSong(songForScreen()); updateButtonPlace();
+  const name = songForScreen();
+  playSong(name);
+  // 対戦の曲のときだけ下げる
+  if (duck && ctx) duck.gain.setTargetAtTime((name === 'battle' || name === 'tense') ? BATTLE_DUCK : 1, ctx.currentTime, 0.3);
+  updateButtonPlace();
 }
 
 // 対戦中のセキュリティを見て、緊迫の曲に切り替える
@@ -741,14 +781,20 @@ function init() {
   setInterval(watchBattle, 700);
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return;
-    if (document.hidden) ctx.suspend().catch(() => {});
-    else ctx.resume().then(() => { if (cur) cur.nextTime = ctx.currentTime + 0.05; }).catch(() => {});
+    if (document.hidden) { ctx.suspend().catch(() => {}); if (cur && cur.file) { try { cur.file.el.pause(); } catch (_) {} } }
+    else ctx.resume().then(() => { if (cur) { cur.nextTime = ctx.currentTime + 0.05; if (cur.file) { const p = cur.file.el.play(); if (p && p.catch) p.catch(() => {}); } } }).catch(() => {});
   });
 }
 
 window._sfx = sfx;
 // 勝敗が決まったら対戦の曲を止めてジングル
+// 「デジタルゲートオープン」の演出の頭で呼ぶ: 対戦曲に切り替え、ゲートの効果音
+window._audioBattleStart = () => {
+  resetBattleWatch(); gateBattle = true;
+  setTimeout(() => { gateBattle = false; }, 30000);
+  refresh(); sfx('gate');
+};
 window._audioGameEnd = (type) => { battleEnded = true; playJingle(type === 'victory' ? 'victory' : 'defeat'); };
-window._audio = { playSong, sfx, settings, refresh, renderOffline, state: () => ({ ctx: ctx && ctx.state, song: cur && cur.name, tense, battleEnded, jingle: jinglePlaying }) };
+window._audio = { playSong, sfx, settings, refresh, renderOffline, state: () => ({ ctx: ctx && ctx.state, song: cur && cur.name, tense, battleEnded, jingle: jinglePlaying, duck: duck ? Math.round(duck.gain.value * 100) / 100 : null }) };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

@@ -5,6 +5,8 @@
 //  - 効果音は window._sfx('play') のように各演出の頭で呼ぶ
 //  - 音量・ミュートは画面の 🔊 ボタンで変えられる（端末に保存）
 // ブラウザは操作の前に音を鳴らせないので、最初のタップ／キー入力で鳴り始める。
+// 12/9 2回目: ボタンの音は無し。タイトル＝デジタル空間、メニュー＝カードバトル、対戦＝白熱。残響（リバーブ）と
+// 厚い音（スーパーソウ）を足し、進化・登場・消滅等の効果音を作り直し、ドローに「シュッ」を付けた
 
 const STORE_KEY = 'dtcg-audio-v1';
 const settings = (() => {
@@ -13,20 +15,37 @@ const settings = (() => {
 })();
 function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (_) {} }
 
-let ctx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null;
+let ctx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null, reverb = null;
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+// 残響の元（減衰するノイズ）
+function makeImpulse(sec, decay) {
+  const len = Math.floor(ctx.sampleRate * sec);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+  }
+  return buf;
+}
 function ensureCtx() {
   if (ctx) return ctx;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   ctx = new AC();
   const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
+  comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18;
   master = ctx.createGain(); master.gain.value = settings.muted ? 0 : 1;
   musicBus = ctx.createGain(); musicBus.gain.value = settings.bgm;
   sfxBus = ctx.createGain(); sfxBus.gain.value = settings.sfx;
-  musicBus.connect(master); sfxBus.connect(master); master.connect(comp); comp.connect(ctx.destination);
+  reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.4, 2.6);
+  const revOut = ctx.createGain(); revOut.gain.value = 1;
+  const musicRev = ctx.createGain(); musicRev.gain.value = 0.22;
+  const sfxRev = ctx.createGain(); sfxRev.gain.value = 0.32;
+  musicBus.connect(master); sfxBus.connect(master);
+  musicBus.connect(musicRev); sfxBus.connect(sfxRev); musicRev.connect(reverb); sfxRev.connect(reverb);
+  reverb.connect(revOut); revOut.connect(master);
+  master.connect(comp); comp.connect(ctx.destination);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -40,13 +59,13 @@ function applyVolumes() {
   sfxBus.gain.setTargetAtTime(settings.sfx, t, 0.05);
 }
 
-// ===== 音源 =====
+// ===== 音の部品 =====
 function envGain(t, peak, a, d, s, hold, r) {
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(peak, t + a);
-  g.gain.linearRampToValueAtTime(peak * s, t + a + d);
-  g.gain.setValueAtTime(peak * s, t + Math.max(a + d, hold));
+  g.gain.linearRampToValueAtTime(Math.max(0.0001, peak * s), t + a + d);
+  g.gain.setValueAtTime(Math.max(0.0001, peak * s), t + Math.max(a + d, hold));
   g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(a + d, hold) + r);
   return g;
 }
@@ -58,7 +77,7 @@ function osc(type, freq, t, end, detune) {
   return o;
 }
 function panner(p) {
-  if (!ctx.createStereoPanner) return null;
+  if (!p || !ctx.createStereoPanner) return null;
   const n = ctx.createStereoPanner(); n.pan.value = p; return n;
 }
 function chain(nodes, dest) {
@@ -67,146 +86,209 @@ function chain(nodes, dest) {
   list[list.length - 1].connect(dest);
   return list[0];
 }
+function lp(t, f0, f1, dur, q) {
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = q || 1;
+  f.frequency.setValueAtTime(f0, t);
+  if (f1 && f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  return f;
+}
+function noiseSrc(t, dur) {
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+  n.start(t, Math.random() * 0.5); n.stop(t + dur + 0.05);
+  return n;
+}
 
-// 楽器（out＝つなぐ先のゲイン）
+// ===== 楽器（out＝つなぐ先） =====
 const INST = {
+  // デジタルなリード（ノコギリ波2本＋ビブラート）
   lead(t, m, dur, out, vel = 1) {
     const end = t + dur;
-    const g = envGain(t, 0.11 * vel, 0.01, 0.08, 0.7, dur, 0.1);
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 2;
-    f.frequency.setValueAtTime(1200, t); f.frequency.linearRampToValueAtTime(3200, t + 0.04); f.frequency.exponentialRampToValueAtTime(1800, t + 0.3);
-    const o1 = osc('sawtooth', mtof(m), t, end + 0.1, -6), o2 = osc('square', mtof(m), t, end + 0.1, 7);
+    const g = envGain(t, 0.1 * vel, 0.01, 0.08, 0.75, dur, 0.12);
+    const f = lp(t, 1400, 0, 0, 2); f.frequency.linearRampToValueAtTime(3600, t + 0.03); f.frequency.exponentialRampToValueAtTime(2200, t + 0.3);
+    const o1 = osc('sawtooth', mtof(m), t, end + 0.15, -7), o2 = osc('sawtooth', mtof(m), t, end + 0.15, 7), o3 = osc('square', mtof(m - 12), t, end + 0.15);
+    const g3 = ctx.createGain(); g3.gain.value = 0.35; o3.connect(g3); g3.connect(f);
     o1.connect(f); o2.connect(f);
-    // 長い音には少しビブラート（デジタルなリード）
-    if (dur > 0.3) {
-      const lfo = ctx.createOscillator(); lfo.frequency.value = 5.5;
-      const lg = ctx.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(14, t + 0.35);
-      lfo.connect(lg); lg.connect(o1.detune); lg.connect(o2.detune);
-      lfo.start(t); lfo.stop(end + 0.15);
+    if (dur > 0.25) {
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 5.8;
+      const lg = ctx.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(16, t + 0.3);
+      lfo.connect(lg); lg.connect(o1.detune); lg.connect(o2.detune); lfo.start(t); lfo.stop(end + 0.2);
     }
     chain([f, g], out);
   },
   pluck(t, m, dur, out, vel = 1, pan = 0) {
-    const g = envGain(t, 0.055 * vel, 0.003, 0.12, 0.0001, 0.01, 0.05);
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 4;
-    f.frequency.setValueAtTime(3500, t); f.frequency.exponentialRampToValueAtTime(500, t + 0.15);
-    osc('square', mtof(m), t, t + 0.2).connect(f);
+    const g = envGain(t, 0.05 * vel, 0.002, 0.13, 0.0001, 0.01, 0.05);
+    const f = lp(t, 4200, 600, 0.16, 5);
+    osc('square', mtof(m), t, t + 0.22).connect(f);
     chain([f, g, panner(pan)], out);
+  },
+  // データの流れのような澄んだ音（タイトル用）
+  glass(t, m, dur, out, vel = 1, pan = 0) {
+    const g = envGain(t, 0.05 * vel, 0.003, 0.35, 0.0001, 0.01, 0.2);
+    osc('triangle', mtof(m), t, t + 0.6).connect(g);
+    const g2 = envGain(t, 0.015 * vel, 0.002, 0.15, 0.0001, 0.01, 0.1);
+    osc('sine', mtof(m + 19), t, t + 0.3).connect(g2);
+    const p = panner(pan); g.connect(p || out); g2.connect(p || out); if (p) p.connect(out);
   },
   bass(t, m, dur, out, vel = 1) {
     const end = t + dur;
-    const g = envGain(t, 0.2 * vel, 0.004, 0.08, 0.6, dur * 0.9, 0.05);
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 5;
-    f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.12);
+    const g = envGain(t, 0.19 * vel, 0.003, 0.07, 0.65, dur * 0.9, 0.05);
+    const f = lp(t, 1400, 280, 0.12, 6);
     osc('sawtooth', mtof(m), t, end).connect(f);
+    osc('square', mtof(m), t, end, 8).connect(f);
     const sub = osc('sine', mtof(m), t, end);
-    const sg = ctx.createGain(); sg.gain.value = 0.7; sub.connect(sg); sg.connect(g);
+    const sg = ctx.createGain(); sg.gain.value = 0.8; sub.connect(sg); sg.connect(g);
     chain([f, g], out);
+  },
+  sub(t, m, dur, out, vel = 1) {
+    const g = envGain(t, 0.3 * vel, 0.01, dur, 0.0001, 0.01, 0.1);
+    chain([osc('sine', mtof(m), t, t + dur + 0.2), g], out);
+  },
+  // 厚い和音（ノコギリ波3本ずつ）。stab＝短く、pad＝長く
+  supersaw(t, notes, dur, out, vel = 1, opt = {}) {
+    const a = opt.attack != null ? opt.attack : 0.005, r = opt.release != null ? opt.release : 0.12;
+    const g = envGain(t, (opt.peak || 0.035) * vel, a, opt.decay || 0.1, opt.sustain != null ? opt.sustain : 0.6, dur, r);
+    const f = lp(t, opt.f0 || 5000, opt.f1 || 900, opt.fdur || 0.25, opt.q || 1.2);
+    notes.forEach((m) => [-14, 0, 14].forEach((dt) => osc('sawtooth', mtof(m), t, t + dur + r + 0.1, dt + (Math.random() * 4 - 2)).connect(f)));
+    chain([f, g, panner(opt.pan)], out);
   },
   pad(t, notes, dur, out, vel = 1) {
-    const g = envGain(t, 0.035 * vel, 0.5, 0.2, 0.9, dur, 0.8);
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1100; f.Q.value = 0.7;
-    notes.forEach((m) => { osc('sawtooth', mtof(m), t, t + dur + 0.9, -9).connect(f); osc('sawtooth', mtof(m), t, t + dur + 0.9, 9).connect(f); });
-    chain([f, g], out);
+    INST.supersaw(t, notes, dur, out, vel, { attack: 0.6, decay: 0.3, sustain: 0.9, release: 1.0, f0: 1200, f1: 1200, peak: 0.022 });
   },
   bell(t, m, dur, out, vel = 1) {
-    const g = envGain(t, 0.09 * vel, 0.003, 0.6, 0.0001, 0.01, 0.6);
-    const car = osc('sine', mtof(m), t, t + 1.4);
-    const mod = osc('sine', mtof(m) * 3.5, t, t + 1.4);
-    const mg = ctx.createGain(); mg.gain.setValueAtTime(mtof(m) * 1.5, t); mg.gain.exponentialRampToValueAtTime(1, t + 0.8);
+    const g = envGain(t, 0.08 * vel, 0.003, 0.7, 0.0001, 0.01, 0.6);
+    const car = osc('sine', mtof(m), t, t + 1.6);
+    const mod = osc('sine', mtof(m) * 3.5, t, t + 1.6);
+    const mg = ctx.createGain(); mg.gain.setValueAtTime(mtof(m) * 1.4, t); mg.gain.exponentialRampToValueAtTime(1, t + 0.9);
     mod.connect(mg); mg.connect(car.frequency);
     chain([car, g], out);
   },
+  blip(t, f, out, vel = 1, pan = 0) {
+    const g = envGain(t, 0.025 * vel, 0.001, 0.03, 0.0001, 0.01, 0.01);
+    chain([osc('square', f, t, t + 0.06), g, panner(pan)], out);
+  },
   kick(t, out, vel = 1) {
-    const o = osc('sine', 150, t, t + 0.3);
-    o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-    const g = envGain(t, 0.55 * vel, 0.002, 0.25, 0.0001, 0.01, 0.05);
-    chain([o, g], out);
+    const o = osc('sine', 160, t, t + 0.35);
+    o.frequency.exponentialRampToValueAtTime(40, t + 0.13);
+    chain([o, envGain(t, 0.6 * vel, 0.002, 0.28, 0.0001, 0.01, 0.05)], out);
+    // アタックのクリック
+    chain([noiseSrc(t, 0.02), lp(t, 3000, 0, 0), envGain(t, 0.08 * vel, 0.001, 0.01, 0.0001, 0.01, 0.01)], out);
   },
   snare(t, out, vel = 1) {
-    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.start(t, Math.random() * 0.5); n.stop(t + 0.2);
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.8;
-    const g = envGain(t, 0.22 * vel, 0.001, 0.14, 0.0001, 0.01, 0.03);
-    chain([n, f, g], out);
-    const o = osc('triangle', 190, t, t + 0.1); o.frequency.exponentialRampToValueAtTime(120, t + 0.08);
-    const og = envGain(t, 0.12 * vel, 0.001, 0.07, 0.0001, 0.01, 0.02);
-    chain([o, og], out);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2000; f.Q.value = 0.7;
+    chain([noiseSrc(t, 0.2), f, envGain(t, 0.22 * vel, 0.001, 0.15, 0.0001, 0.01, 0.03)], out);
+    const o = osc('triangle', 200, t, t + 0.1); o.frequency.exponentialRampToValueAtTime(130, t + 0.08);
+    chain([o, envGain(t, 0.12 * vel, 0.001, 0.07, 0.0001, 0.01, 0.02)], out);
+  },
+  clap(t, out, vel = 1) {
+    [0, 0.011, 0.022].forEach((d, i) => {
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 1.2;
+      chain([noiseSrc(t + d, 0.15), f, envGain(t + d, (i === 2 ? 0.26 : 0.16) * vel, 0.001, i === 2 ? 0.16 : 0.012, 0.0001, 0.01, 0.02)], out);
+    });
   },
   hat(t, out, vel = 1, open = false) {
-    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.start(t, Math.random() * 0.5); n.stop(t + (open ? 0.3 : 0.06));
-    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7500;
-    const g = envGain(t, 0.06 * vel, 0.001, open ? 0.22 : 0.035, 0.0001, 0.01, 0.02);
-    chain([n, f, g], out);
+    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7800;
+    chain([noiseSrc(t, open ? 0.3 : 0.06), f, envGain(t, 0.055 * vel, 0.001, open ? 0.22 : 0.03, 0.0001, 0.01, 0.02)], out);
   },
   crash(t, out, vel = 1) {
-    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.start(t); n.stop(t + 1.6);
     const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 4500;
-    const g = envGain(t, 0.09 * vel, 0.002, 1.4, 0.0001, 0.01, 0.1);
-    chain([n, f, g], out);
+    chain([noiseSrc(t, 1.8), f, envGain(t, 0.08 * vel, 0.002, 1.6, 0.0001, 0.01, 0.1)], out);
   },
   tom(t, out, vel = 1, base = 200) {
     const o = osc('sine', base, t, t + 0.3); o.frequency.exponentialRampToValueAtTime(base * 0.45, t + 0.2);
-    const g = envGain(t, 0.3 * vel, 0.002, 0.22, 0.0001, 0.01, 0.04);
-    chain([o, g], out);
+    chain([o, envGain(t, 0.3 * vel, 0.002, 0.22, 0.0001, 0.01, 0.04)], out);
+  },
+  // 盛り上げ（ノイズが上がっていく）
+  riser(t, dur, out, vel = 1) {
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(9000, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09 * vel, t + dur); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.05);
+    chain([noiseSrc(t, dur + 0.1), f, g], out);
   },
 };
 
 // ===== 曲 =====
-// chords: 1小節ごとの和音（midi）。lead: 小節ごとの [開始16分, midi, 長さ16分]。drums: 16文字（x=鳴らす X=強く）
-const C = (...n) => n;
+// chords: 1小節ごとの [ルート, [和音]]。lead: 小節ごとの [開始16分, midi, 長さ16分]
+// 16文字のパターン: x=鳴らす（ベースは o=1オクターブ上）
 const SONGS = {
-  // タイトル: Aマイナー、壮大に始まるデジタル空間
+  // タイトル: デジタル空間（ゆっくり・広い和音・流れるデータ・こだま・小さなノイズ）
   title: {
-    bpm: 118, bars: 8,
-    chords: [C(57, 60, 64), C(53, 57, 60), C(60, 64, 67), C(55, 59, 62), C(57, 60, 64), C(53, 57, 60), C(55, 59, 62), C(52, 56, 59)],
+    bpm: 96, bars: 8,
+    chords: [[38, [57, 60, 64, 65]], [34, [53, 57, 62, 65]], [41, [57, 60, 64, 67]], [36, [55, 60, 64, 69]],
+             [38, [57, 60, 64, 65]], [34, [53, 57, 62, 65]], [31, [55, 58, 62, 65]], [33, [57, 61, 64, 67]]],
     lead: [
-      [[0, 69, 4], [4, 72, 4], [8, 76, 6], [14, 74, 2]], [[0, 72, 4], [4, 69, 4], [8, 65, 8]],
-      [[0, 67, 4], [4, 72, 4], [8, 76, 4], [12, 79, 4]], [[0, 79, 8], [8, 77, 4], [12, 74, 4]],
-      [[0, 81, 6], [6, 79, 2], [8, 76, 4], [12, 72, 4]], [[0, 77, 6], [6, 76, 2], [8, 72, 4], [12, 69, 4]],
-      [[0, 71, 4], [4, 74, 4], [8, 79, 4], [12, 83, 4]], [[0, 80, 8], [8, 76, 4], [12, 71, 4]],
+      [[0, 76, 6], [6, 74, 2], [8, 72, 8]], [[0, 74, 4], [4, 77, 4], [8, 81, 8]],
+      [[0, 79, 6], [6, 77, 2], [8, 76, 8]], [[0, 72, 12]],
+      [[0, 81, 6], [6, 79, 2], [8, 77, 4], [12, 76, 4]], [[0, 74, 8], [8, 77, 8]],
+      [[0, 74, 4], [4, 77, 4], [8, 82, 8]], [[0, 81, 8], [8, 73, 8]],
     ],
-    leadInst: 'lead', arp: [0, 1, 2, 3, 2, 1, 2, 3], arpOct: 12, arpEvery: 2, bassPat: 'x.......x.x.....', pad: true,
-    drums: { kick: 'x.........x.....', snare: '........x.......', hat: '..x...x...x...x.' }, crashBar: [0],
+    leadInst: 'bell', leadVel: 0.8,
+    arp: { pat: [0, 2, 1, 3, 2, 0, 3, 1], every: 1, oct: 24, inst: 'glass', vel: 0.9 },
+    bass: { pat: 'x...............', inst: 'sub', len: 15 },
+    pad: true, glitch: true, delay: { beats: 0.75, fb: 0.45, wet: 0.35 },
+    drums: { kick: 'x.........x.....', hat: '....x.......x...' }, drumVel: 0.5,
+    fills: { 4: { clap: '........x.......' }, 5: { clap: '........x.......' }, 6: { clap: '........x.......' }, 7: { clap: '........x.....x.' } },
+    riserBar: [7],
   },
-  // メニュー: 明るめで落ち着いた電子音
+  // メニュー: カードバトルの待合室（リズムのある和音・オクターブのベース・覚えやすいメロディ）
   menu: {
-    bpm: 100, bars: 8,
-    chords: [C(65, 69, 72, 76), C(67, 71, 74), C(64, 67, 71, 74), C(57, 60, 64, 67), C(62, 65, 69, 72), C(67, 71, 74, 77), C(60, 64, 67, 71), C(60, 64, 67)],
+    bpm: 124, bars: 8,
+    chords: [[45, [57, 60, 64]], [41, [57, 60, 65]], [48, [55, 60, 64]], [43, [55, 59, 62]],
+             [45, [57, 60, 64]], [41, [57, 60, 65]], [43, [55, 59, 62]], [40, [56, 59, 64]]],
     lead: [
-      [[0, 76, 4], [6, 79, 2], [8, 81, 8]], [[0, 79, 6], [6, 74, 2], [8, 71, 8]],
-      [[0, 74, 4], [4, 76, 4], [8, 79, 8]], [[0, 76, 12]],
-      [[0, 77, 4], [4, 81, 4], [8, 84, 8]], [[0, 83, 6], [6, 79, 2], [8, 74, 8]],
-      [[0, 76, 4], [4, 79, 4], [8, 83, 8]], [[0, 84, 12]],
+      [[0, 76, 3], [3, 76, 3], [6, 74, 2], [8, 72, 4], [12, 74, 4]], [[0, 76, 3], [3, 77, 3], [6, 76, 2], [8, 72, 8]],
+      [[0, 79, 3], [3, 79, 3], [6, 77, 2], [8, 76, 4], [12, 72, 4]], [[0, 74, 8], [8, 71, 4], [12, 74, 4]],
+      [[0, 81, 3], [3, 81, 3], [6, 79, 2], [8, 76, 4], [12, 79, 4]], [[0, 77, 3], [3, 76, 3], [6, 74, 2], [8, 72, 8]],
+      [[0, 74, 3], [3, 76, 3], [6, 79, 2], [8, 83, 8]], [[0, 80, 8], [8, 76, 4], [12, 71, 4]],
     ],
-    leadInst: 'bell', arp: [0, 2, 1, 3], arpOct: 0, arpEvery: 2, bassPat: 'x.....x.x.......', pad: true,
-    drums: { kick: 'x.......x.......', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' }, drumVel: 0.55,
+    leadInst: 'lead', leadVel: 0.75,
+    stab: { pat: 'x..x..x...x..x..', vel: 0.9, f0: 3500, f1: 700 },
+    arp: { pat: [0, 1, 2, 1], every: 2, oct: 12, inst: 'pluck', vel: 0.55 },
+    bass: { pat: 'x.o.x.o.x.o.x.o.', inst: 'bass' },
+    drums: { kick: 'x.....x...x.....', clap: '....x.......x...', hat: '..x...x...x...x.', ohat: '......x.......x.' }, drumVel: 0.8,
+    fills: { 7: { snare: '............xxxx' } }, crashBar: [0],
   },
   // デッキ作成: 考えごと用のゆったりした曲
   deck: {
     bpm: 88, bars: 4,
-    chords: [C(62, 65, 69, 72), C(67, 71, 74, 77), C(60, 64, 67, 71), C(57, 60, 64, 67)],
+    chords: [[38, [62, 65, 69, 72]], [43, [65, 67, 71, 74]], [36, [60, 64, 67, 71]], [33, [60, 64, 67, 69]]],
     lead: [[[8, 81, 4], [12, 79, 4]], [[0, 77, 8]], [[8, 76, 4], [12, 74, 4]], [[0, 72, 8]]],
-    leadInst: 'bell', leadVel: 0.7, arp: [0, 1, 2, 3, 1, 2], arpOct: 0, arpEvery: 2, bassPat: 'x.......x.......', pad: true,
+    leadInst: 'bell', leadVel: 0.7,
+    arp: { pat: [0, 1, 2, 3, 1, 2], every: 2, oct: 0, inst: 'pluck', vel: 0.8 },
+    bass: { pat: 'x.......x.......', inst: 'bass', len: 6 },
+    pad: true, delay: { beats: 0.75, fb: 0.3, wet: 0.2 },
     drums: { kick: 'x.........x.....', snare: '........x.......', hat: '..x...x...x...x.' }, drumVel: 0.45,
   },
-  // 対戦: Eマイナーで走る曲
+  // 対戦: 白熱バトル（16小節。後半は一段上がる）
   battle: {
-    bpm: 140, bars: 8,
-    chords: [C(64, 67, 71), C(60, 64, 67), C(62, 66, 69), C(59, 63, 66), C(64, 67, 71), C(60, 64, 67), C(57, 60, 64), C(59, 63, 66)],
+    bpm: 150, bars: 16,
+    chords: [[40, [64, 67, 71]], [36, [64, 67, 72]], [38, [62, 66, 69]], [35, [63, 66, 71]],
+             [40, [64, 67, 71]], [36, [64, 67, 72]], [45, [64, 69, 72]], [35, [63, 66, 71]],
+             [36, [64, 67, 72]], [38, [66, 69, 74]], [40, [67, 71, 76]], [40, [67, 71, 76]],
+             [36, [64, 67, 72]], [38, [66, 69, 74]], [35, [66, 71, 75]], [35, [66, 71, 75]]],
     lead: [
       [[0, 76, 3], [3, 79, 3], [6, 83, 2], [8, 81, 4], [12, 79, 2], [14, 78, 2]], [[0, 76, 6], [6, 72, 2], [8, 76, 2], [10, 79, 2], [12, 84, 4]],
       [[0, 81, 3], [3, 78, 3], [6, 74, 2], [8, 78, 2], [10, 81, 2], [12, 86, 4]], [[0, 83, 8], [8, 87, 4], [12, 86, 2], [14, 83, 2]],
       [[0, 88, 4], [4, 86, 2], [6, 83, 2], [8, 79, 4], [12, 83, 4]], [[0, 84, 4], [4, 83, 2], [6, 79, 2], [8, 76, 4], [12, 79, 4]],
       [[0, 81, 3], [3, 84, 3], [6, 88, 2], [8, 86, 2], [10, 84, 2], [12, 83, 4]], [[0, 83, 4], [4, 78, 4], [8, 75, 4], [12, 71, 4]],
+      [[0, 76, 4], [4, 79, 4], [8, 84, 4], [12, 79, 4]], [[0, 78, 4], [4, 81, 4], [8, 86, 4], [12, 81, 4]],
+      [[0, 83, 6], [6, 79, 2], [8, 78, 4], [12, 76, 4]], [[0, 79, 12], [12, 78, 2], [14, 79, 2]],
+      [[0, 84, 3], [3, 83, 3], [6, 79, 2], [8, 88, 8]], [[0, 86, 3], [3, 84, 3], [6, 81, 2], [8, 90, 8]],
+      [[0, 87, 4], [4, 86, 4], [8, 83, 4], [12, 87, 4]], [[0, 91, 8], [8, 90, 4], [12, 87, 4]],
     ],
-    leadInst: 'lead', arp: [0, 1, 2, 3, 2, 1, 0, 1], arpOct: 0, arpEvery: 1, bassPat: 'x.x.x.x.x.x.x.x.', bassOct: true, pad: false,
-    drums: { kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.' },
-    fills: { 7: { snare: '....x.......xxxx' } }, crashBar: [0, 4],
+    leadInst: 'lead',
+    stab: { pat: 'x..x..x...x.x...', vel: 1, f0: 6000, f1: 900, fromBar: 0 },
+    stab2: { pat: 'x.x.x..x.x.x..x.', vel: 1, f0: 7000, f1: 1200, fromBar: 8 },
+    arp: { pat: [0, 1, 2, 3, 2, 1, 0, 1], every: 1, oct: 12, inst: 'pluck', vel: 0.6 },
+    bass: { pat: 'x.xox.xox.xox.xo', inst: 'bass' },
+    drums: { kick: 'x...x...x...x...', clap: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', ohat: '..x...x...x...x.' },
+    fills: { 7: { snare: '........x.xxxxxx', tom: '' }, 15: { snare: '....x...xxxxxxxx', tom: '............xxxx' } },
+    crashBar: [0, 4, 8, 12], riserBar: [7, 15], subBar: [0, 8],
   },
   // 対戦・緊迫: 速く・暗く・止まらない
   tense: {
-    bpm: 152, bars: 8,
-    chords: [C(64, 67, 71), C(65, 69, 72), C(64, 67, 71), C(63, 66, 69), C(60, 64, 67), C(59, 63, 66), C(60, 64, 67), C(59, 63, 66)],
+    bpm: 160, bars: 8,
+    chords: [[40, [64, 67, 71]], [41, [65, 69, 72]], [40, [64, 67, 71]], [39, [63, 66, 69]],
+             [36, [64, 67, 72]], [35, [63, 66, 71]], [36, [64, 67, 72]], [35, [63, 66, 71]]],
     lead: [
       [[0, 76, 2], [2, 83, 2], [4, 84, 2], [6, 83, 2], [8, 76, 2], [10, 83, 2], [12, 84, 2], [14, 86, 2]],
       [[0, 77, 2], [2, 84, 2], [4, 88, 4], [8, 84, 2], [10, 81, 2], [12, 77, 4]],
@@ -215,45 +297,64 @@ const SONGS = {
       [[0, 84, 6], [6, 83, 2], [8, 84, 4], [12, 88, 4]], [[0, 87, 6], [6, 86, 2], [8, 83, 4], [12, 78, 4]],
       [[0, 88, 4], [4, 91, 4], [8, 88, 2], [10, 84, 2], [12, 88, 4]], [[0, 87, 4], [4, 83, 4], [8, 87, 4], [12, 90, 4]],
     ],
-    leadInst: 'lead', arp: [0, 3, 1, 3, 2, 3, 1, 3], arpOct: 12, arpEvery: 1, bassPat: 'xxxxxxxxxxxxxxxx', bassOct: false, pad: true,
-    drums: { kick: 'x..x..x.x..x..x.', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx' },
-    fills: { 3: { tom: '............xxxx' }, 7: { snare: '....x...x.x.xxxx' } }, crashBar: [0, 4],
+    leadInst: 'lead',
+    stab: { pat: 'x.x...x.x...x.x.', vel: 1, f0: 5000, f1: 700 },
+    arp: { pat: [0, 3, 1, 3, 2, 3, 1, 3], every: 1, oct: 12, inst: 'pluck', vel: 0.7 },
+    bass: { pat: 'xxxoxxxoxxxoxxxo', inst: 'bass' },
+    pad: true,
+    drums: { kick: 'x..x..x.x..x..x.', clap: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx', ohat: '..x...x...x...x.' },
+    fills: { 3: { tom: '............xxxx' }, 7: { snare: '....x...x.x.xxxx' } },
+    crashBar: [0, 4], riserBar: [7], subBar: [0, 4],
   },
 };
 
 // ===== 曲の再生（先読みスケジューラ） =====
 let cur = null;          // { name, song, step, nextTime, gain }
-let wantName = null;     // 今流したい曲
 let jinglePlaying = false;
+const hash = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
 
 function scheduleStep(st, step, t) {
   const song = st.song, out = st.gain;
   const sd = 60 / song.bpm / 4;
   const bar = Math.floor(step / 16), s = step % 16;
-  const chord = song.chords[bar % song.chords.length];
+  const [root, tones] = song.chords[bar % song.chords.length];
   const dv = song.drumVel || 1;
   const fill = (song.fills && song.fills[bar]) || {};
-  const pat = (k) => fill[k] || (song.drums && song.drums[k]) || '';
+  const pat = (k) => (fill[k] != null ? fill[k] : (song.drums && song.drums[k])) || '';
   if (pat('kick')[s] === 'x') INST.kick(t, out, dv);
-  if (pat('snare')[s] === 'x') INST.snare(t, out, dv);
-  if (pat('hat')[s] === 'x') INST.hat(t, out, dv * (s % 4 === 2 ? 1 : 0.6), s === 14 && bar % 2 === 1);
-  if (pat('tom')[s] === 'x') INST.tom(t, out, dv, 220 - (s % 4) * 30);
+  if (pat('snare')[s] === 'x') INST.snare(t, out, dv * (s >= 12 ? 0.6 + (s - 12) * 0.1 : 1));
+  if (pat('clap')[s] === 'x') INST.clap(t, out, dv);
+  if (pat('hat')[s] === 'x') INST.hat(t, out, dv * (s % 4 === 2 ? 1 : 0.55));
+  if (pat('ohat')[s] === 'x') INST.hat(t, out, dv * 0.7, true);
+  if (pat('tom')[s] === 'x') INST.tom(t, out, dv, 230 - (s % 4) * 35);
   if (s === 0 && (song.crashBar || []).includes(bar)) INST.crash(t, out, dv);
+  if (s === 0 && (song.riserBar || []).includes(bar)) INST.riser(t, sd * 16, out);
+  if (s === 0 && (song.subBar || []).includes(bar)) INST.sub(t, root, sd * 8, out);
   // ベース
-  if ((song.bassPat || '')[s] === 'x') {
-    let root = chord[0]; while (root > 47) root -= 12;
-    const m = song.bassOct && s % 4 === 2 ? root + 12 : root;
-    INST.bass(t, m, sd * 1.8, out, s % 4 === 0 ? 1 : 0.8);
+  const b = song.bass;
+  if (b && (b.pat[s] === 'x' || b.pat[s] === 'o')) {
+    let r = root; while (r > 47) r -= 12; while (r < 31) r += 12;
+    const m = b.pat[s] === 'o' ? r + 12 : r;
+    INST[b.inst || 'bass'](t, m, sd * (b.len || 1.8), out, s % 4 === 0 ? 1 : 0.8);
   }
+  // 和音の刻み
+  [song.stab, song.stab2].forEach((sb) => {
+    if (!sb) return;
+    if (sb.fromBar != null && song.stab2 && ((sb === song.stab && bar >= song.stab2.fromBar) || (sb === song.stab2 && bar < sb.fromBar))) return;
+    if (sb.pat[s] === 'x') INST.supersaw(t, tones, sd * 1.5, out, sb.vel, { f0: sb.f0, f1: sb.f1, fdur: sd * 2, decay: 0.08, sustain: 0.35, release: 0.08 });
+  });
   // アルペジオ
-  if (song.arp && s % (song.arpEvery || 1) === 0) {
-    const idx = song.arp[(s / (song.arpEvery || 1)) % song.arp.length];
-    const tones = chord.concat(chord.map((n) => n + 12));
-    const m = tones[idx % tones.length] + (song.arpOct || 0);
-    INST.pluck(t, m, sd, out, s % 4 === 0 ? 1 : 0.7, (s % 2 ? 0.35 : -0.35));
+  const a = song.arp;
+  if (a && s % (a.every || 1) === 0) {
+    const idx = a.pat[(s / (a.every || 1)) % a.pat.length];
+    const ts = tones.concat(tones.map((n) => n + 12));
+    const m = ts[idx % ts.length] + (a.oct || 0);
+    INST[a.inst || 'pluck'](t, m, sd, out, (a.vel || 1) * (s % 4 === 0 ? 1 : 0.75), (s % 2 ? 0.4 : -0.4));
   }
+  // デジタル空間の小さなノイズ
+  if (song.glitch && hash(step + 1) > 0.82) INST.blip(t + sd * 0.5, 1800 + Math.floor(hash(step + 7) * 8) * 350, out, 1, hash(step + 3) * 1.6 - 0.8);
   // パッド
-  if (song.pad && s === 0) INST.pad(t, chord, sd * 15, out);
+  if (song.pad && s === 0) INST.pad(t, tones, sd * 15, out);
   // メロディ
   const notes = song.lead && song.lead[bar % song.lead.length];
   if (notes) notes.forEach(([at, m, len]) => { if (at === s) INST[song.leadInst || 'lead'](t, m, sd * len, out, song.leadVel || 1); });
@@ -275,89 +376,149 @@ function startTimer() { if (!timer) timer = setInterval(tick, 25); }
 
 function fadeOutCur(sec = 0.6) {
   if (!cur || !ctx) return;
-  const g = cur.gain, t = ctx.currentTime;
+  const g = cur.out, t = ctx.currentTime;
   g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0.0001, t + sec);
-  setTimeout(() => { try { g.disconnect(); } catch (_) {} }, sec * 1000 + 300);
+  setTimeout(() => { try { g.disconnect(); } catch (_) {} }, sec * 1000 + 2500);
   cur = null;
 }
 function playSong(name) {
-  wantName = name;
   if (!ctx || ctx.state !== 'running' || jinglePlaying) return;
   if (cur && cur.name === name) return;
-  fadeOutCur(cur && (cur.name === 'battle' || cur.name === 'tense') && (name === 'battle' || name === 'tense') ? 0.4 : 0.6);
+  const battleSwap = cur && (cur.name === 'battle' || cur.name === 'tense') && (name === 'battle' || name === 'tense');
+  fadeOutCur(battleSwap ? 0.4 : 0.6);
   if (!name || !SONGS[name]) return;
-  const g = ctx.createGain(); g.connect(musicBus);
+  const song = SONGS[name];
   const t = ctx.currentTime;
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1, t + 0.35);
-  cur = { name, song: SONGS[name], step: 0, nextTime: t + 0.08, gain: g };
+  // 曲ごとのゲイン（フェード用）→ 必要ならこだま（ディレイ）
+  const outG = ctx.createGain(); outG.connect(musicBus);
+  outG.gain.setValueAtTime(0.0001, t); outG.gain.linearRampToValueAtTime(1, t + 0.35);
+  const g = ctx.createGain(); g.connect(outG);
+  if (song.delay) {
+    const dl = ctx.createDelay(2); dl.delayTime.value = 60 / song.bpm * song.delay.beats;
+    const fb = ctx.createGain(); fb.gain.value = song.delay.fb;
+    const wet = ctx.createGain(); wet.gain.value = song.delay.wet;
+    const dlf = ctx.createBiquadFilter(); dlf.type = 'lowpass'; dlf.frequency.value = 3500;
+    g.connect(dl); dl.connect(dlf); dlf.connect(fb); fb.connect(dl); dlf.connect(wet); wet.connect(outG);
+  }
+  cur = { name, song, step: 0, nextTime: t + 0.08, gain: g, out: outG };
   startTimer();
 }
 
 // 勝利・敗北のジングル（曲を止めて鳴らす）
 function playJingle(kind) {
-  if (!ensureCtx()) return;
+  if (!ensureCtx() || ctx.state !== 'running') return;
   fadeOutCur(0.3);
   jinglePlaying = true;
   const out = ctx.createGain(); out.connect(musicBus); out.gain.value = 1;
   const t0 = ctx.currentTime + 0.1;
   if (kind === 'victory') {
-    const sd = 0.11;
-    [[0, 72], [1, 76], [2, 79], [3, 84], [5, 79], [6, 84]].forEach(([i, m]) => INST.lead(t0 + i * sd, m, sd * (i === 6 ? 10 : 1.2), out));
-    [[8, 88, 10]].forEach(([i, m, l]) => INST.lead(t0 + i * sd, m, sd * l, out));
-    INST.pad(t0 + 6 * sd, [60, 64, 67, 72], 1.8, out, 2);
-    INST.bass(t0 + 6 * sd, 36, 1.6, out);
-    INST.crash(t0 + 6 * sd, out); INST.kick(t0 + 6 * sd, out);
-    for (let i = 0; i < 8; i++) INST.pluck(t0 + (8 + i) * sd * 0.5 + 0.6, [84, 88, 91, 96][i % 4], sd, out, 0.8, i % 2 ? 0.4 : -0.4);
+    const sd = 0.1;
+    [[0, 72], [1, 76], [2, 79], [3, 84]].forEach(([i, m]) => INST.supersaw(t0 + i * sd, [m, m - 12], sd * 0.9, out, 1.2, { f0: 6000, f1: 2000 }));
+    INST.supersaw(t0 + 5 * sd, [60, 64, 67, 72, 76], 2.2, out, 1.6, { f0: 7000, f1: 1500, fdur: 2, sustain: 0.7, release: 1 });
+    INST.lead(t0 + 5 * sd, 84, 1.6, out, 1.2); INST.lead(t0 + 5 * sd, 88, 1.6, out, 0.8);
+    INST.sub(t0 + 5 * sd, 36, 1.5, out, 1.2); INST.kick(t0 + 5 * sd, out, 1.3); INST.crash(t0 + 5 * sd, out, 1.3);
+    for (let i = 0; i < 12; i++) INST.glass(t0 + 0.9 + i * 0.07, [84, 88, 91, 96][i % 4], 0.1, out, 1.2, i % 2 ? 0.5 : -0.5);
   } else {
-    const sd = 0.28;
-    [[0, 76, 2], [2, 75, 2], [4, 74, 2], [6, 69, 6]].forEach(([i, m, l]) => INST.lead(t0 + i * sd, m, sd * l, out, 0.8));
-    INST.pad(t0 + 6 * sd, [57, 60, 64], 2.2, out, 2);
-    INST.bass(t0 + 6 * sd, 33, 2, out);
+    const sd = 0.3;
+    [[0, 76, 2], [2, 75, 2], [4, 74, 2], [6, 69, 7]].forEach(([i, m, l]) => INST.lead(t0 + i * sd, m, sd * l, out, 0.8));
+    INST.pad(t0 + 6 * sd, [57, 60, 64], 2.4, out, 2);
+    INST.sub(t0 + 6 * sd, 33, 2.2, out);
   }
   // 鳴り終わったら、その時の画面の曲に戻す（対戦画面のままなら鳴らさない）
-  setTimeout(() => { jinglePlaying = false; try { out.disconnect(); } catch (_) {} wantName = null; refresh(); }, kind === 'victory' ? 4200 : 4600);
+  setTimeout(() => { jinglePlaying = false; try { out.disconnect(); } catch (_) {} refresh(); }, kind === 'victory' ? 4300 : 4800);
 }
 
 // ===== 効果音 =====
-function noiseHit(t, type, f0, f1, dur, peak, out) {
-  const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.start(t); n.stop(t + dur + 0.05);
-  const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = 1.5;
+function nz(t, type, f0, f1, dur, peak, out, q = 1.5, pan) {
+  const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
   f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  const g = envGain(t, peak, 0.005, dur, 0.0001, 0.01, 0.03);
-  chain([n, f, g], out);
+  chain([noiseSrc(t, dur), f, envGain(t, peak, 0.005, dur, 0.0001, 0.01, 0.03), panner(pan)], out);
 }
 function sweep(t, type, f0, f1, dur, peak, out) {
   const o = osc(type, f0, t, t + dur); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  const g = envGain(t, peak, 0.005, dur, 0.0001, 0.01, 0.03);
-  chain([o, g], out);
+  chain([o, envGain(t, peak, 0.005, dur, 0.0001, 0.01, 0.03)], out);
+}
+// 上がっていく「ため」（ノイズ＋和音の音程が上がる）
+function charge(t, dur, notes, out, vel = 1) {
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.5;
+  f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(10000, t + dur);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12 * vel, t + dur); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04);
+  chain([noiseSrc(t, dur + 0.1), f, g], out);
+  const sf = lp(t, 400, 6000, dur, 3);
+  const sg = ctx.createGain(); sg.gain.setValueAtTime(0.0001, t); sg.gain.exponentialRampToValueAtTime(0.03 * vel, t + dur); sg.gain.linearRampToValueAtTime(0.0001, t + dur + 0.04);
+  notes.forEach((m) => [-12, 12].forEach((dt) => {
+    const o = osc('sawtooth', mtof(m - 12), t, t + dur + 0.1, dt);
+    o.frequency.exponentialRampToValueAtTime(mtof(m), t + dur);
+    o.connect(sf);
+  }));
+  chain([sf, sg], out);
+}
+// 「ドン」と決まる音（低い音・クラッシュ・厚い和音）
+function impact(t, notes, out, vel = 1) {
+  INST.kick(t, out, 1.3 * vel);
+  const o = osc('sine', 110, t, t + 0.9); o.frequency.exponentialRampToValueAtTime(32, t + 0.7);
+  chain([o, envGain(t, 0.45 * vel, 0.003, 0.8, 0.0001, 0.01, 0.1)], out);
+  nz(t, 'lowpass', 6000, 300, 0.5, 0.18 * vel, out, 0.8);
+  INST.crash(t, out, 1.2 * vel);
+  if (notes) INST.supersaw(t, notes, 0.7, out, 1.4 * vel, { f0: 8000, f1: 700, fdur: 1.0, decay: 0.2, sustain: 0.5, release: 0.6 });
 }
 const SFX = {
-  click(t, o) { sweep(t, 'square', 1500, 1100, 0.04, 0.035, o); },
-  draw(t, o) { sweep(t, 'triangle', 500, 1500, 0.12, 0.12, o); noiseHit(t, 'highpass', 3000, 8000, 0.12, 0.05, o); },
+  // カードを引く「シュッ」
+  draw(t, o) {
+    nz(t, 'bandpass', 900, 5200, 0.09, 0.16, o, 1.8, -0.3);
+    nz(t + 0.07, 'bandpass', 5200, 2200, 0.1, 0.1, o, 1.8, 0.3);
+    nz(t + 0.16, 'highpass', 6000, 6000, 0.02, 0.05, o);
+  },
+  // 登場: データが集まって実体化する
   play(t, o) {
-    [72, 76, 79, 84, 88].forEach((m, i) => INST.pluck(t + i * 0.05, m, 0.1, o, 1.6, (i % 2 ? 0.3 : -0.3)));
-    noiseHit(t, 'bandpass', 2000, 9000, 0.4, 0.06, o); sweep(t + 0.25, 'sine', 300, 120, 0.25, 0.25, o);
+    charge(t, 0.35, [64, 71], o, 0.6);
+    [76, 79, 83, 88, 91].forEach((m, i) => INST.glass(t + 0.05 + i * 0.05, m, 0.1, o, 1.6, i % 2 ? 0.4 : -0.4));
+    impact(t + 0.35, [52, 59, 64], o, 0.55);
   },
+  // 進化: ためて、一気に決める
   evolve(t, o) {
-    sweep(t, 'sawtooth', 110, 880, 0.9, 0.08, o); noiseHit(t, 'bandpass', 500, 8000, 0.9, 0.07, o);
-    [60, 64, 67, 72].forEach((m) => INST.lead(t + 0.9, m + 12, 0.5, o, 0.8));
-    INST.kick(t + 0.9, o, 1.2); INST.crash(t + 0.9, o, 1.2);
+    charge(t, 0.95, [64, 71, 76], o, 1.1);
+    for (let i = 0; i < 8; i++) INST.glass(t + 0.3 + i * 0.08, 72 + i * 3, 0.08, o, 0.9 + i * 0.1, i % 2 ? 0.5 : -0.5);
+    impact(t + 0.95, [40, 52, 59, 64, 71], o, 1.1);
+    [88, 91, 95, 100].forEach((m, i) => INST.bell(t + 1.0 + i * 0.06, m, 0.5, o, 0.9));
   },
-  option(t, o) { [84, 91, 96].forEach((m, i) => INST.bell(t + i * 0.07, m, 0.6, o, 1.2)); noiseHit(t, 'highpass', 6000, 9000, 0.5, 0.04, o); },
-  effect(t, o) { INST.pluck(t, 81, 0.08, o, 1.8); INST.pluck(t + 0.08, 88, 0.12, o, 1.8); sweep(t, 'sine', 600, 1200, 0.18, 0.06, o); },
-  attack(t, o) { noiseHit(t, 'bandpass', 600, 4000, 0.28, 0.16, o); sweep(t, 'sawtooth', 220, 880, 0.25, 0.06, o); INST.kick(t + 0.22, o, 0.8); },
-  security(t, o) { [0, 0.16].forEach((d) => { sweep(t + d, 'square', 1320, 1320, 0.1, 0.06, o); }); noiseHit(t + 0.3, 'bandpass', 1000, 6000, 0.35, 0.06, o); },
-  clash(t, o) { INST.kick(t, o, 1.5); noiseHit(t, 'lowpass', 3000, 200, 0.5, 0.25, o); sweep(t, 'sawtooth', 160, 50, 0.4, 0.1, o); INST.crash(t, o, 0.8); },
+  option(t, o) {
+    [84, 91, 96, 103].forEach((m, i) => INST.bell(t + i * 0.06, m, 0.6, o, 1.1));
+    nz(t, 'highpass', 5000, 9000, 0.5, 0.05, o);
+    INST.supersaw(t + 0.05, [72, 76, 79], 0.5, o, 0.9, { attack: 0.05, f0: 3000, f1: 1500, release: 0.4 });
+  },
+  effect(t, o) {
+    INST.pluck(t, 81, 0.08, o, 2); INST.pluck(t + 0.07, 88, 0.12, o, 2);
+    sweep(t, 'sine', 500, 1500, 0.2, 0.07, o);
+    nz(t, 'bandpass', 2000, 8000, 0.2, 0.04, o);
+  },
+  attack(t, o) {
+    nz(t, 'bandpass', 500, 6000, 0.22, 0.2, o, 1.2, -0.3);
+    sweep(t, 'sawtooth', 180, 900, 0.22, 0.05, o);
+    INST.kick(t + 0.2, o, 1); INST.clap(t + 0.2, o, 0.8);
+  },
+  security(t, o) {
+    [0, 0.15].forEach((d) => { sweep(t + d, 'square', 1480, 1480, 0.09, 0.05, o); sweep(t + d, 'square', 1975, 1975, 0.09, 0.03, o); });
+    charge(t + 0.3, 0.25, [71, 76], o, 0.5);
+  },
+  clash(t, o) { impact(t, [40, 47, 52], o, 1); },
+  // 消滅: データが崩れて消える
   destroy(t, o) {
-    // データが崩れて消える（下がるグリッチ）
-    for (let i = 0; i < 6; i++) sweep(t + i * 0.045, 'square', 900 - i * 120, 300 - i * 40, 0.05, 0.05, o);
-    noiseHit(t + 0.05, 'lowpass', 5000, 200, 0.6, 0.18, o); sweep(t + 0.1, 'sine', 200, 40, 0.5, 0.3, o);
+    for (let i = 0; i < 9; i++) INST.blip(t + i * 0.035, 1600 - i * 150 + Math.random() * 200, o, 2.2, Math.random() * 1.2 - 0.6);
+    nz(t + 0.05, 'lowpass', 7000, 150, 0.7, 0.22, o, 1);
+    const s = osc('sawtooth', 420, t, t + 0.6); s.frequency.exponentialRampToValueAtTime(40, t + 0.55);
+    chain([s, lp(t, 3000, 200, 0.5, 4), envGain(t, 0.08, 0.005, 0.55, 0.0001, 0.01, 0.05)], o);
+    INST.sub(t + 0.05, 31, 0.6, o, 1);
   },
-  turn(t, o) { INST.lead(t, 76, 0.12, o, 1.1); INST.lead(t + 0.13, 83, 0.35, o, 1.1); INST.pad(t + 0.13, [64, 71, 76], 0.4, o, 1.5); },
+  turn(t, o) {
+    INST.supersaw(t, [64, 71, 76], 0.14, o, 1.3, { f0: 6000, f1: 2500 });
+    INST.supersaw(t + 0.16, [66, 73, 78], 0.5, o, 1.4, { f0: 7000, f1: 1800, sustain: 0.6, release: 0.4 });
+    INST.kick(t + 0.16, o, 0.7);
+  },
   phase(t, o) { sweep(t, 'sine', 880, 1320, 0.08, 0.05, o); },
-  hatch(t, o) { [0, 0.07, 0.14].forEach((d, i) => sweep(t + d, 'sine', 300 + i * 200, 900 + i * 300, 0.08, 0.1, o)); },
-  block(t, o) { sweep(t, 'triangle', 1800, 1700, 0.3, 0.09, o); sweep(t, 'square', 2600, 2500, 0.15, 0.03, o); INST.kick(t, o, 0.6); },
-  failed(t, o) { sweep(t, 'square', 300, 180, 0.22, 0.06, o); },
+  hatch(t, o) { [0, 0.07, 0.14].forEach((d, i) => sweep(t + d, 'sine', 300 + i * 200, 900 + i * 300, 0.08, 0.1, o)); INST.glass(t + 0.2, 88, 0.2, o, 1.2); },
+  block(t, o) { sweep(t, 'triangle', 1800, 1650, 0.35, 0.1, o); sweep(t, 'square', 2600, 2400, 0.15, 0.03, o); INST.kick(t, o, 0.7); nz(t, 'highpass', 4000, 4000, 0.25, 0.06, o); },
+  failed(t, o) { sweep(t, 'square', 300, 160, 0.25, 0.06, o); },
 };
 let _lastSfx = {};
 function sfx(name) {
@@ -493,11 +654,6 @@ function unlock() {
 function init() {
   buildUi();
   ['pointerdown', 'touchend', 'keydown'].forEach((ev) => document.addEventListener(ev, unlock, { capture: true, passive: true }));
-  // ボタン等を押したときの小さな音
-  document.addEventListener('pointerdown', (e) => {
-    const el = e.target && e.target.closest && e.target.closest('button, .top-card, .top-card-wide, .menu-btn, .action-btn');
-    if (el && el.id !== 'dtcg-audio-btn' && !el.closest('#dtcg-audio-panel')) sfx('click');
-  }, true);
   // 画面の切り替え（.screen の active）を見る
   const obs = new MutationObserver(() => refresh());
   const watchScreens = () => document.querySelectorAll('.screen').forEach((s) => { if (!s._dtcgObs) { s._dtcgObs = true; obs.observe(s, { attributes: true, attributeFilter: ['class'] }); } });

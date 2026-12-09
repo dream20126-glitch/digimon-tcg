@@ -226,42 +226,42 @@ const INST = {
 // chords: 1小節ごとの [ルート, [和音]]。lead: 小節ごとの [開始16分, midi, 長さ16分]
 // 16文字のパターン: x=鳴らす（ベースは o=1オクターブ上）
 const SONGS = {
-  // タイトル: デジタル空間（ゆっくり・広い和音・流れるデータ・こだま・小さなノイズ）
+  // タイトル（ログイン画面）: 曲ではなく「電子音が鳴っている」デジタル空間（メロディ・ドラム無し）
+  // 低いうなり・左右に散るデータの粒・ときどきコンピュータの「ピロッ」・データの束
   title: {
-    bpm: 96, bars: 8,
-    chords: [[38, [57, 60, 64, 65]], [34, [53, 57, 62, 65]], [41, [57, 60, 64, 67]], [36, [55, 60, 64, 69]],
-             [38, [57, 60, 64, 65]], [34, [53, 57, 62, 65]], [31, [55, 58, 62, 65]], [33, [57, 61, 64, 67]]],
-    lead: [
-      [[0, 76, 6], [6, 74, 2], [8, 72, 8]], [[0, 74, 4], [4, 77, 4], [8, 81, 8]],
-      [[0, 79, 6], [6, 77, 2], [8, 76, 8]], [[0, 72, 12]],
-      [[0, 81, 6], [6, 79, 2], [8, 77, 4], [12, 76, 4]], [[0, 74, 8], [8, 77, 8]],
-      [[0, 74, 4], [4, 77, 4], [8, 82, 8]], [[0, 81, 8], [8, 73, 8]],
-    ],
-    leadInst: 'bell', leadVel: 0.8,
-    arp: { pat: [0, 2, 1, 3, 2, 0, 3, 1], every: 1, oct: 24, inst: 'glass', vel: 0.9 },
-    bass: { pat: 'x...............', inst: 'sub', len: 15 },
-    pad: true, glitch: true, delay: { beats: 0.75, fb: 0.45, wet: 0.35 },
-    drums: { kick: 'x.........x.....', hat: '....x.......x...' }, drumVel: 0.5,
-    fills: { 4: { clap: '........x.......' }, 5: { clap: '........x.......' }, 6: { clap: '........x.......' }, 7: { clap: '........x.....x.' } },
-    riserBar: [7],
+    bpm: 90, bars: 8,
+    chords: [[38, [57, 62, 64, 69]], [38, [57, 62, 64, 69]], [38, [57, 62, 64, 69]], [38, [57, 62, 64, 69]],
+             [34, [58, 62, 65, 69]], [34, [58, 62, 65, 69]], [36, [55, 60, 64, 67]], [36, [55, 60, 64, 67]]],
+    bass: { pat: 'x...............', inst: 'sub', len: 15 }, bassVel: 0.3, padVel: 0.45, level: 1.8,
+    pad: true, glitch: true, delay: { beats: 0.75, fb: 0.5, wet: 0.4 },
+    ambient: { density: 0.38, scale: [62, 64, 67, 69, 71, 74, 76, 79, 81, 83, 86, 88], chirpEvery: 2 },
   },
-  // メニュー: カードバトルの待合室（リズムのある和音・オクターブのベース・覚えやすいメロディ）
+  // メニュー: 参考（MusMus「dear Dragon」: 144BPM前後・Gマイナー・4つ打ち・少し明るめ・だんだん盛り上がる）の雰囲気で書き下ろし
+  // Aメロ8（ベルのモチーフ・アルペジオ。後半から手拍子）→ サビ8（勇ましいリード・クラッシュ）
   menu: {
-    bpm: 124, bars: 8,
-    chords: [[45, [57, 60, 64]], [41, [57, 60, 65]], [48, [55, 60, 64]], [43, [55, 59, 62]],
-             [45, [57, 60, 64]], [41, [57, 60, 65]], [43, [55, 59, 62]], [40, [56, 59, 64]]],
+    bpm: 144, bars: 16,
+    chords: [[43, [55, 58, 62]], [39, [55, 58, 63]], [34, [58, 62, 65]], [41, [57, 60, 65]], [43, [55, 58, 62]], [39, [55, 58, 63]], [36, [55, 60, 63]], [38, [54, 57, 62]],
+             [43, [55, 58, 62]], [39, [55, 58, 63]], [34, [58, 62, 65]], [41, [57, 60, 65]], [43, [55, 58, 62]], [39, [55, 58, 63]], [36, [55, 60, 63]], [38, [54, 57, 62]]],
     lead: [
-      [[0, 76, 3], [3, 76, 3], [6, 74, 2], [8, 72, 4], [12, 74, 4]], [[0, 76, 3], [3, 77, 3], [6, 76, 2], [8, 72, 8]],
-      [[0, 79, 3], [3, 79, 3], [6, 77, 2], [8, 76, 4], [12, 72, 4]], [[0, 74, 8], [8, 71, 4], [12, 74, 4]],
-      [[0, 81, 3], [3, 81, 3], [6, 79, 2], [8, 76, 4], [12, 79, 4]], [[0, 77, 3], [3, 76, 3], [6, 74, 2], [8, 72, 8]],
-      [[0, 74, 3], [3, 76, 3], [6, 79, 2], [8, 83, 8]], [[0, 80, 8], [8, 76, 4], [12, 71, 4]],
+      [[0, 79, 4], [6, 82, 2], [8, 86, 8]], [[0, 84, 8], [8, 82, 8]], [[0, 82, 4], [6, 86, 2], [8, 89, 8]], [[0, 84, 16]],
+      [[0, 79, 4], [6, 82, 2], [8, 86, 8]], [[0, 87, 8], [8, 86, 8]], [[0, 84, 4], [4, 82, 4], [8, 79, 8]], [[0, 78, 16]],
+      [[0, 74, 8], [8, 79, 8]], [[0, 82, 8], [8, 79, 4], [12, 77, 4]], [[0, 77, 6], [6, 74, 2], [8, 70, 8]], [[0, 72, 8], [8, 74, 4], [12, 77, 4]],
+      [[0, 79, 8], [8, 82, 4], [12, 84, 4]], [[0, 86, 8], [8, 84, 4], [12, 82, 4]], [[0, 84, 6], [6, 82, 2], [8, 79, 8]], [[0, 78, 8], [8, 81, 4], [12, 74, 4]],
     ],
-    leadInst: 'lead', leadVel: 0.75,
-    stab: { pat: 'x..x..x...x..x..', vel: 0.9, f0: 3500, f1: 700 },
-    arp: { pat: [0, 1, 2, 1], every: 2, oct: 12, inst: 'pluck', vel: 0.55 },
-    bass: { pat: 'x.o.x.o.x.o.x.o.', inst: 'bass' },
-    drums: { kick: 'x.....x...x.....', clap: '....x.......x...', hat: '..x...x...x...x.', ohat: '......x.......x.' }, drumVel: 0.8,
-    fills: { 7: { snare: '............xxxx' } }, crashBar: [0],
+    pad: true,
+    sections: [
+      { from: 0, to: 7, leadInst: 'bell', leadVel: 1.1,
+        arp: { pat: [0, 1, 2, 3, 2, 1, 3, 2], every: 1, oct: 12, inst: 'pluck', vel: 1.1 },
+        bass: { pat: 'x...x...x...x...', inst: 'bass', len: 3 },
+        drums: { kick: 'x...x...x...x...', hat: '..x...x...x...x.' } },
+      { from: 8, to: 15, leadInst: 'lead', leadVel: 1.1,
+        arp: { pat: [0, 1, 2, 3, 2, 1, 3, 2], every: 1, oct: 12, inst: 'pluck', vel: 1.2 },
+        stab: { pat: 'x..x..x...x..x..', vel: 0.7, f0: 4500, f1: 1200 },
+        bass: { pat: 'x.o.x.o.x.o.x.o.', inst: 'bass' },
+        drums: { kick: 'x...x...x...x...', clap: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', ohat: '..x...x...x...x.' } },
+    ],
+    fills: { 4: { clap: '....x.......x...' }, 5: { clap: '....x.......x...' }, 6: { clap: '....x.......x...' }, 7: { clap: '....x...x.x.x.xx' }, 15: { snare: '........x.x.xxxx' } },
+    crashBar: [8, 12], riserBar: [7, 15], subBar: [8], drumVel: 0.85, bassVel: 0.3, kickVel: 0.45, subVel: 0.35, padVel: 0.8, toneOct: 12, level: 1.35,
   },
   // デッキ作成: 考えごと用のゆったりした曲
   deck: {
@@ -341,7 +341,9 @@ function scheduleStep(st, step, t) {
   const song = _sec ? Object.assign({}, st.song, _sec) : st.song, out = st.gain;
   const sd = 60 / song.bpm / 4;
   const bar = Math.floor(step / 16), s = step % 16;
-  const [root, tones] = song.chords[bar % song.chords.length];
+  const [root, rawTones] = song.chords[bar % song.chords.length];
+  // toneOct: 和音（パッド・刻み・アルペジオ）だけ高くする（明るい曲用）
+  const tones = song.toneOct ? rawTones.map((n) => n + song.toneOct) : rawTones;
   const dv = song.drumVel || 1;
   const fill = (song.fills && song.fills[bar]) || {};
   const pat = (k) => (fill[k] != null ? fill[k] : (song.drums && song.drums[k])) || '';
@@ -382,10 +384,23 @@ function scheduleStep(st, step, t) {
     const m = ts[idx % ts.length] + (a.oct || 0);
     INST[a.inst || 'pluck'](t, m, sd, out, (a.vel || 1) * (s % 4 === 0 ? 1 : 0.75), (s % 2 ? 0.4 : -0.4));
   }
+  // 電子音の空間（タイトル）: 左右に散るデータの粒・ときどき「ピロッ」・データの束
+  const amb = song.ambient;
+  if (amb) {
+    if (hash(step * 3 + 1) < amb.density) {
+      const m = amb.scale[Math.floor(hash(step * 5 + 2) * amb.scale.length)] + 12;
+      INST.glass(t + (hash(step * 11) < 0.5 ? 0 : sd * 0.5), m, sd, out, 1 + hash(step) * 0.9, hash(step * 7) * 1.8 - 0.9);
+    }
+    if (s === 4 && bar % (amb.chirpEvery || 2) === 1) {
+      const o1 = osc('sine', 1800, t, t + 0.25); o1.frequency.exponentialRampToValueAtTime(4200, t + 0.06); o1.frequency.exponentialRampToValueAtTime(1500, t + 0.2);
+      chain([o1, envGain(t, 0.05, 0.005, 0.2, 0.0001, 0.01, 0.03), panner(hash(bar) * 1.4 - 0.7)], out);
+    }
+    if (s === 10 && bar % 4 === 2) for (let i = 0; i < 7; i++) INST.blip(t + i * 0.045, 2200 + Math.floor(hash(bar * 13 + i) * 6) * 400, out, 1.6, (i % 2 ? 0.6 : -0.6));
+  }
   // デジタル空間の小さなノイズ
   if (song.glitch && hash(step + 1) > 0.82) INST.blip(t + sd * 0.5, 1800 + Math.floor(hash(step + 7) * 8) * 350, out, 1, hash(step + 3) * 1.6 - 0.8);
   // パッド
-  if (song.pad && s === 0) INST.pad(t, tones, sd * 15, out);
+  if (song.pad && s === 0) INST.pad(t, tones, sd * 15, out, song.padVel || 1);
   // メロディ
   const notes = song.lead && song.lead[bar % song.lead.length];
   if (notes) notes.forEach(([at, m, len]) => { if (at === s) INST[song.leadInst || 'lead'](t, m, sd * len, out, song.leadVel || 1); });
@@ -427,7 +442,7 @@ function makeSongState(name, t) {
   // 曲ごとのゲイン（フェード用）→ 必要ならこだま（ディレイ）
   const outG = ctx.createGain(); outG.connect(musicBus);
   outG.gain.setValueAtTime(0.0001, t); outG.gain.linearRampToValueAtTime(1, t + 0.35);
-  const g = ctx.createGain(); g.connect(outG);
+  const g = ctx.createGain(); g.gain.value = song.level || 1; g.connect(outG);
   if (song.delay) {
     const dl = ctx.createDelay(2); dl.delayTime.value = 60 / song.bpm * song.delay.beats;
     const fb = ctx.createGain(); fb.gain.value = song.delay.fb;

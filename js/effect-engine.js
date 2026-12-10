@@ -5331,6 +5331,11 @@ function _cpuRecipeWorthIt(steps, bs, card) {
     return alts.some((a) => a && _cpuStepWorthIt(Object.assign({ duration: s.duration }, a, { target: a.target === 'same_target' ? s.target : a.target }), bs, card));
   });
 }
+// AI（battle-combat.js）用: この手順の対象（相手のデジモン/テイマー・条件つき等、どの書き方でも）が今1枚もいないか・使って得になるか
+if (typeof window !== 'undefined') {
+  window._cpuStepEmpty = (st, card) => { try { return _stepCandidatesEmpty(st, { bs: window.bs, side: 'ai', card }); } catch (_) { return false; } };
+  window._cpuStepWorthIt = (st, card) => { try { return _cpuStepWorthIt(st, window.bs, card); } catch (_) { return true; } };
+}
 function _cpuMidWantsOptional(recipe, bs, card) {
   const steps = (Array.isArray(recipe) ? recipe : []).filter(Boolean);
   if (steps.length === 0) return true;

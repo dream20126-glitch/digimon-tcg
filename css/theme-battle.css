@@ -371,6 +371,7 @@
 }
 #battle-screen .a-btn-end:hover { background: linear-gradient(180deg, #e0ffff, #2ff0fa 55%, #00c3cf); }
 #battle-screen .a-btn-end:active { filter: brightness(0.9); }
+#battle-screen .a-btn-end:disabled { opacity: 0.35; filter: grayscale(1); cursor: not-allowed; pointer-events: none; }
 #battle-screen .scroll-arrow {
   border-radius: 50%;
   width: 26px;

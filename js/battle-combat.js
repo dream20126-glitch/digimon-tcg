@@ -7154,7 +7154,8 @@ function _aiMidMemoryBonus(card) {
   const t = String(card.effect || '');
   let bonus = 0;
   const oppHas = (bs.player.battleArea || []).some(c => c && (c.type === 'デジモン' || c.type === 'デュアル'));
-  if (oppHas && /相手の[^。]*?(消滅|手札に戻す|デッキの(下|上)に戻す|DP\s*-|DP－|レストさせ)/.test(t)) bonus += 2;
+  const _hits = ['on_play', 'on_evolve', 'main'].some(k => _aiTrigSteps(card, k).length > 0 && !_aiEffectWhiffs(card, k));
+  if (oppHas && _hits && /相手の[^。]*?(消滅|手札に戻す|デッキの(下|上)に戻す|DP\s*-|DP－|レストさせ)/.test(t)) bonus += 2;
   if (/相手のセキュリティ[^。]*?(破棄|トラッシュ|手札に)/.test(t)) bonus += 2;
   if (/(\d+)枚ドロー|カードを\d+枚引く|ドローする/.test(t)) bonus += 1;
   const m = /メモリー\s*[+＋]\s*(\d+)/.exec(t);
@@ -7439,7 +7440,10 @@ function _aiFindEvolveFrom(base) {
     const score = _dpOf(c) + _lvOf(c) * 1500 + _aiMidMemoryBonus(c) * 1500 - cost * 300
       + (_aiIsFinisher(c) ? 4000 : 0) + (_aiOnLine(c) ? 1000 : 0)
       + (_plan === 'defend' && _aiIsDefensive(c) ? 3000 : 0)
-      + (_aiTagsOf(c).secTrash && _aiOppSecOptionThreat() ? 2000 : 0);
+      + (_aiTagsOf(c).secTrash && _aiOppSecOptionThreat() ? 2000 : 0)
+      - ((_aiTagsOf(c).removal || _aiTagsOf(c).evoDiscard) && _aiEffectWhiffs(c, 'on_evolve') ? 3500 : 0);
+    // バースト進化は、することに意味があるときだけ（_aiSpecialEvoWorth）
+    if (useBurst && !_aiSpecialEvoWorth(c, [base], cost, 'バースト進化')) continue;
     if (!_best || score > _best.score) _best = { card: c, cost, alt: !!alt, burst: useBurst, score };
   }
   return _fin || _best;
@@ -7594,6 +7598,14 @@ function _aiMidStepTargetCount(st, srcCard) {
   // 相手のデジモンのうち、この効果を受けない（選んでも何も起きない）ものは数えない（公式ルール 15-15-5。高は相手のターンまで
   // 続く効果で、効果を受けない状態がこのターンで切れるなら数える）
   const _useless = (c) => !!(srcCard && typeof window !== 'undefined' && typeof window._cpuTargetUseless === 'function' && window._cpuTargetUseless(c, srcCard, st && st.duration));
+  // 「相手のデジモン/テイマー」（opponent_card）・「相手のテイマー」（opponent_tamer）: 以前は数えておらず、相手に何もいないのに
+  // 「対象を選ばない効果」として使っていた（12/10）
+  const oppK = /^opp(?:onent)?_(card|tamer|digimon)(?::|$)/.exec(t);
+  if (oppK) {
+    if (typeof window !== 'undefined' && typeof window._cpuStepEmpty === 'function' && window._cpuStepEmpty(st, srcCard)) return 0;
+    const pool = [...(oppK[1] !== 'tamer' ? (bs.player.battleArea || []).filter(_aiIsDigi) : []), ...(oppK[1] !== 'digimon' ? (bs.player.tamerArea || []).filter(Boolean) : [])];
+    return pool.filter(c => !_useless(c) && !_aiAlreadyHas(c, st)).length;
+  }
   if (oppM) area = (bs.player.battleArea || []).filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル') && (!oppM[1] || c.suspended) && !_useless(c)
     // すでにその状態（レストできない・アタックできない等）のデジモンに付けても意味がない
     && !_aiAlreadyHas(c, st)
@@ -7609,6 +7621,54 @@ function _aiMidStepTargetCount(st, srcCard) {
   return area.filter(c => !(typeof lim.dp_le === 'number' && _dpOf(c) > lim.dp_le)
     && !(typeof lim.dp_ge === 'number' && _dpOf(c) < lim.dp_ge)
     && !(typeof lim.lv_le === 'number' && _lvOf(c) > lim.lv_le)).length;
+}
+// カードのその効果（on_play / on_evolve / main）の手順
+function _aiTrigSteps(card, trig) {
+  let r = card && card.recipe;
+  if (typeof r === 'string') { try { r = r ? JSON.parse(r.replace(/[\x00-\x1F\x7F]\s*/g, '')) : null; } catch (_) { r = null; } }
+  if (!r || typeof r !== 'object') return [];
+  const out = [];
+  Object.keys(r).forEach((k) => { if (k.split(',').map(x => x.trim()).includes(trig) && Array.isArray(r[k])) r[k].forEach(st => { if (st && st.action) out.push(st); }); });
+  return out;
+}
+// その効果が今使っても空振りか（相手のデジモン等を狙う手順に対象が1体もいなくて、ほかに得になる手順も無い）
+function _aiEffectWhiffs(card, trig) {
+  const steps = _aiTrigSteps(card, trig);
+  if (!steps.length) return false;
+  let targeted = 0;
+  for (const st of steps) {
+    const n = _aiMidStepTargetCount(st, card);
+    if (n === null) { if (!(st.card || _AI_DEPENDENT_ACTIONS.has(st.action))) return false; continue; }
+    targeted++;
+    if (n > 0) return false;
+  }
+  return targeted > 0;
+}
+// 手札が悪いか（今のメモリーで出せる・進化できるカードが、このカード以外に無い）。悪いときは相手にメモリーを渡してでも動く意味がある
+function _aiHandWeak(except) {
+  const own = bs.memory < 0 ? -bs.memory : 0;
+  const bases = [...(bs.ai.battleArea || []), bs.ai.ikusei].filter(b => b && _aiIsDigi(b));
+  const usable = (bs.ai.hand || []).filter(c => {
+    if (!c || c === except) return false;
+    if (c.playCost !== null && c.playCost !== undefined && _aiPlayCost(c) <= own && c.type !== 'デジタマ') return true;
+    return (c.type === 'デジモン' || c.type === 'デュアル') && bases.some(b => { try { return canEvolveOnto(c, b) && getEvolveCostFor(c, b) <= own; } catch (_) { return false; } });
+  });
+  return usable.length === 0 || (bs.ai.hand || []).length <= 2;
+}
+// 高: ジョグレス・バースト進化等の特別な進化をするか。相手に渡すメモリーは少なく（基本は自分のメモリーの中で）。
+// 渡してでも出すのは、切り札・【進化時】の効果がきちんと働く・手札が悪いとき。素材より弱くなる（DPが上がらない）なら、効果か切り札のときだけ
+const _aiSpecialWhyShown = new Set();
+function _aiSpecialWhyOnce(key, msg) { const k = bs.turn + '|' + key; if (_aiSpecialWhyShown.has(k)) return; _aiSpecialWhyShown.add(k); _aiWhy(msg); }
+function _aiSpecialEvoWorth(result, materials, cost, kind) {
+  if (!_aiIsHigh() || !result) return true;
+  const own = bs.memory < 0 ? -bs.memory : 0;
+  const give = Math.max(0, (parseInt(cost, 10) || 0) - own);
+  const effectGood = _aiTrigSteps(result, 'on_evolve').length > 0 && !_aiEffectWhiffs(result, 'on_evolve');
+  const value = _aiIsFinisher(result) || effectGood || _aiHandWeak(result);
+  const stronger = _dpOf(result) > Math.max(0, ...(materials || []).filter(Boolean).map(m => _dpOf(m)));
+  if (!stronger && !value) { _aiSpecialWhyOnce(result.name + kind, '「' + result.name + '」への' + kind + 'はしません ← 強くならず、効果も切り札でもないからです。'); return false; }
+  if (give > 0 && !value) { _aiSpecialWhyOnce(result.name + kind, '「' + result.name + '」への' + kind + 'はしません ← 相手にメモリーを' + give + '渡すほどの得（切り札・効果・手札が悪い）が無いからです。'); return false; }
+  return true;
 }
 function _aiMidOptionIsWasted(c) {
   if (!c || (c.type !== 'オプション' && c.type !== 'デュアル')) return false;
@@ -7628,6 +7688,13 @@ function _aiMidOptionIsWasted(c) {
     || (bs.player.ikusei && (parseInt(bs.player.ikusei.level, 10) || 0) >= 3);
   let targeted = 0;
   for (const st of steps) {
+    // 自分のデジモンを強くする（DP+・Sアタック+・攻めのキーワード）: このターンにアタックで使えないなら意味がない（12/10）
+    if (/^(own|self)/.test(String(st.target || '')) && !/^own_security/.test(String(st.target || '')) && /^(dp_plus|security_attack_plus|grant_keyword)$/.test(String(st.action || ''))
+        && typeof window !== 'undefined' && typeof window._cpuStepWorthIt === 'function') {
+      targeted++;
+      if (window._cpuStepWorthIt(st, c)) return false;
+      continue;
+    }
     if (/^own_security/.test(String(st.target || '')) && /^(dp_plus|grant_keyword)$/.test(String(st.action || ''))) {
       targeted++;
       if (_plCanAttackNext()) return false;
@@ -7744,6 +7811,8 @@ function _aiMaterialPlan(card) {
         }
       });
       if (picks.length === 0 || per * picks.length < need) continue;
+      // 高: 場のデジモンを素材にするのは、出すことに意味があるとき（切り札・【登場時】が働く・手札が悪い）だけ（12/10）
+      if (_aiIsHigh() && picks.some(p => p.rank === 1) && !(_aiIsFinisher(card) || (_aiTrigSteps(card, 'on_play').length > 0 && !_aiEffectWhiffs(card, 'on_play')) || _aiHandWeak(card))) continue;
       return { kind: 'digixros', picks, discount: per * picks.length, opt };
     }
     // アセンブリ: トラッシュのカードだけを使う（トラッシュは失っても痛くないので、使えるなら使う）
@@ -8032,7 +8101,7 @@ function _aiPlayAutoBody(callback) {
       let pair = null;
       for (const base of bs.ai.battleArea) {
         if (!base) continue;
-        pair = _handJogressPairs(jc, base, 'ai').find(p => (parseInt(p.cost, 10) || 0) <= aiAvailableMemory(jc));
+        pair = _handJogressPairs(jc, base, 'ai').find(p => (parseInt(p.cost, 10) || 0) <= aiAvailableMemory(jc) && _aiSpecialEvoWorth(jc, [p.left, p.right], p.cost, 'ジョグレス進化'));
         if (pair) break;
       }
       if (!pair) continue;
@@ -8189,7 +8258,7 @@ function _aiPlayAutoBody(callback) {
         if (!_hasOwnMainEffect(c)) return false;
         const st = _mainEffectButtonState(c) || {};
         // 使っても何も起きない【メイン】（対象がいない・≪ディレイ≫の後ろの効果ができない等）は使わない
-        return !st.usedUp && !st.unusable && _mainEffectWillDoAnything(c, bs, 'ai') && (!_aiIsMid() || _cpuMainEffectWorthIt(c, bs));
+        return !st.usedUp && !st.unusable && _mainEffectWillDoAnything(c, bs, 'ai') && (!_aiIsMid() || (_cpuMainEffectWorthIt(c, bs) && !_aiEffectWhiffs(c, 'main')));
       } catch (_) { return false; }
     });
     if (mainCard) {
@@ -8221,6 +8290,8 @@ function _aiTryPlayDigimon(callback, extra) {
     // 中・高: 【移動時】のカードは育成エリアで育てて移動する（手札から登場させない）
     && !_aiKeepForNursery(c)
     && (!extra || extra(c))
+    // 高: 相手にデジモンがいないのに、相手のデジモンを狙う【登場時】が目的のカードは、場にデジモンがいるなら出さずに取っておく（12/10）
+    && !(_aiIsHigh() && (_aiTagsOf(c).removal || _aiTagsOf(c).evoDiscard) && _aiEffectWhiffs(c, 'on_play') && (bs.ai.battleArea || []).some(_aiIsDigi))
   );
   if (playable.length === 0) return false;
   // 低: 安いものから。中: 出せる中で一番強い（コストの高い）ものから

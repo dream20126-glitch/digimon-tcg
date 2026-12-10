@@ -292,6 +292,8 @@ export function renderAll(force) {
     setTimeout(updateScrollArrows, 0);
     return;
   }
+  // 「ターン終了」ボタンは自分のターンだけ押せる（相手のターンは押せない見た目にする。12/10）
+  try { const _eb = document.querySelector('#battle-screen .a-btn-end'); if (_eb) _eb.disabled = !bs.isPlayerTurn || !!bs._turnPassed; } catch (_) {}
   // 対象選択中は再描画しない（UIが壊れるため）
   if (!force && isTargetSelecting()) return;
   // 【衝突】で付けたブロッカーは、アタック中だけのもの。どちらのアタックも行われていないのに残っていれば外す

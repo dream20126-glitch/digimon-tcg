@@ -289,6 +289,8 @@ window._aiWhyPush = (msg) => {
   const turn = b ? b.turn : 0;
   const mine = b ? b.isPlayerTurn === false : true;
   _aiWhyList.push({ turn, mine, msg: String(msg || '') });
+  // 振り返りの記録にも残す（🧠 で始まる行。振り返りの画面には出さない＝replay.js の表示で除いている）。AI の判断をあとで確かめるため
+  try { if (window._replayOnLog && msg) window._replayOnLog('🧠 ' + (mine ? '' : '[相手のターン] ') + String(msg)); } catch (_) {}
   if (_aiWhyList.length > 400) _aiWhyList.splice(0, _aiWhyList.length - 400);
   _renderWhy();
 };

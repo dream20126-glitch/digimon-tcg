@@ -113,15 +113,16 @@ function capture(extra) {
     const s = JSON.stringify(flat[k] === undefined ? null : flat[k]);
     if (rec.last[k] !== s) { rec.last[k] = s; d[k] = flat[k] === undefined ? null : flat[k]; changed = true; }
   });
-  const logs = (extra || []).concat(rec.logs.splice(0)).map((x) => x.slice(0, 160)).filter(Boolean);
+  // AIの考え（🧠 で始まる行。Claude が振り返りで AI の判断を確かめるため）は長いので 600 文字まで残す。ほかのログは 160 文字
+  const logs = (extra || []).concat(rec.logs.splice(0)).map((x) => x.slice(0, /^🧠/.test(x) ? 600 : 160)).filter(Boolean);
   const lastF = rec.frames[rec.frames.length - 1];
   if (!changed) {
-    if (logs.length && lastF) lastF.L = (lastF.L || []).concat(logs).slice(-24);
+    if (logs.length && lastF) lastF.L = (lastF.L || []).concat(logs).slice(-60); // AIの考えが入るので 60 行まで
     return;
   }
   if (rec.frames.length >= MAX_FRAMES) return;
   const f = { t: Date.now() - rec.t0, d };
-  if (logs.length) f.L = logs.slice(-24);
+  if (logs.length) f.L = logs.slice(-60);
   rec.frames.push(f);
 }
 // デッキオープンしたカードの実際の行き先（effect-engine.js のデッキオープンの処理・相手のデッキオープンの受け取りから）。
@@ -207,6 +208,19 @@ async function unpack(str) {
   if (str[0] === 'J') return JSON.parse(str.slice(1));
   const stream = new Blob([unb64(str.slice(1))]).stream().pipeThrough(new DecompressionStream('gzip'));
   return JSON.parse(await new Response(stream).text());
+}
+
+// ===== AIの動きを Claude に見せる（12/10）=====
+// 振り返りの記録（圧縮したまま）と対戦の情報・メモを、Claude が読める確認用の場所にコピーする。
+// データベースは ledger/<64文字> の下だけ書けるので、決まった文字（'digimon-ai-review:v1' の SHA-256）の場所に置く
+const AI_REVIEW_BASE = 'ledger/3c54fe91bc74671319d36748106dcb62fd22a78c232d74205803d785bf898c76/aiReview/';
+async function shareForReview(id, info) {
+  const k = await ukey();
+  if (!k) throw new Error('ログインし直してください');
+  const snap = await get(ref(rtdb, `replayData/${k}/${id}`));
+  const v = snap.val();
+  if (!v) throw new Error('この対戦の振り返りはありません');
+  await set(ref(rtdb, AI_REVIEW_BASE + id), Object.assign({ at: Date.now(), data: v }, info || {}));
 }
 
 // ===== 戦績の画面から使うもの =====
@@ -751,7 +765,7 @@ function popCard(c) {
 }
 window.replayPopNo = (no) => cardDetail({ n: no });
 
-window._replay = { start, finish, discard, listMeta, setFav, del, open, FAV_MAX, KEEP, isRecording: () => !!rec };
+window._replay = { start, finish, discard, listMeta, setFav, del, open, shareForReview, FAV_MAX, KEEP, isRecording: () => !!rec };
 window._replayOnLog = onLog;
 window._replayPoke = poke;
 window._replayOpenDest = (cardNo, to) => { try { onOpenDest(cardNo, to); } catch (_) {} };

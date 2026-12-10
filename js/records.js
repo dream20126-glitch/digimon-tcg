@@ -514,6 +514,8 @@ function replayBox(r) {
   return '<div class="rec-md-rp">'
     + '<button class="rec-rp-play" onclick="recReplay(' + jsArg(r.id) + ')">▶ 対戦を振り返る</button>'
     + '<button class="rec-rp-fav' + (m.fav ? ' on' : '') + '" onclick="recFav(' + jsArg(r.id) + ')">' + (m.fav ? '⭐ お気に入り中' : '☆ お気に入り') + '</button>'
+    // AI対戦だけ: AIの動きを Claude に見せる（振り返りの記録とAIの考えを確認用の場所に送る）
+    + (r.mode === 'ai' ? '<button class="rec-rp-fav rec-rp-ai" onclick="recAiReview(' + jsArg(r.id) + ')">🧠 AIの動きをClaudeに見せる</button>' : '')
     + '<div class="rec-rp-sub">' + (m.fav ? 'お気に入りの振り返りは消えません（最大' + ((window._replay && window._replay.FAV_MAX) || 30) + '試合）' : '新しい対戦が増えると古いものから消えます。残したいときはお気に入りに') + '</div>'
     + '</div>';
 }
@@ -521,6 +523,16 @@ window.recReplay = function(id) {
   const r = records.find((x) => x.id === id);
   closeModal();
   if (window._replay) window._replay.open(id, r);
+};
+window.recAiReview = async function(id) {
+  const r = records.find((x) => x.id === id);
+  if (!r || !window._replay || !window._replay.shareForReview) return;
+  const note = prompt('Claude に見てほしい場面があれば書いてください（例: 3ターン目のジョグレスが無駄だった）。空のままでも送れます。', '');
+  if (note === null) return; // キャンセル
+  try {
+    await window._replay.shareForReview(id, { mode: r.mode || '', aiLevel: r.aiLevel || '', myDeck: r.myDeck || '', oppDeck: r.oppDeck || '', result: r.result || '', startedAt: r.startedAt || '', note: String(note || '').slice(0, 1000) });
+    alert('送りました。Claude に「AIの動きを見て」と伝えてください（' + (r.aiLevel === 'high' ? 'マスター' : r.aiLevel === 'mid' ? 'ベテラン' : '見習い') + 'との対戦）');
+  } catch (e) { alert('送れませんでした: ' + e.message); }
 };
 window.recFav = async function(id) {
   const m = rpMeta[id];

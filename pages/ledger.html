@@ -65,6 +65,7 @@ nav.themes a:focus-visible{outline:3px solid var(--tc);outline-offset:2px}
 .tools input[type=search]:focus{border-color:var(--accent);outline:none}
 .card.archived{opacity:.92}
 .card.archived summary{background:color-mix(in srgb,#1f9d55 6%,transparent)}
+.reopenbox select{max-width:100%;margin:4px 0 6px;font:inherit;font-size:13px;padding:4px 6px;border-radius:8px}
 .archnote{margin:0 0 10px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,#1f9d55 12%,transparent);color:var(--text);font-size:13px}
 .chip{font:inherit;font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;border:2px solid transparent;background:color-mix(in srgb,var(--sc,var(--muted)) 12%,var(--surface));color:color-mix(in srgb,var(--sc,var(--ink)) 80%,var(--ink));cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--sc,var(--ink));color:#fff;border-color:var(--sc,var(--ink))}
@@ -434,21 +435,62 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
     const hit = (c) => [c.name, c.no, c.feature].some((v) => String(v || '').toLowerCase().includes(q));
     return Object.values(archive).concat(okOnly || []).filter((c) => !cards[c.no] && hit(c)).sort((x, y) => String(x.no).localeCompare(String(y.no), 'ja', { numeric: true }));
   }
+  // 挙動OK（確認済み）のカードに修正依頼を出す欄（送ると台帳の「挙動OK後の修正依頼」に戻す）
+  const REOPEN_THEME = { id: 'reopen', name: '挙動OK後の修正依頼', desc: '挙動OK✅のあとに見つかった不具合。直して再確認できたら、また台帳から外します。' };
+  function reopenBoxHtml(c) {
+    if (!canWrite) return '';
+    const checks = Array.isArray(c.checks) ? c.checks : [];
+    const opts = ['<option value="">カード全体（どの確認事項でもない）</option>'].concat(checks.map((x, i) => `<option value="${esc(x.id)}">確認事項${i + 1}: ${esc(String(x.text || '').slice(0, 40))}${String(x.text || '').length > 40 ? '…' : ''}</option>`)).join('');
+    return `<div class="block reopenbox"><h3><span class="hi" aria-hidden="true">🔧</span>修正依頼を出す <span class="meta">（送ると、このカードを台帳の「${esc(REOPEN_THEME.name)}」に戻して修正依頼を付けます）</span></h3>
+      ${checks.length ? `<label class="meta" for="ro-chk-${esc(c.no)}">どの確認事項のことか</label> <select id="ro-chk-${esc(c.no)}">${opts}</select>` : ''}
+      <div class="compose"><textarea id="ta-reopen-${esc(c.no)}" placeholder="おかしかった挙動・期待する挙動（例: 〜のとき、〜にならず〜になった）"></textarea><div class="row"><button type="button" class="btn" data-act="reopen" data-card="${esc(c.no)}">台帳に戻して修正依頼を出す</button></div></div></div>`;
+  }
   // 記録の無い挙動OKのカード（カード一覧の情報だけ）
+  // 台帳に戻して修正依頼を付ける。確認の記録があればそのまま戻し、選んだ確認事項はチェックを外す
+  function reopenCard(no, btn) {
+    if (!db || !canWrite) return;
+    if (cards[no]) { toast('このカードはもう台帳にあります'); return; }
+    const src = (archive && archive[no]) || (okOnly || []).find((x) => x.no === no);
+    if (!src) return;
+    const ta = document.getElementById('ta-reopen-' + no);
+    const text = (ta && ta.value || '').trim();
+    if (!text) { toast('修正依頼の内容を入力してください'); return; }
+    const sel = document.getElementById('ro-chk-' + no);
+    const chkId = sel ? sel.value : '';
+    const now = nowIso();
+    const issue = { id: rid(), text, at: now, status: 'open' };
+    const card = JSON.parse(JSON.stringify(src));
+    ['_okOnly', 'restored', 'archivedAt', 'no'].forEach((k) => { delete card[k]; });
+    card.checks = Array.isArray(card.checks) ? card.checks : [];
+    if (chkId) card.checks = card.checks.map((x) => x.id === chkId ? Object.assign({}, x, { done: false, issues: (Array.isArray(x.issues) ? x.issues : []).concat([issue]) }) : x);
+    else card.issues = (Array.isArray(card.issues) ? card.issues : []).concat([issue]);
+    if (card.theme && card.theme !== REOPEN_THEME.id) card.prevTheme = card.theme;
+    card.theme = REOPEN_THEME.id; card.status = 'checking'; card.reopenedAt = now; card.updatedAt = now; card.order = Date.now();
+    card.log = (Array.isArray(card.log) ? card.log : []).concat([{ at: now, text: '挙動OK（確認済み）から修正依頼で台帳に戻した' }]);
+    btn.disabled = true;
+    const needTheme = !themes.some((t) => t.id === REOPEN_THEME.id);
+    (needTheme ? db.doc('meta/info').update({ themes: themes.concat([REOPEN_THEME]) }) : Promise.resolve())
+      .then(() => db.doc('cards/' + no).set(card))
+      .then(() => { openSet.add(no); saveOpen(); query = ''; $('q').value = ''; renderList(); toast('「' + (src.name || no) + '」を台帳に戻して修正依頼を出しました');
+        setTimeout(() => { const el = document.querySelector('details.card[data-card="' + no + '"]:not(.archived)'); if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); } }, 400); })
+      .catch(() => { btn.disabled = false; toast('送れませんでした。もう一度お試しください'); });
+  }
   function okOnlyHtml(c) {
     const colors = String(c.color || '').split('/').map((col) => `<span class="dot" title="${esc(col)}" style="background:var(${COLOR_VAR[col] || '--c-white'})"></span>`).join('');
     const texts = [['特徴', c.feature], ['メイン効果', c.effect], ['進化元効果', c.evoEffect], ['セキュリティ効果', c.securityEffect]].filter(([, v]) => v && v !== 'なし');
     return `<details class="card all-ok archived" data-card="${esc(c.no)}"><summary><span class="no">${esc(c.no)}</span><span class="cname">${esc(c.name || '')}</span><span class="colors">${colors}</span>
       <span class="meta">${esc(c.type || '')}${c.lv ? ' · Lv' + esc(c.lv) : ''}${c.feature ? ' · ' + esc(c.feature) : ''}</span><span class="right"><span class="okstamp">✓ 挙動OK</span></span></summary>
       <div class="body"><div class="texts"><dl>${texts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') || '<dt>効果</dt><dd>なし</dd>'}</dl></div>
-      <p class="empty">この台帳での確認の記録はありません（台帳ができる前などに挙動OKになったカード）。</p></div></details>`;
+      <p class="empty">この台帳での確認の記録はありません（台帳ができる前などに挙動OKになったカード）。</p>${reopenBoxHtml(c)}</div></details>`;
   }
   // 台帳から外した確認の記録（見るだけ）
   function archivedHtml(c) {
     const keep = canWrite; canWrite = false;
     let h; try { h = cardHtml(c); } finally { canWrite = keep; }
+    const box = reopenBoxHtml(c);
     const when = c.archivedAt ? fmt(c.archivedAt) : '';
     return h.replace('<details class="card ', '<details class="card archived ')
+      .replace(/(<details class="block chkblock logblock")/, (m) => box + m)
       .replace('<div class="body">', `<div class="body"><p class="archnote">✅ 挙動OK になって台帳から外したカードです（見るだけ）${when ? '。外した日: ' + esc(when) : ''}${c.restored ? '（以前のバックアップから戻した記録です）' : ''}</p>`);
   }
   function extraSectionHtml() {
@@ -895,6 +937,7 @@ window.__ledgerDbP = new Promise((r) => { window.__ledgerDbResolve = r; });
     }
     const b = e.target.closest('button[data-act]');
     if (!b) return;
+    if (b.dataset.act === 'reopen') { reopenCard(b.dataset.card, b); return; }
     const c = cards[b.dataset.card] || ((['chk-toggle', 'chk-all-open', 'chk-all-close'].includes(b.dataset.act) && archive) ? archive[b.dataset.card] : null); if (!c) return;
     // ===== 確認事項の出し入れ（表示だけ。データは書き換えない） =====
     if (b.dataset.act === 'chk-toggle') {

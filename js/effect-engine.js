@@ -9415,6 +9415,9 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       if (returnTo === 'deck_top') { _placeAll('top'); return; }
       if (returnTo === 'deck_top_or_bottom') {
         if (_order.length === 0) { finishReturnPhase(); return; }
+        // CPU は上か下かを自分で決める（中・高は欲しいカードの有無で決めた _cpuTopBottomPick、低は下）。
+        // 以前は CPU でも人が選ぶ「上か下か」の画面を出していて、誰も押せずに止まっていた（ドルモン EX13-049）
+        if (_cpu) { _placeAll(_cpuTopBottomPick || 'bottom'); return; }
         const _label = _order.length === 1 ? _order[0] : { name: _order.length + '枚のカード（選んだ順）' };
         showTopBottomChoice(_label, (pos) => _placeAll(pos));
         return;

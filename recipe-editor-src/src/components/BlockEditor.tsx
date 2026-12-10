@@ -10613,6 +10613,23 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           <div style={{ fontSize: 10, color: '#666', marginBottom: 4 }}>
             このカード自身やゲーム状況を確認する条件。対象カードを色/タイプで絞る場合は「ターゲットフィルタ」を使用
           </div>
+          {/* 「自分のターンなら」「相手のターンなら」: 発動条件（step.condition の cond_during_own_turn / cond_during_opp_turn）をボタンで。
+              トリガーの「発動ターン」と同じ見た目。条件欄（その他の条件）には出さない（BT27-094「さらに、相手のターンなら」） */}
+          {(() => {
+            const cur = effectConditions.some((c) => c.base === 'cond_during_own_turn') ? 'self'
+              : effectConditions.some((c) => c.base === 'cond_during_opp_turn') ? 'opp' : 'any';
+            const setTurn = (v: string) => {
+              const rest = effectConditions.filter((c) => !isTriggerTimingCond(c.base));
+              const add = v === 'self' ? [{ base: 'cond_during_own_turn' }] : v === 'opp' ? [{ base: 'cond_during_opp_turn' }] : [];
+              updateEffect({ conditions: [...add, ...rest] });
+            };
+            return (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 0 6px' }}>
+                <b style={{ fontSize: 12 }}>〜のターンなら</b>
+                <ButtonGroup options={[{ code: 'self', label: '自分のターン' }, { code: 'opp', label: '相手のターン' }, { code: 'any', label: '指定なし' }]} value={cur} onChange={setTurn} accentColor="#1a4f8a" />
+              </div>
+            );
+          })()}
           <ConditionChainField
             chain={effectConditionsChain}
             legacyPairs={[]}
@@ -10630,8 +10647,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               showCostMod: effectAction === 'summon' || effectAction === 'evolve' || effectAction === 'destroy',
               showLastActionRef: isEditingAlt,
             }}
-            commonConditions={effectConditions}
-            onCommonConditionsChange={(next) => updateEffect({ conditions: next })}
+            commonConditions={effectConditions.filter((c) => !isTriggerTimingCond(c.base))}
+            onCommonConditionsChange={(next) => updateEffect({ conditions: [...effectConditions.filter((c) => isTriggerTimingCond(c.base)), ...next] })}
           />
           {(() => {
             const hint = isEditingAlt

@@ -5826,14 +5826,16 @@ function _aiPlayerBlockersFor(atk, exceptIdx) {
 // ===== セキュリティへのアタックの危険（中・高）=====
 // セキュリティからめくれそうなデジモンの最高DPの見積もり。めくれたデジモンにはプレイヤー側のセキュリティDP+も乗る
 //  中（ベテラン）: 相手が見せた Lv.5 以下のデジモンの最高DP（見えていなければ 5000）
-//  高（マスター）: 相手が見せたデジモン全ての最高DP（相手のデッキの型の読み。4種類見えるまでは 7000 と考える）
+//  高（マスター）: 相手が見せたデジモンが4種類見えるまでは 7000。見えたら、見えたデジモンのDPの上から2割くらい（上限は Lv.7 の有無で 13000/16000。12/10）
 function _aiEstSecDp() {
   const seen = [..._aiCollectSeenOpp().values()].filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル'));
   let est;
   if (_aiIsHigh()) {
     // デジモンカードのDPの上限: Lv.6 は 13000、Lv.7 は 16000 が最高。相手のデッキに Lv.7 が見えたら 16000、
     // 見えていなければ 13000 がセキュリティから出てくる最高DPと考える
-    est = seen.some(c => _lvOf(c) >= 7) ? 16000 : 13000;
+    const cap = seen.some(c => _lvOf(c) >= 7) ? 16000 : 13000;
+    const dps = seen.map(c => parseInt(c.baseDp != null ? c.baseDp : c.dp, 10) || 0).filter(v => v > 0).sort((a, b) => a - b);
+    est = dps.length >= 4 ? Math.min(cap, dps[Math.min(dps.length - 1, Math.floor(dps.length * 0.8))]) : 7000;
   } else {
     // 中（ベテラン）は自分のデッキが中心なので、そこまで慎重にならない: 見えた Lv.5 以下の最高DP（見えていなければ 4000）
     const mx = Math.max(0, ...seen.filter(c => _lvOf(c) <= 5).map(c => parseInt(c.baseDp != null ? c.baseDp : c.dp, 10) || 0));
@@ -6326,7 +6328,9 @@ function _aiHighPickAttack(canAttack) {
         //  【プログレス】等で相手の効果を受けないデジモンは、セキュリティのオプションを気にしなくてよい
         const _risk = (_secThreat && !_aiImmuneDuringAttack(c)) ? _aiOwnValue(c) * 0.05 : 0;
         // アタックしてレストすると次の相手のターンに倒される Lv.5 以上は、意味のあるアタックでなければ控える（相手のセキュリティ2枚以下なら攻める）
-        const _expose = (!_react && secLeft > 2 && _lvOf(c) >= 5 && !_meaning && _aiExposedAfterAttack(c)) ? _aiOwnValue(c) * 0.15 : 0;
+        const _exposed = !_react && secLeft > 2 && _lvOf(c) >= 5 && !_meaning && _aiExposedAfterAttack(c);
+        // 倒されて失うもの（デジモンの価値の6割と見る）がチェックの得より大きければ、そのアタックはしない
+        const _expose = _exposed ? _aiOwnValue(c) * 0.6 : 0;
         consider(checks * (secLeft <= 2 ? 6000 : 2500) - atkDp * 0.05 - _risk - _expose - _handRisk + _first, i, { mode: 'security' });
       }
     }

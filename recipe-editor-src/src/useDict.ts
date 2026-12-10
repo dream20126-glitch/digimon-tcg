@@ -52,9 +52,6 @@ const REQUIRED_CONDITIONS: DictEntry[] = [
   { code: 'cond_picked_type', kind: 'condition', label: '選んだ/オープンしたカードのカテゴリー（宣言したカテゴリー含む）' },
   // 「選んだテイマーと同じ色の〜」等（直前に選んだカードと属性が同じ。属性は行のチェックボックスで選ぶ）
   { code: 'cond_same_as_picked', kind: 'condition', label: '選んだカードと同じ（属性指定）' },
-  // 効果2以降の「さらに、相手のターンなら」等（スプシには「自分のターンなら」しか無かった。BT27-094）
-  { code: 'cond_during_own_turn', kind: 'condition', label: '自分のターンなら' },
-  { code: 'cond_during_opp_turn', kind: 'condition', label: '相手のターンなら' },
 ];
 // スプシに無くても必ず表示するキーワード
 const REQUIRED_KEYWORDS: DictEntry[] = [

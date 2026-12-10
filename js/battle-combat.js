@@ -7427,11 +7427,14 @@ function _aiFindEvolveFrom(base) {
     if (!ok && !alt && !burst) continue;
     let cost = (ok || alt) ? (alt ? alt.cost : getEvolveCostFor(c, base)) : null;
     if (cost !== null && cost !== undefined) { try { const st = _getStaticEvoCostReduction(c, base, bs, 'ai'); if (st) cost = Math.max(0, cost - st); } catch (_) {} }
+    const normalCost = cost; // ふつうの進化（代替進化）のコスト。バースト進化をやめたときに使う
     let useBurst = null;
     if (burst && (cost === null || cost === undefined || burst.cost < cost)) { cost = burst.cost; useBurst = burst; }
     if (cost === null || cost === undefined) continue;
     if (cost > aiAvailableMemory(c, base)) continue;
     if (!_high) {
+      // 中: バースト進化は意味があるときだけ（高は下の点数のところで見る）
+      if (useBurst && _aiIsMid() && !_aiSpecialEvoWorth(c, [base], cost, 'バースト進化')) { if (normalCost === null || normalCost === undefined || normalCost > aiAvailableMemory(c, base)) continue; cost = normalCost; useBurst = null; }
       if (!_best) _best = { card: c, cost, alt: !!alt, burst: useBurst };
       if (!_fin && _aiIsFinisher(c)) _fin = { card: c, cost, alt: !!alt, burst: useBurst };
       continue;
@@ -7443,7 +7446,7 @@ function _aiFindEvolveFrom(base) {
       + (_aiTagsOf(c).secTrash && _aiOppSecOptionThreat() ? 2000 : 0)
       - ((_aiTagsOf(c).removal || _aiTagsOf(c).evoDiscard) && _aiEffectWhiffs(c, 'on_evolve') ? 3500 : 0);
     // バースト進化は、することに意味があるときだけ（_aiSpecialEvoWorth）
-    if (useBurst && !_aiSpecialEvoWorth(c, [base], cost, 'バースト進化')) continue;
+    if (useBurst && !_aiSpecialEvoWorth(c, [base], cost, 'バースト進化')) { if (normalCost === null || normalCost === undefined || normalCost > aiAvailableMemory(c, base)) continue; cost = normalCost; useBurst = null; }
     if (!_best || score > _best.score) _best = { card: c, cost, alt: !!alt, burst: useBurst, score };
   }
   return _fin || _best;
@@ -7655,12 +7658,13 @@ function _aiHandWeak(except) {
   });
   return usable.length === 0 || (bs.ai.hand || []).length <= 2;
 }
-// 高: ジョグレス・バースト進化等の特別な進化をするか。相手に渡すメモリーは少なく（基本は自分のメモリーの中で）。
+// 中・高: ジョグレス・バースト進化等の特別な進化をするか。相手に渡すメモリーは少なく（基本は自分のメモリーの中で）。
 // 渡してでも出すのは、切り札・【進化時】の効果がきちんと働く・手札が悪いとき。素材より弱くなる（DPが上がらない）なら、効果か切り札のときだけ
 const _aiSpecialWhyShown = new Set();
 function _aiSpecialWhyOnce(key, msg) { const k = bs.turn + '|' + key; if (_aiSpecialWhyShown.has(k)) return; _aiSpecialWhyShown.add(k); _aiWhy(msg); }
 function _aiSpecialEvoWorth(result, materials, cost, kind) {
-  if (!_aiIsHigh() || !result) return true;
+  // 中（ベテラン）・高（マスター）の両方（12/10。ベテランにも「無駄な動きをしない」部分を入れる）
+  if (!_aiIsMid() || !result) return true;
   const own = bs.memory < 0 ? -bs.memory : 0;
   const give = Math.max(0, (parseInt(cost, 10) || 0) - own);
   const effectGood = _aiTrigSteps(result, 'on_evolve').length > 0 && !_aiEffectWhiffs(result, 'on_evolve');
@@ -7811,8 +7815,8 @@ function _aiMaterialPlan(card) {
         }
       });
       if (picks.length === 0 || per * picks.length < need) continue;
-      // 高: 場のデジモンを素材にするのは、出すことに意味があるとき（切り札・【登場時】が働く・手札が悪い）だけ（12/10）
-      if (_aiIsHigh() && picks.some(p => p.rank === 1) && !(_aiIsFinisher(card) || (_aiTrigSteps(card, 'on_play').length > 0 && !_aiEffectWhiffs(card, 'on_play')) || _aiHandWeak(card))) continue;
+      // 中・高: 場のデジモンを素材にするのは、出すことに意味があるとき（切り札・【登場時】が働く・手札が悪い）だけ（12/10）
+      if (_aiIsMid() && picks.some(p => p.rank === 1) && !(_aiIsFinisher(card) || (_aiTrigSteps(card, 'on_play').length > 0 && !_aiEffectWhiffs(card, 'on_play')) || _aiHandWeak(card))) continue;
       return { kind: 'digixros', picks, discount: per * picks.length, opt };
     }
     // アセンブリ: トラッシュのカードだけを使う（トラッシュは失っても痛くないので、使えるなら使う）

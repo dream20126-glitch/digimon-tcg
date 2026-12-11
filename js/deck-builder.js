@@ -6,7 +6,7 @@ import { recommendFor } from './deck-recommend.js';
 // 「このカードを使うデッキのおすすめ」を出しているときの、選んだカード（null なら通常の検索）
 let recSel = null;
 let recReasons = new Map(); // カードNo → おすすめの理由
-let recSavedInput = null; // おすすめを出す前のキーワード（解除で戻す）
+let recSavedFilters = null; // おすすめを出す前の絞り込み（解除で戻す）
 
 let searchMode = 'name';
 let selectedColors = [];
@@ -131,24 +131,50 @@ function isListable(c) {
   return isBehaviorOk(c);
 }
 
-// おすすめを出す（カード詳細の「💡 このカードを使うデッキのおすすめ」）。左の絞り込みは、おすすめの中をさらに絞り込む
+// 左の絞り込み（キーワード・特徴・色・Lv・タイプ）を覚えて空にする／戻す。
+// おすすめは進化ラインも含めて全部を一覧で出す（カードを探すのに選んでいた Lv6 等で、おすすめまで絞られていた）
+function _setFilterBtns(type, vals) {
+  document.querySelectorAll('.filter-btn').forEach(b => {
+    const m = String(b.getAttribute('onclick') || '').match(/toggleFilter\(this,\s*'(\w+)',\s*'([^']*)'\)/);
+    if (m && m[1] === type) b.classList.toggle('selected', vals.includes(m[2]));
+  });
+}
+function _saveAndClearFilters() {
+  const inp = document.getElementById('s-input'), feat = document.getElementById('s-feature');
+  const saved = { input: inp.value, feature: feat.value, colors: selectedColors.slice(), levels: selectedLevels.slice(), types: selectedTypes.slice() };
+  inp.value = ''; feat.value = '';
+  selectedColors = []; selectedLevels = []; selectedTypes = [];
+  ['colors', 'levels', 'types'].forEach(t => _setFilterBtns(t, []));
+  return saved;
+}
+function _restoreFilters(s) {
+  if (!s) return;
+  // おすすめを見ている間に絞り込みを触っていたら、そちらを優先して戻さない
+  const touched = document.getElementById('s-input').value || document.getElementById('s-feature').value
+    || selectedColors.length || selectedLevels.length || selectedTypes.length;
+  if (touched) return;
+  document.getElementById('s-input').value = s.input;
+  document.getElementById('s-feature').value = s.feature;
+  selectedColors = s.colors; selectedLevels = s.levels; selectedTypes = s.types;
+  _setFilterBtns('colors', selectedColors); _setFilterBtns('levels', selectedLevels); _setFilterBtns('types', selectedTypes);
+}
+
+// おすすめを出す（カード詳細の「💡 このカードを使うデッキのおすすめ」）。それまでの絞り込みは外して全部を出す（解除で戻す）。
+// おすすめを見ている間に左の絞り込みを押せば、おすすめの中をさらに絞り込める
 window.showRecommendFromPreview = function() {
   const card = allCards.find(c => c["カードNo"] === previewCardId);
   if (!card) return;
   const wasRec = !!recSel;
   recSel = allCards.find(c => c["カードNo"] === baseCardNo(card["カードNo"])) || card;
-  // カードを探すのに入れたキーワード（「ユキナモン」等）でおすすめまで絞られないよう、キーワードは空にする（解除で戻す）
-  const inp = document.getElementById('s-input');
-  if (!wasRec) recSavedInput = inp.value;
-  inp.value = '';
+  const saved = _saveAndClearFilters();
+  if (!wasRec) recSavedFilters = saved;
   window.hidePreview();
   filterCards();
 };
 window.clearRecommend = function() {
   recSel = null;
-  const inp = document.getElementById('s-input');
-  if (recSavedInput !== null && !inp.value) inp.value = recSavedInput;
-  recSavedInput = null;
+  _restoreFilters(recSavedFilters);
+  recSavedFilters = null;
   filterCards();
 };
 

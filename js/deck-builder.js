@@ -1,6 +1,12 @@
 // デッキビルダーロジック（GAS API版）
 import { gasPost } from './firebase-config.js';
 import { loadCardAndKeywordData, getCardImageUrl, getGoogleDriveDirectLink, isBehaviorOk, renderLevelBarHtml, renderDeckByLevelHtml } from './cards.js';
+import { recommendFor } from './deck-recommend.js';
+
+// 「このカードを使うデッキのおすすめ」を出しているときの、選んだカード（null なら通常の検索）
+let recSel = null;
+let recReasons = new Map(); // カードNo → おすすめの理由
+let recSavedInput = null; // おすすめを出す前のキーワード（解除で戻す）
 
 let searchMode = 'name';
 let selectedColors = [];
@@ -19,6 +25,7 @@ window.initBuilder = async function() {
   window._editPassword = '';
   window._deckSleeve = null; // スリーブ（js/sleeve.js）
   tempDeck = [];
+  recSel = null;
   updateDeckUI();
   const label = document.getElementById('back-btn-label');
   if (label) label.innerText = 'TOPへ戻る';
@@ -33,6 +40,7 @@ window.initBuilder = async function() {
 };
 
 window.editDeckByIndex = async function(idx) {
+  recSel = null;
   isTutorialMode = false;
   window.isSampleMode = false;
   const d = window.latestDecks[idx];
@@ -116,11 +124,47 @@ function sortResults(list) {
   return base.sort((a, b) => (valOf(a.c) - valOf(b.c)) || nameKey(a.c).localeCompare(nameKey(b.c), 'ja') || (a.i - b.i)).map(x => x.c);
 }
 
+// デッキに入れられて一覧に出すカード（トークン・パラレル・挙動確認がまだのカードは出さない）
+function isListable(c) {
+  if (String(c["タイプ"]) === 'トークン') return false;
+  if (isParallelNo(c["カードNo"])) return false;
+  return isBehaviorOk(c);
+}
+
+// おすすめを出す（カード詳細の「💡 このカードを使うデッキのおすすめ」）。左の絞り込みは、おすすめの中をさらに絞り込む
+window.showRecommendFromPreview = function() {
+  const card = allCards.find(c => c["カードNo"] === previewCardId);
+  if (!card) return;
+  const wasRec = !!recSel;
+  recSel = allCards.find(c => c["カードNo"] === baseCardNo(card["カードNo"])) || card;
+  // カードを探すのに入れたキーワード（「ユキナモン」等）でおすすめまで絞られないよう、キーワードは空にする（解除で戻す）
+  const inp = document.getElementById('s-input');
+  if (!wasRec) recSavedInput = inp.value;
+  inp.value = '';
+  window.hidePreview();
+  filterCards();
+};
+window.clearRecommend = function() {
+  recSel = null;
+  const inp = document.getElementById('s-input');
+  if (recSavedInput !== null && !inp.value) inp.value = recSavedInput;
+  recSavedInput = null;
+  filterCards();
+};
+
 window.filterCards = function() {
   const input = document.getElementById('s-input').value.toLowerCase();
   const feature = document.getElementById('s-feature').value.toLowerCase();
   // 何も絞り込んでいないときは全件を出さず、案内だけ表示する
   const hasFilter = input.trim() || feature.trim() || selectedColors.length || selectedLevels.length || selectedTypes.length;
+  if (recSel) {
+    const recs = recommendFor(recSel, allCards.filter(isListable), allCards);
+    recReasons = new Map(recs.map(r => [r.card["カードNo"], r.reasons]));
+    const list = recs.map(r => r.card).filter(c => !hasFilter || matchesFilters(c, input, feature));
+    renderResults(list);
+    return;
+  }
+  recReasons = new Map();
   if (!hasFilter) {
     if (resultObserver) resultObserver.disconnect();
     resultList = [];
@@ -129,26 +173,24 @@ window.filterCards = function() {
       '<div class="search-guide">左の絞り込み（キーワード・色・レベル・タイプ・特徴）でカードを検索してください</div>';
     return;
   }
-  const filtered = allCards.filter(c => {
-    // トークンはデッキに入れられないので検索結果から除外
-    if (String(c["タイプ"]) === 'トークン') return false;
-    // パラレル（〇〇_P1）は一覧に出さない（通常のカードに印を付け、詳細画面で絵を選ぶ）
-    if (isParallelNo(c["カードNo"])) return false;
-    // 挙動確認済み（カード情報一覧の「挙動OK」にチェック）のカードだけを出す
-    if (!isBehaviorOk(c)) return false;
-    // カードNoで探すときは、パラレルのカードNo（〇〇_P1）でも通常のカードが出るようにする
-    const targetText = (searchMode === 'name')
-      ? (String(c["名前"]) + String(c["カードNo"]) + parallelsOf(c["カードNo"]).map(p => p["カードNo"]).join('')).toLowerCase()
-      : descriptionText(c);
-    const matchText = targetText.includes(input);
-    const matchFeature = String(c["特徴"]).toLowerCase().includes(feature);
-    const matchColor = selectedColors.length === 0 || selectedColors.some(col => String(c["色"]).includes(col));
-    const matchLevel = selectedLevels.length === 0 || selectedLevels.some(lv => String(c["レベル"]) === lv);
-    const matchType = selectedTypes.length === 0 || selectedTypes.some(t => String(c["タイプ"]) === t);
-    return matchText && matchFeature && matchColor && matchLevel && matchType;
-  });
+  // トークン・パラレル（〇〇_P1。通常のカードに印を付け、詳細画面で絵を選ぶ）・挙動確認がまだのカードは出さない
+  const filtered = allCards.filter(c => isListable(c) && matchesFilters(c, input, feature));
   renderResults(sortResults(filtered));
 };
+
+// 左の絞り込み（キーワード・特徴・色・レベル・タイプ）に合うか
+function matchesFilters(c, input, feature) {
+  // カードNoで探すときは、パラレルのカードNo（〇〇_P1）でも通常のカードが出るようにする
+  const targetText = (searchMode === 'name')
+    ? (String(c["名前"]) + String(c["カードNo"]) + parallelsOf(c["カードNo"]).map(p => p["カードNo"]).join('')).toLowerCase()
+    : descriptionText(c);
+  const matchText = targetText.includes(input);
+  const matchFeature = String(c["特徴"]).toLowerCase().includes(feature);
+  const matchColor = selectedColors.length === 0 || selectedColors.some(col => String(c["色"]).includes(col));
+  const matchLevel = selectedLevels.length === 0 || selectedLevels.some(lv => String(c["レベル"]) === lv);
+  const matchType = selectedTypes.length === 0 || selectedTypes.some(t => String(c["タイプ"]) === t);
+  return matchText && matchFeature && matchColor && matchLevel && matchType;
+}
 
 // 検索結果は一度に全件描画せず、PAGE_SIZE 件ずつ追加する。
 // 全件分の <img> を一斉に作ると Drive サムネイルへのリクエストが千件単位で詰まり、表示が遅くなるため。
@@ -204,8 +246,14 @@ function thumbHtml(c) {
   const par = np > 0 ? `<div class="thumb-par" title="パラレルが${np}種類あります（詳細画面で絵を選べます）">🌟${np}</div>` : '';
   return `<div class="card-thumb${n > 0 ? ' in-deck' : ''}" data-id="${c["カードNo"]}" onclick="showPreview('${c["カードNo"]}')">${par}${n > 0 ? `<div class="thumb-count">×${n}</div>` : ''}
       <div id="img-box-${safeId}">${imgUrl ? `<img src="${imgUrl}" loading="lazy" decoding="async" style="width:100%">` : '<div style="height:100px; background:#111;"></div>'}</div>
-      <div style="font-size:9px; color:#555; margin-top:3px;">${c["カードNo"]}</div>
+      <div style="font-size:9px; color:#555; margin-top:3px;">${c["カードNo"]}</div>${recThumbReason(c)}
     </div>`;
+}
+// おすすめのときだけ、カードの下に理由（いちばん強いもの）を出す。全部の理由は title で
+function recThumbReason(c) {
+  const rs = recReasons.get(c["カードNo"]);
+  if (!rs || rs.length === 0) return '';
+  return `<div class="dk-rec-reason" title="${escHtml(rs.join(' / '))}">${escHtml(rs[0])}</div>`;
 }
 
 function renderNextPage() {
@@ -228,8 +276,12 @@ function renderResults(list) {
   const _sortOpts = [['name', '名称ごと'], ['no', 'カードNo'], ['lv', 'Lv'], ['cost', 'コスト']];
   const _sortBtns = _sortOpts.map(([k, l]) =>
     `<button type="button" class="sort-btn${sortMode === k ? ' active' : ''}" aria-pressed="${sortMode === k}" onclick="setSortMode('${k}')">${l}</button>`).join('');
-  res.innerHTML = `<div class="search-hit-bar"><span class="search-hit-count">${list.length}件</span>`
-    + `<span class="sort-bar"><span class="sort-label">並べ替え</span>${_sortBtns}</span></div><div id="search-results-sentinel"></div>`;
+  // おすすめのときは、つながりの強い順のまま（並べ替えは出さない）。上に何のおすすめかと解除ボタン
+  res.innerHTML = recSel
+    ? `<div class="dk-rec-bar"><span class="dk-rec-title">💡 「${escHtml(recSel["名前"])}」を使うデッキのおすすめ（${list.length}件・つながりの強い順）</span>`
+      + `<button type="button" class="sort-btn" onclick="clearRecommend()">✕ 解除</button></div><div id="search-results-sentinel"></div>`
+    : `<div class="search-hit-bar"><span class="search-hit-count">${list.length}件</span>`
+      + `<span class="sort-bar"><span class="sort-label">並べ替え</span>${_sortBtns}</span></div><div id="search-results-sentinel"></div>`;
   renderNextPage();
   const sentinel = document.getElementById('search-results-sentinel');
   if (!sentinel) return;

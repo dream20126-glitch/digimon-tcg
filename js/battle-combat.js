@@ -3663,7 +3663,9 @@ export function startAttack(card, slotIdx, callback) {
   if (chargeAllowed) addLog('⚔ 【進撃】「' + card.name + '」がメモリー相手側でアタック宣言');
   // アタック宣言でレストする（長押しメニューを開いただけではレストしない）
   // 公式ルール1194: レストさせることができないデジモンはアタック宣言ができない
-  if (card.cantAttack || card.cantRest) { addLog('🚨 「' + card.name + '」はアタックできません（' + (card.cantAttack ? 'アタックできない効果' : 'レストできない効果') + '）'); callback && callback(false); return false; }
+  // 「レストせずアタックできる」（_attackWithoutRest）はレストしないので、レスト状態でも「レストできない」でも宣言できる（ST26-05）
+  const _wrAtk = !!card._attackWithoutRest;
+  if (card.cantAttack || (card.cantRest && !_wrAtk)) { addLog('🚨 「' + card.name + '」はアタックできません（' + (card.cantAttack ? 'アタックできない効果' : 'レストできない効果') + '）'); if (_wrAtk) delete card._attackWithoutRest; callback && callback(false); return false; }
 
   // when_opp_rest の解決待ちの間、別の攻撃宣言で状態が競合しないようロックする
   // （resolveAttackTarget 到達時に改めて true になるが、多重にしても問題ない）
@@ -3674,11 +3676,12 @@ export function startAttack(card, slotIdx, callback) {
   // 効果のステップの終わり（アタック終了時の自壊の後）まで後回しになっていた
   if (typeof window !== 'undefined') window._destroyFxBatch = null;
   // 「レストせずアタックできる」（attack options:without_rest）ならレストしない（その1回のアタックだけ）
-  if (!card._attackWithoutRest) { card.suspended = true; _markRuleRest(card); }
+  const _wasSuspended = !!card.suspended; // 取り消したときに元の状態へ戻す（レスト状態のままのレストせずアタック）
+  if (!_wrAtk) { card.suspended = true; _markRuleRest(card); }
   delete card._attackWithoutRest;
   card._attackedOnTurn = bs.turn; // cond_self_attacked 用（このターンにアタックしたか）
   bs._currentTurnAttackCount = (bs._currentTurnAttackCount || 0) + 1;
-  _atkState = { card, slotIdx };
+  _atkState = { card, slotIdx, wasSuspended: _wasSuspended };
   addLog('⚔ 「' + card.name + '」でアタック！');
   renderAll();
   // ≪連携≫（任意）: 使うかを確認し、「はい」なら連携させるデジモンを選んでレストさせる（他に対象がなければ聞かない）
@@ -3686,7 +3689,8 @@ export function startAttack(card, slotIdx, callback) {
   // アタック宣言による自身のレスト → 相手側の when_opp_rest 誘発（ヴェノムヴァンデモン等）。
   // ブロック時のレストと同じ反応経路。ここで発火しなければ「アタックでレスト」は
   // when_opp_rest を一切拾えない
-  _fireAttackRestThen('player', card, () => {
+  // レストしなかった（レストせずアタック）なら「レストしたとき」は誘発しない
+  (_wrAtk ? ((s, c, f) => f()) : _fireAttackRestThen)('player', card, () => {
     if (_onlineMode && _sendCommand) _sendCommand({ type: 'attack_start', atkIdx: slotIdx, atkName: card.name, atkDp: card.dp, atkImg: cardImg(card) });
     callback && callback(true);
   });
@@ -3696,7 +3700,7 @@ export function startAttack(card, slotIdx, callback) {
 
 export function cancelAttack() {
   if (_atkState) {
-    _atkState.card.suspended = false;
+    _atkState.card.suspended = !!_atkState.wasSuspended;
     _atkState = null;
     renderAll();
   }
@@ -6479,7 +6483,7 @@ if (typeof window !== 'undefined') window._aiWantsEffectAttack = (cands) => {
   const prevRaid = _aiRaidMode; _aiRaidMode = true;
   let ok = true;
   try {
-    if (_aiIsHigh()) ok = !!_aiHighPickAttack((c) => !!c && set.has(c) && !c.suspended);
+    if (_aiIsHigh()) ok = !!_aiHighPickAttack((c) => !!c && set.has(c)); // 候補はエンジンが出したもの（レストせずアタックならレスト状態も入る）
     else ok = cands.some(c => !!_aiMidPickTarget(c));
   } catch (e) { console.error('[aiWantsEffectAttack]', e); ok = true; } finally { _aiRaidMode = prevRaid; }
   console.log('[aiWantsEffectAttack]', cands.map(c => c.name + '(DP' + _dpOf(c) + ')').join(','), '→', ok, '見積もり', _aiEstSecDp());
@@ -6604,9 +6608,11 @@ function _aiAttackPhaseBody(callback) {
   // アタックできるデジモン（自分のメインと同じ条件）: アクティブ・登場したターンでない（≪速攻≫は可）・
   // 「アタックできない」「レストできない」でない
   const _aiCanAttack = (c) => {
-    if (!c || (c.type !== 'デジモン' && c.type !== 'デュアル') || c.suspended) return false;
+    if (!c || (c.type !== 'デジモン' && c.type !== 'デュアル')) return false;
     // 効果のアタック（≪急襲≫等）: 候補はエンジンが効果の条件（登場したターンでも≪ヴォルテクス≫等なら可）で出している
-    if (_aiEffectAtkSet) return _aiEffectAtkSet.has(c) && !c.cantAttack && !c.cantRest;
+    // 「レストせずアタックできる」はレスト状態でも・「レストできない」でもアタックできる（ST26-05）
+    if (_aiEffectAtkSet) return _aiEffectAtkSet.has(c) && !c.cantAttack && (_aiEffectAtkWithoutRest || (!c.suspended && !c.cantRest));
+    if (c.suspended) return false;
     const rush = !!((c._permEffects && c._permEffects.rush) || (Array.isArray(c.buffs) && c.buffs.some(b => b && b.type === 'keyword_rush')));
     if (c.summonedThisTurn && !rush) return false;
     if (c.cantAttack || c.cantRest) return false;
@@ -6702,7 +6708,8 @@ function _aiAttackPhaseBody(callback) {
   renderAll();
   // アタック宣言による自身のレスト → プレイヤー側の when_opp_rest 誘発（ヴェノムヴァンデモン等）。
   // この誘発（効果発動ポップアップのOK待ち）が解決するまでアタック演出・バトル進行に進めない
-  _fireAttackRestThen('ai', atk, () => {
+  // レストしなかった（レストせずアタック）なら「レストしたとき」は誘発しない
+  ((_aiEffectAtkSet && _aiEffectAtkWithoutRest) ? ((s, c, f) => f()) : _fireAttackRestThen)('ai', atk, () => {
 
   showPhaseAnnounce('⚔ AIアタック！', '#ff4444', () => {
     const doAfterAtkEffect = (cb) => {

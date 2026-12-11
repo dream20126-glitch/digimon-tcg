@@ -5252,8 +5252,10 @@ function _cpuCanAttackNow(bs, card) {
 function _cpuEffectAttackCands(step, ctx) {
   const me = ctx && ctx.bs && ctx.bs.ai;
   if (!me) return [];
+  // 「レストせずアタックできる」ならレスト状態のデジモンも候補（ST26-05）
+  const _wrCpu = Array.isArray(step.options) && step.options.includes('without_rest');
   const ok = (c) => !!(c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type) && (me.battleArea || []).includes(c)
-    && !c.suspended && !c.cantAttack && !_summonSickForEffectAttack(step, c));
+    && (!c.suspended || _wrCpu) && !c.cantAttack && !_summonSickForEffectAttack(step, c));
   if (/^own(:\d+)?$/.test(String(step.target || ''))) {
     return (me.battleArea || []).filter(c => ok(c) && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, 'ai', ctx.card)));
   }
@@ -20738,7 +20740,8 @@ function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
   const player = ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai;
   const opponent = ctx.side === 'player' ? ctx.bs.ai : ctx.bs.player;
   const slotIdx = atkCard ? player.battleArea.indexOf(atkCard) : -1;
-  if (slotIdx === -1 || atkCard.suspended || atkCard.cantAttack) { finish(false); return; }
+  // 「レストせずアタックできる」（_attackWithoutRest）はレスト状態のデジモンでもアタックできる（ST26-05）
+  if (slotIdx === -1 || (atkCard.suspended && !atkCard._attackWithoutRest) || atkCard.cantAttack) { finish(false); return; }
   if (_summonSickForEffectAttack(step, atkCard)) {
     ctx.addLog && ctx.addLog('⚠ 「' + atkCard.name + '」は登場したターンなのでアタックできない');
     finish(false);
@@ -20962,7 +20965,7 @@ export function runPendingEffectAttack(bs, done) {
   const cur = !p ? null : (p.battleArea.includes(e.card) ? e.card
     : (p.battleArea.find(c => c && Array.isArray(c.stack) && c.stack.includes(e.card)) || null));
   const _wr = Array.isArray(e && e.step && e.step.options) && e.step.options.includes('without_rest');
-  if (!cur || cur.suspended) {
+  if (!cur || (cur.suspended && !_wr)) {
     if (e && e.card && e.ctx && e.ctx.addLog) e.ctx.addLog('⚠ 「' + ((cur || e.card).name) + '」はアタックできる状態ではありません');
     if (_wr && e.card) delete e.card._attackWithoutRest;
     if (e && e.card) _clearDeclaredAttackImmunity(cur || e.card);
@@ -27705,7 +27708,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       // （以前はこのデジモンでのアタック確認になっていた）。選んだら「〜でアタックしますか？」は出さない
       if (ctx._forceTargetIdx === undefined && /^own(:\d+)?$/.test(String(step.target || ''))) {
         const _acands = [];
-        (player.battleArea || []).forEach((c, i) => { if (c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type) && !c.suspended && !c.cantAttack && !_summonSickForEffectAttack(step, c)
+        (player.battleArea || []).forEach((c, i) => { if (c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type) && (!c.suspended || _withoutRest) && !c.cantAttack && !_summonSickForEffectAttack(step, c)
           // アタックするデジモンの条件（対象の条件。雪片の絆 ED01-10「特徴『アリシオン』を持つ青の自分のデジモン1体」）
           && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card))) _acands.push(i); });
         if (_acands.length === 0) { ctx.addLog('💨 アタックできるデジモンがいません'); callback(); break; }

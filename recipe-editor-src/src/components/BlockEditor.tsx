@@ -195,6 +195,8 @@ function PlaceSourceCardPicker({ zones, fromCard, owner, fromFilter, accent, onC
 // 「進化元」を選んだときにまとめて出す紫の枠
 const EVO_BOX_STYLE: React.CSSProperties = { marginTop: 6, padding: 6, border: '2px solid #8e24aa', borderRadius: 6, background: '#f8f0fb' };
 const EVO_BOX_TITLE_STYLE: React.CSSProperties = { fontSize: 11, fontWeight: 'bold', color: '#6a1b9a', marginBottom: 4 };
+// 〜の下に置くの「① どこに置くか」「② 何を置くか」の小枠
+const UNDER_SUB_BOX_STYLE: React.CSSProperties = { marginTop: 6, padding: 6, border: '1px dashed #ba68c8', borderRadius: 5, background: '#fff' };
 // holder: 「どのカードの進化元か」（evoHolderFilter）。進化元の対象が「このデジモン」以外のとき、アクションに関係なく出す
 type EvoHolderPatch = { evoHolderFilter?: ConditionPair[]; evoHolderFilterChain?: ConditionChainEntry[] };
 function EvoSourceOwnerPicker({ label, owner, zoneOwner, cardType, accent, onChange, holder, position }: {
@@ -1924,6 +1926,9 @@ function CostListEditor({
 
         // 置き場所「進化元」（このカードの下を含む）: 対象（置き先）と条件を紫の枠の中に出す
         const placeEvo = isPlaceActive && (activePlaceZone === 'evo_source' || activePlaceZone === 'self');
+        // 〜の下に置く（進化元・テイマー・このカードの下）: 「① どこに置くか（置き先＝🎯対象＋置き先の条件＋位置/裏表）」と
+        // 「② 何を置くか（置くカード＝📥どこから＋置くカードの条件＋枚数）」の2つにまとめる（12/12 ユーザー要望）
+        const underBox = isPlaceActive && (placeEvo || UNDER_PLACE_ACTIONS.has(c.action || ''));
         // 破棄: 「誰の・どこから・位置・裏表・枚数」でまとめて選ぶ（読み取れない書き方なら今までの対象＋場所の選び方）
         const _cdState = isDiscardActive ? parseCostDiscard(c) : null;
         const costTargetJsx = _cdState ? (
@@ -1932,7 +1937,7 @@ function CostListEditor({
           <>
               {/* 対象（ボタン方式） */}
               <div style={{ marginTop: 4 }}>
-                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>対象</div>
+                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>{underBox ? '🎯 置き先（どのデジモン／テイマーの下に置くか）' : '対象'}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   <MultiButtonGroup
                     options={tgtToggleOptions(cCurTgt.l1)}
@@ -2177,7 +2182,7 @@ function CostListEditor({
                       legacyOp={c.conditionsOp}
                       onChainChange={(next) => updateCost(i, { ...c, conditionChain: next, conditions: commonConds })}
                       dict={dict}
-                      titleBase="コスト対象の絞り込み"
+                      titleBase={underBox ? '置き先の条件' : 'コスト対象の絞り込み'}
                       theme="action"
                       extraProps={{ defaultSubject: '', showSubjectSelector: false, multiType: true, allowSameLv: true, targetL2: cCurTgt.l2 as 'digimon' | 'tamer' | 'card' | '' }}
                       commonConditions={commonConds.filter((cc) => !isRefFaceCond(cc.base))}
@@ -2281,6 +2286,98 @@ function CostListEditor({
                   </div>
                 )}
               </div>
+          </>
+        );
+        // 値（枚数）。〜の下に置くでは「② 何を置くか」の枠の中に出す
+        const costValueJsx = (
+          <>
+            {/* 値: action:'evolve' のときは通常の値入力の代わりに「コスト増減」UIを出す
+                （block.action側の登場/進化と同じ操作感。「コストを支払わず」は上の
+                「アクション」ラベル隣に移設済み）。
+                ※ コスト増減はエンジン実装済み（case 'evolve'がstep.valueを進化コストへ加算） */}
+            {c.action === 'evolve' ? (
+              <div style={{ marginTop: 4 }}>
+                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>💰 コスト増減</div>
+                {(() => {
+                  const isFixed = c.fixedCost !== undefined;
+                  const raw = c.value;
+                  const isPlaceholder = raw === '-' || raw === '+';
+                  const num = raw === undefined || raw === '' || isPlaceholder ? undefined : Number(raw);
+                  const sign: 'plus' | 'minus' | '' = isPlaceholder
+                    ? (raw === '-' ? 'minus' : 'plus')
+                    : (num === undefined || isNaN(num) || num === 0 ? '' : (num > 0 ? 'plus' : 'minus'));
+                  const magnitude = isFixed
+                    ? String(c.fixedCost)
+                    : (num === undefined || isNaN(num) ? '' : String(Math.abs(num)));
+                  const applyValue = (nextSign: 'plus' | 'minus' | 'fixed', nextMagnitudeStr: string) => {
+                    if (nextSign === 'fixed') {
+                      updateCost(i, { ...c, fixedCost: nextMagnitudeStr === '' ? '' : Number(nextMagnitudeStr), value: undefined });
+                      return;
+                    }
+                    const m = nextMagnitudeStr === '' ? undefined : Number(nextMagnitudeStr);
+                    if (m === undefined || isNaN(m) || m === 0) {
+                      updateCost(i, { ...c, value: nextSign === 'minus' ? '-' : '+', fixedCost: undefined });
+                      return;
+                    }
+                    updateCost(i, { ...c, value: nextSign === 'minus' ? -m : m, fixedCost: undefined });
+                  };
+                  const mode: 'plus' | 'minus' | 'fixed' | '' = isFixed ? 'fixed' : sign;
+                  return (
+                    <div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <ButtonGroup
+                          options={[{ code: 'minus', label: '減' }, { code: 'plus', label: '増' }, { code: 'fixed', label: '指定（完全一致）' }]}
+                          value={mode}
+                          onChange={(v) => applyValue((v || 'minus') as 'plus' | 'minus' | 'fixed', magnitude)}
+                          accentColor="#b76e00"
+                        />
+                        <input
+                          type="text"
+                          value={magnitude}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v !== '' && !/^\d+$/.test(v)) return;
+                            applyValue(mode === 'fixed' ? 'fixed' : (sign === 'plus' ? 'plus' : 'minus'), v);
+                          }}
+                          placeholder={isFixed ? 'コスト（例: 2）' : '空欄可'}
+                          style={{ width: 150 }}
+                        />
+                      </div>
+                      {isFixed && (
+                        <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>
+                          「進化コスト{magnitude || 'N'}で進化できる」（元の進化コストに関係なくこの値を支払う）
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : _cdState ? null : (
+              <div style={{ marginTop: 4 }}>
+                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>{underBox ? '枚数（置くカードの枚数）' : '値'}</div>
+                <input
+                  type="text"
+                  value={c.value === undefined ? '' : String(c.value)}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === '') updateCost(i, { ...c, value: undefined });
+                    else if (/^\d+$/.test(v)) updateCost(i, { ...c, value: Number(v) });
+                    else updateCost(i, { ...c, value: v });
+                  }}
+                  placeholder="値（枚数等）"
+                  style={{ width: 160, padding: '4px 6px', border: '1px solid #ccc', borderRadius: 3, fontSize: 12, boxSizing: 'border-box' }}
+                />
+                {/* 値の数え方（効果の値と同じボタン）: 指定なし / 全て / 完全一致 / 〜まで / 〜なるまで */}
+                <div style={{ marginTop: 4 }}>
+                  <ButtonGroup
+                    options={[{ code: '', label: '指定なし' }, { code: 'all', label: '全て' }, { code: 'exact', label: '完全一致' }, { code: 'up_to', label: '〜まで' }, { code: 'until', label: '〜なるまで' }]}
+                    value={c.valueMode || ''}
+                    onChange={(v) => updateCost(i, { ...c, valueMode: (v || undefined) as 'all' | 'exact' | 'up_to' | 'until' | undefined })}
+                    accentColor="#b76e00"
+                  />
+                </div>
+              </div>
+            )}
           </>
         );
         return (
@@ -2422,17 +2519,20 @@ function CostListEditor({
                     ) : null;
                   })()}
                   {/* 置き場所「進化元」（このカード含む）: 紫の枠に「どのカードの進化元の下か（対象＋条件）」と「どこから置くか」をまとめる */}
-                  <div style={placeEvo ? EVO_BOX_STYLE : undefined}>
-                  {placeEvo && (
+                  <div style={underBox ? EVO_BOX_STYLE : undefined}>
+                  {underBox && (
                     <>
-                      <div style={EVO_BOX_TITLE_STYLE}>🟪 進化元の下に置く</div>
-                      <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① どのカードの進化元の下に置くか</div>
-                      {costTargetJsx}
-                      {costCondsJsx}
-                      {costPlacePosFaceJsx}
-                      <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a', marginTop: 8 }}>② どこから置くか</div>
+                      <div style={EVO_BOX_TITLE_STYLE}>🟪 {placeEvo ? '進化元の下に置く' : activePlaceZone === 'tamer' ? 'テイマーの下に置く' : '〜の下に置く'}</div>
+                      <div style={UNDER_SUB_BOX_STYLE}>
+                        <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① どこに置くか（置き先）</div>
+                        {costTargetJsx}
+                        {costCondsJsx}
+                        {costPlacePosFaceJsx}
+                      </div>
                     </>
                   )}
+                  <div style={underBox ? UNDER_SUB_BOX_STYLE : undefined}>
+                  {underBox && <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>② 何を置くか（置くカード）</div>}
                   {/* セキュリティ/テイマー/進化元のときだけ、置くカードの取得元（手札等）を選べる。
                       辞書のhasFromZonesフラグには頼らずPLACE_ZONE_MAP側で直接持たせている
                       （このボタン自体が辞書未登録のハードコードのため） */}
@@ -2452,7 +2552,7 @@ function CostListEditor({
                     };
                     return (
                       <div style={{ marginTop: 4 }}>
-                        <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📥 置くカード（どこから持ってきて置くか）</div>
+                        <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>{underBox ? '📥 どこから持ってくるか' : '📥 置くカード（どこから持ってきて置くか）'}</div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {/* 〜の下に置く: 置くカードを「このデジモン」自身にもできる（効果側と同じ。JSON は from:'self_card'） */}
                           {[...(UNDER_PLACE_ACTIONS.has(c.action || '') ? [{ code: 'self_card', label: 'このカード' }] : []), ...FROM_ZONES].map((z) => {
@@ -2555,7 +2655,7 @@ function CostListEditor({
                         legacyOp={c.fromFilterOp}
                         onChainChange={(next) => updateCost(i, { ...c, fromFilterChain: next })}
                         dict={dict}
-                        titleBase="取得元カードの条件"
+                        titleBase={underBox ? '置くカードの条件' : '取得元カードの条件'}
                         theme="action"
                         accentColor="#b76e00"
                         extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: !typeByPicker }}
@@ -2594,6 +2694,8 @@ function CostListEditor({
                       )}
                     </div>
                   )}
+                  {underBox && costValueJsx}
+                  </div>
                   </div>
                 </div>
               )}
@@ -2807,98 +2909,12 @@ function CostListEditor({
                 </div>
               </div>
             )}
-            {/* 値: action:'evolve' のときは通常の値入力の代わりに「コスト増減」UIを出す
-                （block.action側の登場/進化と同じ操作感。「コストを支払わず」は上の
-                「アクション」ラベル隣に移設済み）。
-                ※ コスト増減はエンジン実装済み（case 'evolve'がstep.valueを進化コストへ加算） */}
-            {c.action === 'evolve' ? (
-              <div style={{ marginTop: 4 }}>
-                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>💰 コスト増減</div>
-                {(() => {
-                  const isFixed = c.fixedCost !== undefined;
-                  const raw = c.value;
-                  const isPlaceholder = raw === '-' || raw === '+';
-                  const num = raw === undefined || raw === '' || isPlaceholder ? undefined : Number(raw);
-                  const sign: 'plus' | 'minus' | '' = isPlaceholder
-                    ? (raw === '-' ? 'minus' : 'plus')
-                    : (num === undefined || isNaN(num) || num === 0 ? '' : (num > 0 ? 'plus' : 'minus'));
-                  const magnitude = isFixed
-                    ? String(c.fixedCost)
-                    : (num === undefined || isNaN(num) ? '' : String(Math.abs(num)));
-                  const applyValue = (nextSign: 'plus' | 'minus' | 'fixed', nextMagnitudeStr: string) => {
-                    if (nextSign === 'fixed') {
-                      updateCost(i, { ...c, fixedCost: nextMagnitudeStr === '' ? '' : Number(nextMagnitudeStr), value: undefined });
-                      return;
-                    }
-                    const m = nextMagnitudeStr === '' ? undefined : Number(nextMagnitudeStr);
-                    if (m === undefined || isNaN(m) || m === 0) {
-                      updateCost(i, { ...c, value: nextSign === 'minus' ? '-' : '+', fixedCost: undefined });
-                      return;
-                    }
-                    updateCost(i, { ...c, value: nextSign === 'minus' ? -m : m, fixedCost: undefined });
-                  };
-                  const mode: 'plus' | 'minus' | 'fixed' | '' = isFixed ? 'fixed' : sign;
-                  return (
-                    <div>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <ButtonGroup
-                          options={[{ code: 'minus', label: '減' }, { code: 'plus', label: '増' }, { code: 'fixed', label: '指定（完全一致）' }]}
-                          value={mode}
-                          onChange={(v) => applyValue((v || 'minus') as 'plus' | 'minus' | 'fixed', magnitude)}
-                          accentColor="#b76e00"
-                        />
-                        <input
-                          type="text"
-                          value={magnitude}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            if (v !== '' && !/^\d+$/.test(v)) return;
-                            applyValue(mode === 'fixed' ? 'fixed' : (sign === 'plus' ? 'plus' : 'minus'), v);
-                          }}
-                          placeholder={isFixed ? 'コスト（例: 2）' : '空欄可'}
-                          style={{ width: 150 }}
-                        />
-                      </div>
-                      {isFixed && (
-                        <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>
-                          「進化コスト{magnitude || 'N'}で進化できる」（元の進化コストに関係なくこの値を支払う）
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            ) : _cdState ? null : (
-              <div style={{ marginTop: 4 }}>
-                <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>値</div>
-                <input
-                  type="text"
-                  value={c.value === undefined ? '' : String(c.value)}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === '') updateCost(i, { ...c, value: undefined });
-                    else if (/^\d+$/.test(v)) updateCost(i, { ...c, value: Number(v) });
-                    else updateCost(i, { ...c, value: v });
-                  }}
-                  placeholder="値（枚数等）"
-                  style={{ width: 160, padding: '4px 6px', border: '1px solid #ccc', borderRadius: 3, fontSize: 12, boxSizing: 'border-box' }}
-                />
-                {/* 値の数え方（効果の値と同じボタン）: 指定なし / 全て / 完全一致 / 〜まで / 〜なるまで */}
-                <div style={{ marginTop: 4 }}>
-                  <ButtonGroup
-                    options={[{ code: '', label: '指定なし' }, { code: 'all', label: '全て' }, { code: 'exact', label: '完全一致' }, { code: 'up_to', label: '〜まで' }, { code: 'until', label: '〜なるまで' }]}
-                    value={c.valueMode || ''}
-                    onChange={(v) => updateCost(i, { ...c, valueMode: (v || undefined) as 'all' | 'exact' | 'up_to' | 'until' | undefined })}
-                    accentColor="#b76e00"
-                  />
-                </div>
-              </div>
-            )}
-            {!placeEvo && costTargetJsx}
+            {!underBox && costValueJsx}
+            {!underBox && costTargetJsx}
 
 
-            {!placeEvo && costCondsJsx}
-            {!placeEvo && costPlacePosFaceJsx}
+            {!underBox && costCondsJsx}
+            {!underBox && costPlacePosFaceJsx}
 
             {/* === 代替コスト:「〇〇するか、〇〇することで」。効果1の代替アクション(altActions)
                 と全く同じ仕組み（executeRecipeStep→runWithAltActions選択UI）をコストにも

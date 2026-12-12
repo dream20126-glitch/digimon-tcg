@@ -4775,6 +4775,19 @@ const MOVE_AREA_ACTIONS: { action: string; label: string }[] = [
 // 「〜の下に置く」（進化元/テイマー/このカードの下）: 🎯対象＝置き先（どのデジモン/テイマーの下か）、📥取得元＝置くカード。
 // それ以外（セキュリティ/デッキ/バトルエリア）: 📍置き場所で置き先を選び、🎯対象＝置くカード（このカード・相手のデジモン等）
 const UNDER_PLACE_ACTIONS = new Set(['place_under_digimon', 'place_under_tamer', 'place_under_self']);
+// 対象（① 下になる側・リンク先等）と取得元のカード（② 進化先・リンクするカード等）の両方を使うアクション: 紫の枠に2つの塊で出す
+const TWO_PART_ACTIONS: Record<string, { title: string; second: string }> = {
+  evolve: { title: '進化させる', second: '進化先のカード（どこから・条件・コスト）' },
+  jogress_evolve: { title: 'ジョグレス進化させる', second: 'ジョグレス進化先のカード（どこから・条件・コスト）' },
+  App_Fusion: { title: 'アプ合体させる', second: '合体先のカード（どこから・条件）' },
+  link: { title: 'リンクさせる', second: 'リンクするカード（どこから・条件・コスト）' },
+};
+// 対象もどこから持ってくるカードのことを言うアクション（登場・使用）: 紫の枠に1つの塊で出す
+const ONE_PART_ACTIONS: Record<string, { title: string; second: string }> = {
+  summon: { title: '登場させる', second: '登場させるカード（種類・数・どこから・条件・コスト）' },
+  summon_appear: { title: '登場させる', second: '登場させるカード（種類・数・どこから・条件・コスト）' },
+  summon_use: { title: '使用する', second: '使用するカード（種類・数・どこから・条件・コスト）' },
+};
 // COMMON_ACTIONS の一部（登場/使用・進化）は辞書に登録せず常時使えるビルトインのため、
 // 辞書のhasFromZonesフラグに頼らず「場所」ボタンを常に表示する
 // jogress_evolve: 効果での「手札の〇〇にジョグレス進化できる」も、進化と同じく取得元（手札等）と取得元カードの条件を指定する
@@ -5314,10 +5327,14 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const [placeSlots, setPlaceSlots] = useState<Record<string, HTMLDivElement | null>>({});
   const placeSlotRefs = useMemo(() => {
     const mk = (k: string) => (el: HTMLDivElement | null) => setPlaceSlots((prev) => (prev[k] === el ? prev : { ...prev, [k]: el }));
-    return { target: mk('target'), from: mk('from'), fromFilter: mk('fromFilter'), value: mk('value') };
+    return { target: mk('target'), from: mk('from'), src: mk('src'), fromFilter: mk('fromFilter'), value: mk('value') };
   }, []);
-  const _placeSlot = (k: 'target' | 'from' | 'fromFilter' | 'value', node: ReactNode): ReactNode => {
-    if (!effectIsPlaceActive || !node) return node;
+  // 〇〇に置く以外でも、「対象」と「取得元（どこから・どのカード）」の両方を使うアクションは同じ紫の枠にまとめる（12/12 ユーザー要望）
+  //  two: ① 対象（進化させるデジモン等）／② 取得元のカード（進化先のカード等）  one: 1つの枠（登場させるカード等。対象＝登場させるカードの種類・数）
+  const effectGroupMode: 'place' | 'two' | 'one' | null = effectIsPlaceActive ? 'place'
+    : TWO_PART_ACTIONS[effectAction || ''] ? 'two' : ONE_PART_ACTIONS[effectAction || ''] ? 'one' : null;
+  const _placeSlot = (k: 'target' | 'from' | 'src' | 'fromFilter' | 'value', node: ReactNode): ReactNode => {
+    if (!effectGroupMode || !node) return node;
     const el = placeSlots[k];
     return el && el.isConnected ? createPortal(node, el) : node;
   };
@@ -9282,7 +9299,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
             専用の📥場所（どこから置くか）パネルを別途持つため、二重表示を避けるためこちらを
             出さない。「破棄する」(isDiscardActive)も同様に専用の📥場所（どこから破棄するか）
             パネルを別途持つため、二重表示を避けるためこちらを出さない */}
-        {!effectIsPlaceActive && !(DISCARD_ACTION_CODES.has(getActionVariant(effectAction || '')?.base || (effectAction || '')) || effectAction === 'discard') && effectAction !== 'return_deck' && effectAction !== 'add_to_hand'
+        {_placeSlot('src', !effectIsPlaceActive && !(DISCARD_ACTION_CODES.has(getActionVariant(effectAction || '')?.base || (effectAction || '')) || effectAction === 'discard') && effectAction !== 'return_deck' && effectAction !== 'add_to_hand'
           && (BUILTIN_FROM_ZONE_ACTIONS.has(effectAction) || !!dict.actions.find((a) => a.code === effectAction)?.hasFromZones)
           && (() => {
           const zones = effectFromZones;
@@ -9428,7 +9445,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               )}
             </div>
           );
-        })()}
+        })())}
 
         {/* 🎯 追加の対象: 「対象」ボックスの「追加」チェックボックスONで表示。対象1に加えて
             2体目以降の当事者を自由に追加できる汎用機能。全アクション共通（このカード自身を
@@ -9684,6 +9701,38 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           </div>
         )}
 
+        {/* 対象と取得元を使うアクション（進化・リンク・登場等）: 紫の枠。中身は下の対象欄・上の📍場所・取得元カードの条件・値を _placeSlot で描く */}
+        {(effectGroupMode === 'two' || effectGroupMode === 'one') && !isSpecialEvolveTrigger && (() => {
+          const g = effectGroupMode === 'two' ? TWO_PART_ACTIONS[effectAction || ''] : ONE_PART_ACTIONS[effectAction || ''];
+          const gl = effectTargetLabel ? effectTargetLabel.label : '対象';
+          return (
+            <div style={{ ...EVO_BOX_STYLE, marginTop: 8 }}>
+              <div style={EVO_BOX_TITLE_STYLE}>🟪 {g.title}</div>
+              {effectGroupMode === 'two' ? (
+                <>
+                  <div style={UNDER_SUB_BOX_STYLE}>
+                    <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① {gl}（数・条件）</div>
+                    <div ref={placeSlotRefs.target} />
+                  </div>
+                  <div style={UNDER_SUB_BOX_STYLE}>
+                    <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>② {g.second}</div>
+                    <div ref={placeSlotRefs.src} />
+                    <div ref={placeSlotRefs.fromFilter} />
+                    <div ref={placeSlotRefs.value} />
+                  </div>
+                </>
+              ) : (
+                <div style={UNDER_SUB_BOX_STYLE}>
+                  <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>{g.second}</div>
+                  <div ref={placeSlotRefs.target} />
+                  <div ref={placeSlotRefs.src} />
+                  <div ref={placeSlotRefs.fromFilter} />
+                  <div ref={placeSlotRefs.value} />
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {/* 対象 / 対象数 (アクションのターゲット)。〇〇に置くでは紫の枠の中（_placeSlot） */}
         {_placeSlot('target', (() => {
           // alt_evolve/burst_evolve/アプ合体/ジョグレス進化は対象という概念自体が無い

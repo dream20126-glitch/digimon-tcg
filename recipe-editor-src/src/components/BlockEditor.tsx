@@ -13,6 +13,7 @@ import { isActionImplemented, isKeywordImplemented, isConditionImplemented, isOp
 import { SearchSelect, type SelectOption } from './SearchSelect';
 import { hasRuleTranslator } from '../ruleTranslator';
 import { suggestCode, suggestVisualType, kindToSingular, type DictKind } from './DictManager';
+import { actionTargetLabel } from '../actionTargetLabels';
 import { KEYWORD_MODES, KEYWORD_COLOR_PARAM, keywordModeAllowsTarget, recipeToBlocks, COST_REF_MARKERS, LV_REF_MARKERS } from '../recipe';
 import { blocksToRecipe, getKeywordEntries, getDesignatedGroups, COST_LIMIT_MOD_ACTIONS, REF_EXISTS_FILTER_MARKER, DP_REF_FILTER_MARKER, LV_REF_FILTER_MARKER, isZoneSourceEffect, zoneSourceHasTargetCardConds } from '../recipe';
 
@@ -5290,6 +5291,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effectIsVariantOfFlagged = !!(effectCurVariant && (effectFlaggedBases.has(effectCurVariant.base) || effectAutoGroupBases.has(effectCurVariant.base)));
   const effectIsPositionalGeneric = effectIsFlaggedBaseDirect || effectIsVariantOfFlagged;
   const effectIsPlaceActive = PLACE_ACTION_CODES.has(effectAction || '');
+  // 🎯対象の見出しを選んだアクションに合わせる（破棄する→「破棄する対象」等。actionTargetLabels.ts）
+  const effectTargetLabel = actionTargetLabel(effectAction);
   // 置き場所ごとに位置/裏表の有無が異なる（例: バトルエリアには位置/裏表の概念が無い）。
   // 現在選択中のアクションコード自体がどの置き場所かを一意に表すため、PLACE_ZONE_MAPの
   // hasPosition/hasFaceフラグを直接見る（対象欄側の対象がデジモン/テイマー/セキュリティ/
@@ -9710,7 +9713,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               <div style={{ display: 'grid', gridTemplateColumns: (_edState ? !_edState.zone : eHideCount) ? '1fr' : '1fr 1fr', gap: 8, marginTop: 8 }}>
                 <div className="field" style={{ background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
                   <label style={{ fontWeight: 'bold', color: '#b76e00', display: 'flex', alignItems: 'center' }}>
-                    🎯 対象{hasExtraTargets ? '1' : ''}
+                    🎯 {effectTargetLabel ? effectTargetLabel.label : '対象'}{hasExtraTargets ? '1' : ''}
                     {!_edState && (
                     <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 'normal', color: '#666', cursor: 'pointer' }}>
                       <input type="checkbox" checked={hasExtraTargets} onChange={(e) => setHasExtraTargets(e.target.checked)} style={{ margin: 0 }} />
@@ -10118,11 +10121,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                 <label style={{ fontWeight: 'bold', color: '#b76e00', display: 'flex', alignItems: 'center' }}>
                   {effectIsPlaceActive
                     ? (UNDER_PLACE_ACTIONS.has(effectAction || '') ? '🎯 置き先' : '🎯 置くカード')
-                    : <>🎯 アクションの対象{hasExtraTargets ? '1' : ''}</>}
+                    : <>🎯 {effectTargetLabel ? effectTargetLabel.label : 'アクションの対象'}{hasExtraTargets ? '1' : ''}</>}
                   <span style={{ fontSize: 10, fontWeight: 'normal', color: '#666', marginLeft: 6 }}>
                     {effectIsPlaceActive
                       ? (UNDER_PLACE_ACTIONS.has(effectAction || '') ? '（どのデジモン／テイマーの下に置くか）' : '（何を置くか。例: このカード／相手のデジモン1体）')
-                      : '（このアクションが効果を与えるカード／デジモン）'}
+                      : (effectTargetLabel && effectTargetLabel.hint) || '（このアクションが効果を与えるカード／デジモン）'}
                   </span>
                   {!_edState && (
                   <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 'normal', color: '#666', cursor: 'pointer' }}>

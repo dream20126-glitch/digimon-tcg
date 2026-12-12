@@ -126,7 +126,7 @@ export function placeSrcIsSelfCard(zones: string[], fromCard?: string): boolean 
 export function placeSrcHasPicker(zones: string[]): boolean {
   return zones.some((z) => PLACE_SRC_TYPE_ZONES.includes(z));
 }
-type PlaceSrcPatch = { fromCard?: 'self_card' | 'other'; fromZoneOwner?: 'self' | 'opponent'; fromFilter?: ConditionPair[] };
+type PlaceSrcPatch = { fromCard?: 'self_card' | 'other'; fromZoneOwner?: 'self' | 'opponent'; fromFilter?: ConditionPair[]; fromFilterChain?: ConditionChainEntry[] };
 function PlaceSourceCardPicker({ zones, fromCard, owner, fromFilter, accent, onChange }: {
   zones: string[];
   fromCard?: 'self_card' | 'other';
@@ -162,7 +162,7 @@ function PlaceSourceCardPicker({ zones, fromCard, owner, fromFilter, accent, onC
       <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>🃏 どのカードか（自分と相手を両方押す＝どちらでも）</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button type="button" style={btn(isSelf)}
-          onClick={() => onChange({ fromCard: 'self_card', fromZoneOwner: undefined, fromFilter: ff.filter((p) => p.base !== 'cond_type') })}>このカード</button>
+          onClick={() => onChange({ fromCard: 'self_card', fromZoneOwner: undefined, fromFilter: [], fromFilterChain: undefined })}>このカード</button>
         <button type="button" style={btn(ownOn)} onClick={() => (isSelf ? setOwners(true, false) : setOwners(!ownOn, oppOn))}>自分</button>
         <button type="button" style={btn(oppOn)} onClick={() => (isSelf ? setOwners(false, true) : setOwners(ownOn, !oppOn))}>相手</button>
         {ownOn && !oppOn && (
@@ -2540,7 +2540,8 @@ function CostListEditor({
                       置き先＝コンテナ側(例:「アイギオモン」)を絞り込むのに対し、こちらは
                       取得元＝置かれるカード側(例:「結城ダン/結城カナン」)を絞り込む） */}
                   {(PLACE_ZONE_MAP.find((zz) => zz.code === activePlaceZone)?.hasFromZones || (activePlaceZone === 'battle_area' && (c.fromZones || []).length > 0))
-                    && !placeSrcIsSelfCard(c.fromZones || [], c.fromCard) && (() => {
+                    // このカードのときは選ぶカードが無いので出さない（前に入れた条件が残っていれば、消せるように出す）
+                    && !(placeSrcIsSelfCard(c.fromZones || [], c.fromCard) && (c.fromFilter || []).length === 0 && (c.fromFilterChain || []).length === 0) && (() => {
                     // 〜の下に置く: タイプは上の「🏷️ カードの種類」で指定する（条件の一覧には出さず、保存は同じ cond_type）
                     const typeByPicker = UNDER_PLACE_ACTIONS.has(c.action || '');
                     const ffAll = c.fromFilter || [];
@@ -9523,7 +9524,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
         })()}
 
         {/* 効果2以降で、直前の効果にまとめたアクション（inheritPrev）を編集しているとき: 対象・期間・発動条件は直前の効果と同じ */}
-        {isEditingAlt && editingAlt!.inheritPrev && editingEffect > 1 && (() => {
+        {/* 効果2（効果1にまとめたもの）でも出す。以前は効果3以降だけで、効果2は対象・期間を変えても保存で効果1のものに戻っていた（BT27-080） */}
+        {isEditingAlt && editingAlt!.inheritPrev && editingEffect >= 1 && (() => {
           let h = editingEffect - 2;
           while (h >= 0 && altActions[h] && altActions[h].inheritPrev) h--;
           const parentEff = h + 2; // 効果番号（効果1=1）
@@ -9532,6 +9534,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               <b>効果{parentEff}にまとめたアクションです</b>
               <span style={{ fontSize: 10, color: '#666' }}>（対象・対象の条件・期間・発動条件は効果{parentEff}と同じ。ここではこのアクション固有の設定〈数値・キーワード・原因など〉だけを入れてください）</span>
               <button type="button" onClick={() => setEditingEffect(parentEff - 1)} style={{ padding: '2px 8px', border: '1px solid #7cb342', background: 'white', borderRadius: 3, cursor: 'pointer', fontSize: 11 }}>← 効果{parentEff}に戻る</button>
+              <button type="button" onClick={() => updateEffect({ inheritPrev: undefined })} style={{ padding: '2px 8px', border: '1px solid #e65100', background: 'white', color: '#e65100', borderRadius: 3, cursor: 'pointer', fontSize: 11 }}>まとめるのをやめる（この効果だけの対象・期間にする）</button>
             </div>
           );
         })()}
@@ -10589,7 +10592,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           && ((effectIsPlaceActive && (UNDER_PLACE_ACTIONS.has(effectAction || '') || effectFromZones.length > 0 || !!(effectFromFilter && effectFromFilter.length > 0))) || effZoneSrc || !(isZoneL2((TARGET_SEL_CODE_TO_L1L2[(effectTarget || '').split(':')[0]] || { l2: '' }).l2)
             && !(effectFromFilter && effectFromFilter.length > 0) && !(effectFromFilterChain && effectFromFilterChain.length > 0)))
           // 「バトルエリアのこのカード」を置くときは選ぶカードが無いので条件も出さない
-          && !(effectIsPlaceActive && placeSrcIsSelfCard(effectFromZones, effectFromCard))
+          && !(effectIsPlaceActive && placeSrcIsSelfCard(effectFromZones, effectFromCard) && (effectFromFilter || []).length === 0 && (effectFromFilterChain || []).length === 0)
           && (
           <div className="field" style={{ gridColumn: '1 / span 2', marginTop: 8, background: '#e0f7f5', border: '1px solid #b2dfdb', borderRadius: 4, padding: 8 }}>
             <ConditionChainField

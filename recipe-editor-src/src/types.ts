@@ -378,8 +378,8 @@ export interface EffectBlock {
   // 取得元エリア（fromZones）がどちらのプレイヤーのものか（未指定=自分/相手どちらでも）。
   // JSON では step.from_owner ('self'/'opponent') に serialize
   fromZoneOwner?: 'self' | 'opponent';
-  // 置くカード（📥）が「バトルエリアのこのカード」（ST23-15）。fromZones に battle_area があるときだけ。JSON は from_card:'self_card'
-  fromBattleSelf?: boolean;
+  // 置くカード（📥）が「〇〇（場所）のこのカード」＝'self_card'（ST23-15 バトルエリアのこのカード）／「自分の他の」＝'other'。JSON は from_card
+  fromCard?: 'self_card' | 'other';
   // 【〇〇が増えたとき】(trigger:'when_deck_increase') 専用: どのゾーンが増えたときに
   // 発火するか。fromZones/fromZonesOpと全く同じ形・同じUIを使い回す（複数選択可）。
   // JSON では step.zone_increase（1件→string / 2件以上→array + zone_increase_op）
@@ -590,8 +590,8 @@ export interface AltAction {
   // 取得元エリア（fromZones）がどちらのプレイヤーのものか（未指定=自分/相手どちらでも）。
   // JSON では from_owner ('self'/'opponent') に serialize
   fromZoneOwner?: 'self' | 'opponent';
-  // 置くカード（📥）が「バトルエリアのこのカード」（ST23-15）。fromZones に battle_area があるときだけ。JSON は from_card:'self_card'
-  fromBattleSelf?: boolean;
+  // 置くカード（📥）が「〇〇（場所）のこのカード」＝'self_card'（ST23-15 バトルエリアのこのカード）／「自分の他の」＝'other'。JSON は from_card
+  fromCard?: 'self_card' | 'other';
   // 辞書の hasDeckPosition=true のアクション専用（例: return_deck）。JSON では
   // 対応するstep（alt_actions[]の要素、または'then'モード時は独立した後続step）の
   // position ('top'/'bottom') に serialize
@@ -895,8 +895,8 @@ export interface CostStep {
   // 「他のデジモン」を選んだ場合にのみ意味を持つ（それ以外はそちらの欄で「誰の場所か」が
   // 自明なため使わない）。JSON では step.cost[].from_owner ('self'/'opponent') に serialize
   fromZoneOwner?: 'self' | 'opponent';
-  // 置くカード（📥）が「バトルエリアのこのカード」（ST23-15）。fromZones に battle_area があるときだけ。JSON は from_card:'self_card'
-  fromBattleSelf?: boolean;
+  // 置くカード（📥）が「〇〇（場所）のこのカード」＝'self_card'（ST23-15 バトルエリアのこのカード）／「自分の他の」＝'other'。JSON は from_card
+  fromCard?: 'self_card' | 'other';
   // 上/下（デッキに戻す/セキュリティに置く 用）。JSON では step.cost[].position に serialize。
   // 'both' はエンジン未対応（'top' 以外は全て「下」/常に「上」扱いになる）
   deckPosition?: 'top' | 'bottom' | 'both';

@@ -379,7 +379,7 @@ function buildCostArray(costs: CostStep[] | undefined): any[] | undefined {
       if (cz.includes('linked') && (c.linkedOwner === 'self' || c.linkedOwner === 'other')) cs.linked_owner = c.linkedOwner;
       // 取得元エリアがどちらのプレイヤーのものか（未指定=自分/相手どちらでも）
       if (c.fromZoneOwner === 'self' || c.fromZoneOwner === 'opponent') cs.from_owner = c.fromZoneOwner;
-      if (cz.includes('battle_area') && c.fromBattleSelf) cs.from_card = 'self_card';
+      if (c.fromCard && cz.some((z) => ['hand','trash','deck','security','battle_area'].includes(z))) cs.from_card = c.fromCard;
     }
     // コスト対象への絞り込み条件: condition / when / extra_conditions として直列化
     // c.conditions にはレスト状態等の「常時条件」（＋古い形式の絞り込み条件）を保持し、
@@ -469,7 +469,7 @@ function parseCostArray(rawCost: any): CostStep[] {
       fromZonesOp,
       fromZoneOwner: c?.from_owner === 'self' || c?.from_owner === 'opponent' ? c.from_owner : undefined,
 
-      fromBattleSelf: c?.from_card === 'self_card' ? true : undefined,
+      fromCard: c?.from_card === 'self_card' || c?.from_card === 'other' ? c.from_card : undefined,
       deckPosition,
       securityPosition: c?.security_position === 'top' || c?.security_position === 'bottom' ? c.security_position : undefined,
       evoSourcePosition: c?.evo_source_position === 'top' || c?.evo_source_position === 'bottom' || c?.evo_source_position === 'select' ? c.evo_source_position : undefined,
@@ -603,7 +603,7 @@ function altActionToStepObject(a: AltAction, keywordDict?: DictEntry[]): any {
     if (az.includes('linked') && (a.linkedOwner === 'self' || a.linkedOwner === 'other')) out.linked_owner = a.linkedOwner;
     // 取得元エリアがどちらのプレイヤーのものか（未指定=自分/相手どちらでも）
     if (a.fromZoneOwner === 'self' || a.fromZoneOwner === 'opponent') out.from_owner = a.fromZoneOwner;
-    if (az.includes('battle_area') && a.fromBattleSelf) out.from_card = 'self_card';
+    if (a.fromCard && az.some((z) => ['hand','trash','deck','security','battle_area'].includes(z))) out.from_card = a.fromCard;
   }
   if (Array.isArray(a.options) && a.options.length > 0) out.options = a.options.slice();
   // 効果2以降の効果発動ポップアップの表示テキスト（効果1とは別に、その効果に進むときに出す）
@@ -1951,7 +1951,7 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
     if (zones.includes('deck') && b.deckSourcePosition) step.deck_source_position = b.deckSourcePosition;
     // 取得元エリアがどちらのプレイヤーのものか（未指定=自分/相手どちらでも）
     if (b.fromZoneOwner === 'self' || b.fromZoneOwner === 'opponent') step.from_owner = b.fromZoneOwner;
-    if (zones.includes('battle_area') && b.fromBattleSelf) step.from_card = 'self_card';
+    if (b.fromCard && zones.some((z) => ['hand','trash','deck','security','battle_area'].includes(z))) step.from_card = b.fromCard;
   }
   // 【〇〇が増えたとき】専用: どのゾーンが増えたときか (zoneIncrease[]) の serialize。
   // fromZones と全く同じ規則（1件のみ→文字列 / 2件以上→配列+op）
@@ -2793,7 +2793,7 @@ function stepObjectToAltActionBase(step: any): AltAction {
     fromZonesOp: step?.from_op === 'and' ? 'and' : 'or',
     fromZoneOwner: step?.from_owner === 'self' || step?.from_owner === 'opponent' ? step.from_owner : undefined,
 
-    fromBattleSelf: step?.from_card === 'self_card' ? true : undefined,
+    fromCard: step?.from_card === 'self_card' || step?.from_card === 'other' ? step.from_card : undefined,
     actionParams: pickActionParams(step, ALT_ONLY_PARAM_KEYS),
     rules: rulesFromStep(step?.action, step)?.rules,
     deckPosition: step?.position === 'top' ? 'top'
@@ -3340,7 +3340,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
     linkedOwner: step?.linked_owner === 'self' || step?.linked_owner === 'other' ? step.linked_owner : undefined,
     fromZoneOwner: step?.from_owner === 'self' || step?.from_owner === 'opponent' ? step.from_owner : undefined,
 
-    fromBattleSelf: step?.from_card === 'self_card' ? true : undefined,
+    fromCard: step?.from_card === 'self_card' || step?.from_card === 'other' ? step.from_card : undefined,
     actionParams: pickActionParams(step),
     securityPosition: step?.security_position === 'top' || step?.security_position === 'bottom' ? step.security_position : undefined,
     evoSourcePosition: step?.evo_source_position === 'top' || step?.evo_source_position === 'bottom' || step?.evo_source_position === 'select' ? step.evo_source_position : undefined,
@@ -3464,7 +3464,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
             fromZonesOp: a?.from_op === 'and' ? 'and' as const : 'or' as const,
             fromZoneOwner: a?.from_owner === 'self' || a?.from_owner === 'opponent' ? a.from_owner : undefined,
 
-            fromBattleSelf: a?.from_card === 'self_card' ? true : undefined,
+            fromCard: a?.from_card === 'self_card' || a?.from_card === 'other' ? a.from_card : undefined,
             actionParams: pickActionParams(a, ALT_ONLY_PARAM_KEYS),
             rules: rulesFromStep(a?.action, a)?.rules,
             deckPosition: a?.position === 'top' ? 'top' as const

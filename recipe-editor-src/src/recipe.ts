@@ -2199,8 +2199,16 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
       // ちょうど1体選択（own:1/opponent:1）もまとめる: エンジンは1つ目のキーワードで選んだデジモンに2つ目以降も付与する
       // （__kwPicked）。分けて保存すると一緒に選んだ効果（DP+2000 等）が分けた数だけコピーされ、開き直すと別の効果になっていた（P-159）
       const isSinglePick = /^(own|opponent):1$/.test(String(b.target || ''));
-      if (entries.every(isSimpleEntry) && (!isInteractivePickTarget || isSinglePick)) {
+      // 数値を持つキーワード（Sアタック+1 等）が1つだけなら、それも1つの step にまとめる（"rush,security_attack_plus" ＋ value:1）。
+      // 以前は分けて保存し、開き直すと別の効果になっていた（BT25-057「【速攻】と【Sアタック+1】を得て」）。
+      // 読込は splitKeywordEntries が数値をそのキーワードの欄に戻す。エンジンはキーワードごとに step.value で付与する
+      const hasValue = (entry: KeywordEntry) => !(entry.value === undefined || entry.value === '' || entry.value === null);
+      const valued = entries.filter(hasValue);
+      const mergeable = entries.every((entry) => getDesignatedGroups(entry).length === 0)
+        && (valued.length === 0 || (valued.length === 1 && VALUE_KEYWORD_RE.test(String(valued[0].keyword))));
+      if (mergeable && (!isInteractivePickTarget || isSinglePick)) {
         step.keyword = entries.map((entry) => entry.keyword).join(',');
+        if (valued.length === 1) { const n = Number(valued[0].value); step.value = isNaN(n) ? valued[0].value : n; }
       } else {
         // 「N体まで/2体等」の複数対象選択は _lastPickedCard が最後の1体しか
         // 覚えていないため same_target 化の対象外（安全側に倒し、2件目以降も独立して
@@ -2614,15 +2622,21 @@ function splitKeywordEntries(kw: any, value: any): KeywordEntry[] {
 
 function mergeSplitKeywordSteps(arr: any[]): any[] {
   const isKw = (x: any) => x && (x.action === 'grant_keyword' || x.action === 'grant_keyword_to');
-  const isSimple = (x: any) => !x.designated && !x.designated_groups && !x.designated_common && (x.value === undefined || x.value === '' || x.value === null);
-  const rest = (x: any) => { const { keyword: _k, target: _t, ...o } = x; return JSON.stringify(o); };
+  const noDesig = (x: any) => !x.designated && !x.designated_groups && !x.designated_common;
+  const hasVal = (x: any) => !(x.value === undefined || x.value === '' || x.value === null);
+  const isSimple = (x: any) => noDesig(x) && !hasVal(x);
+  const rest = (x: any) => { const { keyword: _k, target: _t, value: _v, ...o } = x; return JSON.stringify(o); };
   const out: any[] = [];
   arr.forEach((step) => {
     const prev = out[out.length - 1];
+    // 2つ目以降が数値を持つキーワード（Sアタック+1 等。前の step は数値なし）でも1つにまとめる（BT25-057）
+    const stepOk = isSimple(step) || (noDesig(step) && hasVal(step) && VALUE_KEYWORD_RE.test(String(step.keyword)) && !String(step.keyword).includes(','));
     if (prev && isKw(step) && isKw(prev) && step.action === prev.action && step.target === 'same_target'
-      && /^(own|opponent):1$/.test(String(prev.target || '')) && isSimple(step) && isSimple(prev)
+      && /^(own|opponent):1$/.test(String(prev.target || '')) && stepOk && isSimple(prev)
       && step.keyword && prev.keyword && rest(step) === rest(prev)) {
-      out[out.length - 1] = { ...prev, keyword: prev.keyword + ',' + step.keyword };
+      out[out.length - 1] = hasVal(step)
+        ? { ...prev, keyword: prev.keyword + ',' + step.keyword, value: step.value }
+        : { ...prev, keyword: prev.keyword + ',' + step.keyword };
       return;
     }
     out.push(step);

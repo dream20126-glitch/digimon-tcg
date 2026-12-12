@@ -9753,10 +9753,10 @@ function applyDpBuff(val, isPlus, target, ctx, callback) {
   const sign = isPlus ? '+' : '-';
 
   function applyAndLog(card) {
-    addBuffDirect(card, type, val, dur, ctx);
+    const _added = addBuffDirect(card, type, val, dur, ctx);
     // 「〜1枚ごとに」の DP+/-: 参照情報を付けて、効果中は参照数の変化に合わせて値を数え直す（recalcDp）
     if (ctx._dpPerCount && Array.isArray(card.buffs)) {
-      const _lb = card.buffs[card.buffs.length - 1];
+      const _lb = _added || null;
       if (_lb && _lb.type === type) {
         // このデジモン自身を数える（refSelf）なら、進化してカードが入れ替わっても今のカードで数える。
         // 参照情報はカード（循環参照）を持つので、state_sync の JSON に出ないよう列挙しない
@@ -10044,7 +10044,7 @@ function _globalEffectExpires(g, timing, endingSide) {
   return false;
 }
 
-function addBuffDirect(card, type, value, duration, ctx) {
+function addBuffDirect(card, type, value, duration, ctx, extra) {
   if (!card) return;
   // 相手の効果を受けないカードには付けない（自分への付与・常時効果の再計算は ctx.side が同じ側なので対象外）
   const _immuneNow = !!(ctx && ctx.side && type !== 'keyword_immune' && _isImmuneToEffect(card, ctx));
@@ -10072,6 +10072,8 @@ function addBuffDirect(card, type, value, duration, ctx) {
     _ticks: 0,
     _srcType: _effectSourceTypeOf(ctx),
   };
+  // 付けるときに一緒に持たせる項目（「効果を受けない」の範囲 sourceType 等。付けた直後の常時効果の計算し直しより前に入れる）
+  if (extra && typeof extra === 'object') Object.keys(extra).forEach((k) => { if (extra[k] !== undefined) _nb[k] = extra[k]; });
   // 効果を受けないカードには、今は付かない。期間が続く効果は、効果を受けるようになった時点で付く
   // （公式ルール 15-15-5-2。_wakeDormantBuffs が期間切れでなければ付ける）
   if (_immuneNow) {
@@ -10090,6 +10092,10 @@ function addBuffDirect(card, type, value, duration, ctx) {
     } catch(_) {}
     finally { delete ctx._inApplyPerm; }
   }
+  // 付けたバフを返す（呼び出し側が「最後のバフ」で探すと、上の常時効果の計算し直しで後ろに付いた別のバフを
+  // 取り違える。ヴァルナー・ドラグノフ ST26-06 のテイマーの効果を、「相手のデジモンの効果を受けない」アルファモンが
+  // 受けなかった＝範囲〈デジモン〉が書き込まれず「すべて」になっていた）
+  return _nb;
 }
 
 if (typeof window !== 'undefined') window._recalcDp = (c) => { if (c && Array.isArray(c.buffs)) recalcDp(c); };
@@ -20962,8 +20968,7 @@ function _applyDeclaredAttackImmunity(card, ctx) {
   const flags = [];
   try { _getKeywordOnAttackSteps(card, flags, ctx.bs, ctx.side); } catch (_) { return; }
   if (!flags.includes('attack_immunity')) return;
-  addBuffDirect(card, 'keyword_immune', 0, 'dur_until_attack_end', ctx);
-  const b = card.buffs && card.buffs[card.buffs.length - 1];
+  const b = addBuffDirect(card, 'keyword_immune', 0, 'dur_until_attack_end', ctx);
   if (b && b.type === 'keyword_immune') b._preAttack = true;
   ctx.addLog && ctx.addLog('🪄 【プログレス】「' + card.name + '」はアタック中、相手の効果を受けない');
   try { if (typeof window !== 'undefined' && window._showKeywordRuleFlash) window._showKeywordRuleFlash(card, 'attack_immunity'); } catch (_) {}
@@ -27677,8 +27682,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       }
       _imTgts.forEach((tgt) => {
         const dur = normalizeRecipeDuration(step.duration) || 'dur_this_turn';
-        addBuffDirect(tgt, 'keyword_immune', 0, dur, ctx);
-        const lastBuff = tgt.buffs[tgt.buffs.length - 1];
+        const lastBuff = addBuffDirect(tgt, 'keyword_immune', 0, dur, ctx, { sourceType: _imSrcType, anySide: _imAnySide || undefined, actionOnly: _imActionOnly });
         if (lastBuff && lastBuff.type === 'keyword_immune') {
           if (_imSrcType) lastBuff.sourceType = _imSrcType;
           if (_imAnySide) lastBuff.anySide = true;

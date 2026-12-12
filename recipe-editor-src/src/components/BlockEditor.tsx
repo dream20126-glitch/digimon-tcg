@@ -2436,7 +2436,7 @@ function CostListEditor({
                     <button
                       key={a.code}
                       type="button"
-                      onClick={() => updateCost(i, { ...c, action: a.code })}
+                      onClick={() => updateCost(i, { ...c, action: active ? '' : a.code })}
                       style={{
                         padding: '3px 9px', borderRadius: 5,
                         border: active ? '2px solid #b76e00' : '1px solid #bbb',
@@ -2453,7 +2453,7 @@ function CostListEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isDiscardActive) return;
+                    if (isDiscardActive) { updateCost(i, { ...c, action: '' }); return; } // もう1回押すと解除
                     // 何も選んでいない状態から「どこから・誰の」を選ぶ（CostDiscardPicker）。前のアクションの対象・値は持ち越さない
                     updateCost(i, { ...c, action: 'discard', target: '', value: undefined, fromZones: undefined });
                   }}
@@ -2474,7 +2474,7 @@ function CostListEditor({
                     <button
                       key={a.code}
                       type="button"
-                      onClick={() => updateCost(i, { ...c, action: a.code })}
+                      onClick={() => updateCost(i, { ...c, action: active ? '' : a.code })}
                       style={{
                         padding: '3px 9px', borderRadius: 5,
                         border: active ? '2px solid #b76e00' : '1px solid #bbb',
@@ -2491,7 +2491,7 @@ function CostListEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isPlaceActive) return;
+                    if (isPlaceActive) { updateCost(i, { ...c, action: '' }); return; } // もう1回押すと解除
                     const z = PLACE_ZONE_MAP.find((zz) => zz.code === 'security')!;
                     updateCost(i, { ...c, action: z.action, target: z.target || '' });
                   }}
@@ -7832,7 +7832,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               return;
             }
             if (isEditingAlt) {
-              if (nextSet.length === 0) return;
+              // 全部外した → アクション未選択に戻す（DP-を押し直しても外れなかった。12/12）
+              if (nextSet.length === 0) { updateEffect({ action: '', value: undefined }); return; }
               // 代替アクション（効果2以降）はaltActionsを持たないため、複数選択は
               // {アタック,ブロック}の2件のみ既存のcant_attack_blockで表現できる。
               // それ以外の2件以上は表現できないため、最後にクリックした1件のみ反映する
@@ -7914,7 +7915,12 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               if (!cur || !cur.action) return false;
               const inF = altFollowers.find((x) => bundleMatches(x.a, code));
               if (inF) { removeAltAction(inF.i); return true; }
-              if (cur.action === code || CANT_TO_DOABLE_LIVE[cur.action || ''] === code) return altFollowers.length > 0;
+              if (cur.action === code || CANT_TO_DOABLE_LIVE[cur.action || ''] === code) {
+                if (altFollowers.length > 0) return true;
+                // 「できない」にできるもの（DP-等）は toggleCantAction→applyCantSelection 側で外す
+                if (!DOABLE_TO_CANT_LIVE[code]) { changeEffectAction(''); return true; }
+                return false;
+              }
               // 編集中の効果が「できない」なら、追加するものも「できない」にする（進化できず、レストできない）
               const _addCode = (CANT_TO_DOABLE_LIVE[cur.action || ''] && DOABLE_TO_CANT_LIVE[code]) ? DOABLE_TO_CANT_LIVE[code] : code;
               const na: AltAction = { action: _addCode, value: '', target: '', conditions: [], options: [], fromZones: [], inheritPrev: true, thenBreak: true };
@@ -8432,7 +8438,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   <button
                     type="button"
                     onClick={() => {
-                      if (isDiscardActive) return;
+                      if (isDiscardActive) { changeEffectAction(''); return; } // もう1回押すと解除
                       updateEffect({ action: 'discard', target: '', value: '', valueMode: undefined, fromZones: [],
                         targetFilter: effectTargetFilter.filter((p) => !['cond_target_evo_source', 'cond_target_stack', 'cond_face_down', 'cond_face_up'].includes(p.base)) });
                     }}
@@ -8452,7 +8458,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   <button
                     type="button"
                     onClick={() => {
-                      if (isPlaceActive) return;
+                      if (isPlaceActive) { changeEffectAction(''); return; } // もう1回押すと解除
                       const z = PLACE_ZONE_MAP.find((zz) => zz.code === 'security')!;
                       updateEffect({ action: z.action, target: z.target || '', value: '' });
                     }}

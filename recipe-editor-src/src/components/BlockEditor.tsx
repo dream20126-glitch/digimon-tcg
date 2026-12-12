@@ -1701,11 +1701,37 @@ function KeywordEntriesEditor({
   );
 }
 
+// 「〜の下に置く」の「② 何を置くか（置くカード）」にあたる項目。
+// 「〇〇に置くか、〇〇に置く」（置き先だけ OR）では、置き先2以降（代わりのコスト）の②を置き先1と共通にする
+const PLACE_CARD_KEYS = [
+  'fromZones', 'fromZonesOp', 'fromZoneOwner', 'fromCard', 'fromFilter', 'fromFilterOp', 'fromFilterChain',
+  'value', 'valueMode', 'designatedGroups',
+  'evoSourceOwner', 'evoSourceCardType', 'evoSourcePosition', 'evoHolderFilter', 'evoHolderFilterChain',
+  'linkedOwner', 'securityPosition', 'deckSourcePosition',
+] as const;
+function placeCardPart(c: CostStep): Partial<CostStep> {
+  const o: Record<string, unknown> = {};
+  PLACE_CARD_KEYS.forEach((k) => {
+    const v = (c as unknown as Record<string, unknown>)[k];
+    if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) return;
+    o[k] = v;
+  });
+  return o as Partial<CostStep>;
+}
+function samePlaceCard(a: CostStep, b: CostStep): boolean {
+  return JSON.stringify(placeCardPart(a)) === JSON.stringify(placeCardPart(b));
+}
+function withPlaceCardOf(target: CostStep, src: CostStep): CostStep {
+  const out: Record<string, unknown> = { ...target };
+  PLACE_CARD_KEYS.forEach((k) => { delete out[k]; });
+  return { ...(out as unknown as CostStep), ...placeCardPart(src) };
+}
+
 // コスト（「〇〇することで」発動）欄。通常のカードレシピ編集（発動条件の下）と
 // コスト軽減トリガー（アセンブリ等）の両方から同じ見た目・同じ機能で使えるよう共通化した。
 // action/target/fromZones/conditions等の意味はどちらの文脈でも同じ（block.costs → step.cost[]）
 function CostListEditor({
-  dict, costs, updateCost, addCost, removeCost, noCostLabel, labelSuffix = '', indexOffset = 0, orPlace = false,
+  dict, costs, updateCost: updateCostRaw, addCost, removeCost, noCostLabel, labelSuffix = '', indexOffset = 0, orPlace = false, orParent,
 }: {
   dict: DictAPI;
   costs: CostStep[];
@@ -1721,8 +1747,21 @@ function CostListEditor({
   indexOffset?: number;
   // 外側のコストが「〇〇に置く」の代替コスト一覧（「〇〇に置くか、〇〇に置く」の2つ目以降の置き先）。置き先の欄に「OR条件」と出す
   orPlace?: boolean;
+  // orPlace のときの外側のコスト（置き先1）。②何を置くかが同じなら「置き先1と共通」として②を出さない
+  orParent?: CostStep;
 }) {
   const [costOtherOpen, setCostOtherOpen] = useState<Record<number, boolean>>({});
+  // 置き先2以降で「この置き先だけ別のカードにする」を押したもの（②を自分で編集する）
+  const [placeCardSeparate, setPlaceCardSeparate] = useState<Record<number, boolean>>({});
+  // 置き先1の②を変えたら、②が共通だった置き先2以降（代わりのコストの〜の下に置く）にも同じ内容を入れる
+  const updateCost = (i: number, next: CostStep) => {
+    const old = costs[i];
+    if (old && UNDER_PLACE_ACTIONS.has(old.action || '') && UNDER_PLACE_ACTIONS.has(next.action || '')
+        && Array.isArray(next.altCosts) && next.altCosts.length > 0 && !samePlaceCard(old, next)) {
+      next = { ...next, altCosts: next.altCosts.map((ac) => (UNDER_PLACE_ACTIONS.has(ac.action || '') && samePlaceCard(ac, old) ? withPlaceCardOf(ac, next) : ac)) };
+    }
+    updateCostRaw(i, next);
+  };
   return (
     <>
       {costs.length === 0 && (
@@ -2151,11 +2190,15 @@ function CostListEditor({
         // 「〇〇に置くか、〇〇に置くことで」: 置き先が2つ以上あるときは代替コスト（altCosts）で書く。
         // 置き先の欄に「OR条件」と出し、ここから置き先を足せるようにする（置くカードの設定は今のコストを写す）
         const orPlaceAlts = (c.altCosts || []).filter((ac) => PLACE_ACTION_CODES.has(ac.action || ''));
+        // 置き先2以降で、②何を置くかが置き先1と同じ（＝置き先だけ OR）なら②は「置き先1と共通」とだけ出す
+        const sharedPlaceCard = orPlace && underBox && !!orParent && UNDER_PLACE_ACTIONS.has(orParent.action || '')
+          && samePlaceCard(c, orParent) && !placeCardSeparate[i];
+        const sharedAltCount = underBox ? orPlaceAlts.filter((ac) => UNDER_PLACE_ACTIONS.has(ac.action || '') && samePlaceCard(ac, c)).length : 0;
         const costOrPlaceJsx = isPlaceActive ? (
           <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {(orPlace || orPlaceAlts.length > 0) && (
               <span style={{ fontSize: 11, fontWeight: 'bold', color: '#e65100', background: '#fff3e0', border: '1px solid #ffb74d', borderRadius: 10, padding: '1px 8px' }}>
-                {orPlace ? `OR条件：上の置き先の代わりに、ここ（置き先${i + 2}）に置いてもよい` : `OR条件：ここ（置き先1）か、下の「代わりのコスト」の置き先${orPlaceAlts.length >= 2 ? '2〜' + (orPlaceAlts.length + 1) : '2'}のどちらかに置く`}
+                {orPlace ? `OR条件：上の置き先の代わりに、ここ（置き先${i + 2}）に置いてもよい` : `OR条件：ここ（置き先1）か、下の「代わりのコスト」の置き先${orPlaceAlts.length >= 2 ? '2〜' + (orPlaceAlts.length + 1) : '2'}のどちらかに置く${sharedAltCount > 0 ? '（② 何を置くか は共通）' : ''}`}
               </span>
             )}
             {!orPlace && (
@@ -2550,7 +2593,10 @@ function CostListEditor({
                       if (zoneCode === activePlaceZone || (zoneCode === 'evo_source' && activePlaceZone === 'self')) return; // 選び直し済みの位置/裏表/場所を巻き戻さない
                       const z = PLACE_ZONE_MAP.find((zz) => zz.code === zoneCode);
                       if (!z) return;
-                      updateCost(i, { ...c, action: z.action, target: z.target || '', deckPosition: undefined, options: [], fromZones: [] });
+                      // 〜の下に置くどうし（進化元⇔テイマー）は「② 何を置くか」の意味が同じなので📥どこからも残す
+                      // （「〇〇に置くか、〇〇に置く」で置き先2の置き場所を変えても、置き先1と共通の②が消えないように）
+                      const keepFrom = UNDER_PLACE_ACTIONS.has(c.action || '') && UNDER_PLACE_ACTIONS.has(z.action);
+                      updateCost(i, { ...c, action: z.action, target: z.target || '', deckPosition: undefined, options: [], fromZones: keepFrom ? c.fromZones : [] });
                     }}
                     accentColor="#b76e00"
                   />
@@ -2576,6 +2622,19 @@ function CostListEditor({
                   )}
                   <div style={underBox ? UNDER_SUB_BOX_STYLE : undefined}>
                   {underBox && <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>② 何を置くか（置くカード）</div>}
+                  {sharedPlaceCard && (
+                    <div style={{ marginTop: 4, fontSize: 11, color: '#6a1b9a', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                      置き先1と共通（置き先1の「② 何を置くか」で設定します）
+                      <button
+                        type="button"
+                        onClick={() => setPlaceCardSeparate((s) => ({ ...s, [i]: true }))}
+                        style={{ border: '1px solid #bbb', background: 'white', borderRadius: 4, padding: '1px 8px', cursor: 'pointer', fontSize: 11, color: '#555' }}
+                      >
+                        この置き先だけ別のカードにする
+                      </button>
+                    </div>
+                  )}
+                  {!sharedPlaceCard && (<>
                   {/* セキュリティ/テイマー/進化元のときだけ、置くカードの取得元（手札等）を選べる。
                       辞書のhasFromZonesフラグには頼らずPLACE_ZONE_MAP側で直接持たせている
                       （このボタン自体が辞書未登録のハードコードのため） */}
@@ -2739,6 +2798,7 @@ function CostListEditor({
                   )}
                   {underBox && costGroupsJsx}
                   {underBox && costValueJsx}
+                  </>)}
                   </div>
                   </div>
                 </div>
@@ -2991,6 +3051,7 @@ function CostListEditor({
                     costs={c.altCosts}
                     indexOffset={i + 1}
                     orPlace={isPlaceActive}
+                    orParent={isPlaceActive ? c : undefined}
                     updateCost={(j, ac) => {
                       const next = (c.altCosts || []).slice();
                       next[j] = ac;

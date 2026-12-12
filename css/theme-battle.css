@@ -783,3 +783,6 @@
 #_opp-thinking .ot-dots i:nth-child(2) { animation-delay: 0.2s; }
 #_opp-thinking .ot-dots i:nth-child(3) { animation-delay: 0.4s; }
 @keyframes otDot { 0%, 60%, 100% { opacity: 0.2; } 30% { opacity: 1; } }
+
+/* 画面全体を暗くしない幕（battle-fx.js _ovLighten）: 盤面の上でも文字が読めるよう影を付ける */
+.b-ov-light { text-shadow: 0 0 3px #000, 0 0 6px #000, 0 1px 2px #000; }

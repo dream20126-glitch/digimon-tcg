@@ -5099,3 +5099,76 @@ function _fxAttackEndedBoard(p, done) {
   setTimeout(() => { restore(); try { layer.remove(); } catch (_) {} done(); }, 10000);
   return true;
 }
+
+// ===== 画面全体を暗くしない（デッキオープン・選択画面・演出等） =====
+// 対戦中に画面全体を覆う黒い幕（rgba(0,0,0,0.5〜0.95)）を薄くして、盤面・手札が見えるようにする
+// （デッキオープン等で手札が分からないと困る。盤面上のバトルのように、盤面の上で見せる。ユーザー要望 2026-12-12）。
+// 幕の上の文字は影を付けて読めるようにする（.b-ov-light）。暗いままにしたい幕は data-keep-dim を付けるか、下の除外に入れる
+const OV_LIGHT_ALPHA = 0.22;
+const OV_KEEP_DIM_IDS = new Set(['mulligan-overlay', 'tutorial-clear-overlay', 'tutorial-success-overlay']);
+function _ovLighten(el) {
+  try {
+    if (!el || el.nodeType !== 1 || !el.style) return;
+    if (el.dataset && el.dataset.keepDim != null) return;
+    if (el.id && (OV_KEEP_DIM_IDS.has(el.id) || /^tutorial-/.test(el.id))) return;
+    const scr = document.getElementById('battle-screen');
+    if (!scr || !scr.classList.contains('active')) return;
+    if (el.style.position !== 'fixed') return;
+    // 画面全体を覆うものだけ（inset:0 / top・left 0 で幅・高さいっぱい）
+    const full = (el.style.inset === '0px' || el.style.inset === '0')
+      || (el.style.top === '0px' && el.style.left === '0px' && (el.style.right === '0px' || el.style.width === '100%' || el.style.width === '100vw'));
+    if (!full) return;
+    const bg = el.style.background || el.style.backgroundColor || '';
+    const m = /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*([0-9.]+)\s*\)$/.exec(bg.trim());
+    if (!m || parseFloat(m[1]) < 0.45) return;
+    el.style.background = 'rgba(0, 0, 0, ' + OV_LIGHT_ALPHA + ')';
+    el.classList.add('b-ov-light');
+    // 中身は後から足されることが多い（デッキオープン等）ので、少し待ってから手札の上に寄せる
+    setTimeout(() => _ovAvoidHand(el), 40);
+    setTimeout(() => _ovAvoidHand(el), 400);
+  } catch (_) {}
+}
+// 幕の中身を手札より上に寄せて、手札が見えるようにする（幕の下側に手札の高さぶんの余白を入れる）。
+// 中身が入りきらなくなるなら寄せない（画面からはみ出して押せなくなるのを防ぐ）
+function _ovAvoidHand(el) {
+  try {
+    if (!el || !el.isConnected || !el.classList.contains('b-ov-light')) return;
+    if (el.style.display === 'none') return;
+    const hw = document.querySelector('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]');
+    if (!hw) return;
+    const r = hw.getBoundingClientRect();
+    if (r.height <= 0 || r.top <= 0 || r.top >= window.innerHeight) return;
+    const pad = Math.round(window.innerHeight - r.top + 6);
+    if (window.innerHeight - pad < 260) return;
+    const prev = el.dataset.ovPadPrev != null ? el.dataset.ovPadPrev : (el.style.paddingBottom || '');
+    if (el.dataset.ovPadPrev == null) el.dataset.ovPadPrev = prev;
+    const prevPx = parseFloat(prev) || 0;
+    if (prevPx >= pad) return;
+    el.style.boxSizing = 'border-box';
+    el.style.paddingBottom = pad + 'px';
+    // 入りきらなければ元に戻す
+    if (el.scrollHeight > el.clientHeight + 2) el.style.paddingBottom = prev;
+  } catch (_) {}
+}
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window._ovLightenInit) {
+  window._ovLightenInit = true;
+  window._ovLighten = _ovLighten;
+  const start = () => {
+    if (!document.body) { setTimeout(start, 200); return; }
+    // 後から足される幕（body の直下）
+    new MutationObserver((muts) => {
+      muts.forEach((mu) => mu.addedNodes.forEach((n) => _ovLighten(n)));
+    }).observe(document.body, { childList: true });
+    // 画面に最初からある幕（pages/battle.html）は、表示されるたび（style が変わるたび）に見る
+    const watchStatic = (tries) => {
+      const ids = ['cost-effect-overlay', 'evolve-overlay', 'your-turn-overlay', 'phase-announce-overlay', 'hatch-overlay', 'phase-overlay',
+        'security-check-overlay', 'destroy-overlay', 'option-overlay', 'effect-confirm-overlay'];
+      const els = ids.map((id) => document.getElementById(id)).filter(Boolean);
+      if (els.length === 0) { if (tries < 60) setTimeout(() => watchStatic(tries + 1), 500); return; }
+      const mo = new MutationObserver((muts) => muts.forEach((mu) => _ovLighten(mu.target)));
+      els.forEach((el) => { _ovLighten(el); mo.observe(el, { attributes: true, attributeFilter: ['style'] }); });
+    };
+    watchStatic(0);
+  };
+  start();
+}

@@ -1930,6 +1930,17 @@ function CostListEditor({
         // 〜の下に置く（進化元・テイマー・このカードの下）: 「① どこに置くか（置き先＝🎯対象＋置き先の条件＋位置/裏表）」と
         // 「② 何を置くか（置くカード＝📥どこから＋置くカードの条件＋枚数）」の2つにまとめる（12/12 ユーザー要望）
         const underBox = isPlaceActive && (placeEvo || UNDER_PLACE_ACTIONS.has(c.action || ''));
+        // 選んだアクションで使わない欄は出さない（12/12 ユーザー要望）。アクション未選択なら値・対象・条件とも出さない。
+        // 隠した欄に古いデータが残っているときだけ「［消す］」の1行を出す（黙って隠したまま保存しない）
+        const cAct = c.action || '';
+        const cHideTarget = !cAct || NO_TARGET_ACTIONS.has(cAct);
+        const cHideValue = !cAct || COST_NO_VALUE_ACTIONS.has(cAct);
+        const cHideConds = cHideTarget || /^security_trash/.test(cAct);
+        const cLeftovers: { label: string; clear: Partial<CostStep> }[] = !cAct ? [] : [
+          ...(cHideTarget && c.target ? [{ label: '対象「' + c.target + '」', clear: { target: '' } }] : []),
+          ...(cHideValue && c.value !== undefined && c.value !== null && String(c.value) !== '' ? [{ label: '値「' + String(c.value) + '」', clear: { value: undefined } }] : []),
+          ...(cHideConds && ((c.conditions || []).length > 0 || (c.conditionChain || []).length > 0) ? [{ label: '絞り込み条件', clear: { conditions: [], conditionChain: undefined } }] : []),
+        ];
         // 破棄: 「誰の・どこから・位置・裏表・枚数」でまとめて選ぶ（読み取れない書き方なら今までの対象＋場所の選び方）
         const _cdState = isDiscardActive ? parseCostDiscard(c) : null;
         const costTargetJsx = _cdState ? (
@@ -2910,11 +2921,15 @@ function CostListEditor({
                 </div>
               </div>
             )}
-            {!underBox && costValueJsx}
-            {!underBox && costTargetJsx}
-
-
-            {!underBox && costCondsJsx}
+            {!underBox && !cHideValue && costValueJsx}
+            {!underBox && !cHideTarget && costTargetJsx}
+            {!underBox && !cHideConds && costCondsJsx}
+            {cLeftovers.map((lo) => (
+              <div key={lo.label} style={{ marginTop: 4, fontSize: 11, color: '#946200', display: 'flex', alignItems: 'center', gap: 6 }}>
+                ⚠ このアクションでは使わない{lo.label}が残っています
+                <button type="button" onClick={() => updateCost(i, { ...c, ...lo.clear })} style={{ fontSize: 11, padding: '1px 8px', cursor: 'pointer' }}>消す</button>
+              </div>
+            ))}
             {!underBox && costPlacePosFaceJsx}
 
             {/* === 代替コスト:「〇〇するか、〇〇することで」。効果1の代替アクション(altActions)
@@ -4777,6 +4792,8 @@ const MOVE_AREA_ACTIONS: { action: string; label: string }[] = [
 const UNDER_PLACE_ACTIONS = new Set(['place_under_digimon', 'place_under_tamer', 'place_under_self']);
 // 🎯対象を使わないアクション: エンジン（effect-engine.js）の処理が step.target を読まないもの。対象欄を出さない。
 // （draw は「お互い」で target を読むので入れない。追加するときはエンジンの case を確認してから）
+// コストで🔢値を使わないアクション: エンジンの処理が step.value を読まないもの（rest は対象数が無いとき値を枚数に使うので入れない）
+const COST_NO_VALUE_ACTIONS = new Set(['active', 'cost_destroy_other', 'security_trash_select', 'battle_area_make', 'move_to_breed', 'place_in_battle_area']);
 const NO_TARGET_ACTIONS = new Set([
   'memory', 'memory_plus', 'memory_minus', 'recover', 'delay', 'choose_effect', 'summon_token', 'hatch',
   'security_open', 'cost_digiburst', 'trash_to_hand', 'summon_from_trash', 'evo_cost_minus', 'select_evo_source',

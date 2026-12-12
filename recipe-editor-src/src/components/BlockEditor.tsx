@@ -1732,6 +1732,7 @@ function withPlaceCardOf(target: CostStep, src: CostStep): CostStep {
 // action/target/fromZones/conditions等の意味はどちらの文脈でも同じ（block.costs → step.cost[]）
 function CostListEditor({
   dict, costs, updateCost: updateCostRaw, addCost, removeCost, noCostLabel, labelSuffix = '', indexOffset = 0, orPlace = false, orParent,
+  orSeparate, onOrSeparate,
 }: {
   dict: DictAPI;
   costs: CostStep[];
@@ -1749,10 +1750,14 @@ function CostListEditor({
   orPlace?: boolean;
   // orPlace のときの外側のコスト（置き先1）。②何を置くかが同じなら「置き先1と共通」として②を出さない
   orParent?: CostStep;
+  // orPlace のとき: 「この置き先だけ別のカードにする」を押した置き先（親が持つ）と、押したときの通知
+  orSeparate?: Record<number, boolean>;
+  onOrSeparate?: (j: number) => void;
 }) {
   const [costOtherOpen, setCostOtherOpen] = useState<Record<number, boolean>>({});
   // 置き先2以降で「この置き先だけ別のカードにする」を押したもの（②を自分で編集する）
-  const [placeCardSeparate, setPlaceCardSeparate] = useState<Record<number, boolean>>({});
+  // （外側のコスト i の、置き先 j）を `${i}-${j}` で持つ。押すと置き先 j は①の中から下の代わりのコストの欄に移り、②を自分で入れる
+  const [placeCardSeparate, setPlaceCardSeparate] = useState<Record<string, boolean>>({});
   // 置き先1の②を変えたら、②が共通だった置き先2以降（代わりのコストの〜の下に置く）にも同じ内容を入れる
   const updateCost = (i: number, next: CostStep) => {
     const old = costs[i];
@@ -2192,14 +2197,29 @@ function CostListEditor({
         const orPlaceAlts = (c.altCosts || []).filter((ac) => PLACE_ACTION_CODES.has(ac.action || ''));
         // 置き先2以降で、②何を置くかが置き先1と同じ（＝置き先だけ OR）なら②は「置き先1と共通」とだけ出す
         const sharedPlaceCard = orPlace && underBox && !!orParent && UNDER_PLACE_ACTIONS.has(orParent.action || '')
-          && samePlaceCard(c, orParent) && !placeCardSeparate[i];
+          && samePlaceCard(c, orParent) && !(orSeparate && orSeparate[i]);
+        // ②が置き先1と共通の置き先2以降は、置き先1の「① どこに置くか」の中に置き先の設定だけを出す（アクション・②・代わりのコストは出さない）
+        const compactOr = sharedPlaceCard;
+        // 置き先1側: 代わりのコストが全部「②共通の〜の下に置く」なら、①の中に置き先2以降を並べる
+        const orInside = !orPlace && underBox && Array.isArray(c.altCosts) && c.altCosts.length > 0
+          && c.altCosts.every((ac, j) => UNDER_PLACE_ACTIONS.has(ac.action || '') && samePlaceCard(ac, c) && !placeCardSeparate[`${i}-${j}`]);
         const sharedAltCount = underBox ? orPlaceAlts.filter((ac) => UNDER_PLACE_ACTIONS.has(ac.action || '') && samePlaceCard(ac, c)).length : 0;
         const costOrPlaceJsx = isPlaceActive ? (
           <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {(orPlace || orPlaceAlts.length > 0) && (
               <span style={{ fontSize: 11, fontWeight: 'bold', color: '#e65100', background: '#fff3e0', border: '1px solid #ffb74d', borderRadius: 10, padding: '1px 8px' }}>
-                {orPlace ? `OR条件：上の置き先の代わりに、ここ（置き先${i + 2}）に置いてもよい` : `OR条件：ここ（置き先1）か、下の「代わりのコスト」の置き先${orPlaceAlts.length >= 2 ? '2〜' + (orPlaceAlts.length + 1) : '2'}のどちらかに置く${sharedAltCount > 0 ? '（② 何を置くか は共通）' : ''}`}
+                {orPlace ? `OR条件：上の置き先の代わりに、ここ（置き先${i + 2}）に置いてもよい${compactOr ? '（置くカードは置き先1と共通）' : ''}`
+                  : `OR条件：ここ（置き先1）か、${orInside ? '下' : '下の「代わりのコスト」'}の置き先${orPlaceAlts.length >= 2 ? '2〜' + (orPlaceAlts.length + 1) : '2'}のどちらかに置く${sharedAltCount > 0 ? '（② 何を置くか は共通）' : ''}`}
               </span>
+            )}
+            {compactOr && onOrSeparate && (
+              <button
+                type="button"
+                onClick={() => onOrSeparate(i)}
+                style={{ border: '1px solid #bbb', background: 'white', borderRadius: 4, padding: '1px 8px', cursor: 'pointer', fontSize: 11, color: '#555' }}
+              >
+                この置き先だけ別のカードにする
+              </button>
             )}
             {!orPlace && (
               <button
@@ -2212,6 +2232,26 @@ function CostListEditor({
               </button>
             )}
           </div>
+        ) : null;
+        // 代わりのコスト一覧（orInside のときは①の中、それ以外は下の「代わりに別のコストでも支払える」の中に出す）
+        const altCostsEditorJsx = Array.isArray(c.altCosts) && c.altCosts.length > 0 ? (
+          <CostListEditor
+            dict={dict}
+            costs={c.altCosts}
+            indexOffset={i + 1}
+            orPlace={isPlaceActive}
+            orParent={isPlaceActive ? c : undefined}
+            orSeparate={Object.fromEntries((c.altCosts || []).map((_, j) => [j, !!placeCardSeparate[`${i}-${j}`]]))}
+            onOrSeparate={(j) => setPlaceCardSeparate((s) => ({ ...s, [`${i}-${j}`]: true }))}
+            updateCost={(j, ac) => {
+              const next = (c.altCosts || []).slice();
+              next[j] = ac;
+              updateCost(i, { ...c, altCosts: next });
+            }}
+            addCost={() => updateCost(i, { ...c, altCosts: [...(c.altCosts || []), { action: '' }] })}
+            removeCost={(j) => updateCost(i, { ...c, altCosts: (c.altCosts || []).filter((_, idx) => idx !== j) })}
+            noCostLabel="代替コストなし"
+          />
         ) : null;
         // 条件ごとに枚数を分ける。〜の下に置くでは「② 何を置くか」の枠の中に出す（置くカードを分けるため）
         const costGroupsJsx = (
@@ -2466,9 +2506,9 @@ function CostListEditor({
           </>
         );
         return (
-          <div key={i} style={{ marginBottom: 6, padding: 6, border: '1px solid #ffe0b2', borderRadius: 4, background: '#fffbe6' }}>
+          <div key={i} style={{ marginBottom: 6, padding: 6, border: compactOr ? '1px dashed #e65100' : '1px solid #ffe0b2', borderRadius: 4, background: compactOr ? '#fffaf3' : '#fffbe6' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontSize: 11, color: '#b76e00', fontWeight: 'bold' }}>コスト{indexOffset + i + 1}{labelSuffix}</div>
+              <div style={{ fontSize: 11, color: compactOr ? '#e65100' : '#b76e00', fontWeight: 'bold' }}>{compactOr ? `OR（または）置き先${i + 2}` : `コスト${indexOffset + i + 1}${labelSuffix}`}</div>
               <button
                 onClick={() => removeCost(i)}
                 style={{ padding: '0 8px', border: '1px solid #d33', color: '#d33', background: 'white', borderRadius: 3, cursor: 'pointer', fontSize: 11, height: 22 }}
@@ -2478,6 +2518,8 @@ function CostListEditor({
             </div>
             {/* アクション（よく使うコストアクション + 破棄(場所) + デッキに戻す/セキュリティに置く(位置) + その他） */}
             <div style={{ marginTop: 4 }}>
+              {/* 置き先2以降（②共通）は置き先の設定だけ出す: アクションのボタン列は出さない（〇〇に置くのまま） */}
+              {!compactOr && (<>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 2 }}>
                 <div style={{ fontSize: 10, color: '#555' }}>アクション</div>
                 {/* action:'evolve' / 'summon': コストを支払わずに進化/登場させる */}
@@ -2580,6 +2622,7 @@ function CostListEditor({
                   〇〇に置く
                 </button>
               </div>
+              </>)}
               {/* 〇〇に置く: 場所ボタン（セキュリティ/テイマー/バトルエリア。
                   選んだ場所に応じて実アクションコード・対象を切り替える） */}
               {isPlaceActive && (
@@ -2607,34 +2650,26 @@ function CostListEditor({
                     ) : null;
                   })()}
                   {/* 置き場所「進化元」（このカード含む）: 紫の枠に「どのカードの進化元の下か（対象＋条件）」と「どこから置くか」をまとめる */}
-                  <div style={underBox ? EVO_BOX_STYLE : undefined}>
+                  <div style={underBox && !compactOr ? EVO_BOX_STYLE : undefined}>
                   {underBox && (
                     <>
-                      <div style={EVO_BOX_TITLE_STYLE}>🟪 {placeEvo ? '進化元の下に置く' : activePlaceZone === 'tamer' ? 'テイマーの下に置く' : '〜の下に置く'}</div>
-                      <div style={UNDER_SUB_BOX_STYLE}>
-                        <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① どこに置くか（置き先{orPlace ? i + 2 : orPlaceAlts.length > 0 ? '1' : ''}）</div>
+                      {!compactOr && <div style={EVO_BOX_TITLE_STYLE}>🟪 {placeEvo ? '進化元の下に置く' : activePlaceZone === 'tamer' ? 'テイマーの下に置く' : '〜の下に置く'}</div>}
+                      <div style={compactOr ? { marginTop: 4 } : UNDER_SUB_BOX_STYLE}>
+                        <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>{compactOr ? `${placeEvo ? '進化元' : activePlaceZone === 'tamer' ? 'テイマー' : ''}の下に置く（置き先${i + 2}）` : `① どこに置くか（置き先${orPlace ? i + 2 : orPlaceAlts.length > 0 ? '1' : ''}）`}</div>
                         {costTargetJsx}
                         {costCondsJsx}
                         {costPlacePosFaceJsx}
+                        {/* 置き先2以降（②共通）は、置き先1の①の中にここで並べる */}
+                        {orInside && altCostsEditorJsx}
                         {costOrPlaceJsx}
                       </div>
                     </>
                   )}
+                  {/* ②何を置くか: 置き先2以降で置き先1と共通のときは出さない（置き先1の②で設定する） */}
+                  {!compactOr && (
                   <div style={underBox ? UNDER_SUB_BOX_STYLE : undefined}>
                   {underBox && <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>② 何を置くか（置くカード）</div>}
-                  {sharedPlaceCard && (
-                    <div style={{ marginTop: 4, fontSize: 11, color: '#6a1b9a', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                      置き先1と共通（置き先1の「② 何を置くか」で設定します）
-                      <button
-                        type="button"
-                        onClick={() => setPlaceCardSeparate((s) => ({ ...s, [i]: true }))}
-                        style={{ border: '1px solid #bbb', background: 'white', borderRadius: 4, padding: '1px 8px', cursor: 'pointer', fontSize: 11, color: '#555' }}
-                      >
-                        この置き先だけ別のカードにする
-                      </button>
-                    </div>
-                  )}
-                  {!sharedPlaceCard && (<>
+                  {(<>
                   {/* セキュリティ/テイマー/進化元のときだけ、置くカードの取得元（手札等）を選べる。
                       辞書のhasFromZonesフラグには頼らずPLACE_ZONE_MAP側で直接持たせている
                       （このボタン自体が辞書未登録のハードコードのため） */}
@@ -2800,6 +2835,7 @@ function CostListEditor({
                   {underBox && costValueJsx}
                   </>)}
                   </div>
+                  )}
                   </div>
                 </div>
               )}
@@ -3027,8 +3063,9 @@ function CostListEditor({
 
             {/* === 代替コスト:「〇〇するか、〇〇することで」。効果1の代替アクション(altActions)
                 と全く同じ仕組み（executeRecipeStep→runWithAltActions選択UI）をコストにも
-                流用する。CostListEditor自身を再帰的に使い回し、2つ以上の代替も追加できる === */}
-            <div style={{ marginTop: 6 }}>
+                流用する。CostListEditor自身を再帰的に使い回し、2つ以上の代替も追加できる。
+                置き先2以降（②共通）は置き先1の①の中に出しているので、ここは出さない === */}
+            <div style={{ marginTop: 6, display: compactOr ? 'none' : undefined }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, color: '#e65100' }}>
                 <input
                   type="checkbox"
@@ -3041,26 +3078,20 @@ function CostListEditor({
               </label>
               {Array.isArray(c.altCosts) && c.altCosts.length > 0 && (
                 <div style={{ marginTop: 4, marginLeft: 16, padding: 8, background: '#fff8ec', border: '1px dashed #f9a825', borderRadius: 4 }}>
-                  {isPlaceActive && orPlaceAlts.length > 0 && (
-                    <div style={{ fontSize: 11, fontWeight: 'bold', color: '#e65100', marginBottom: 4 }}>
-                      🔀 OR条件の置き先（上の置き先の代わりに、ここに置いてもよい）
+                  {orInside ? (
+                    <div style={{ fontSize: 11, color: '#e65100' }}>
+                      🔀 OR条件の置き先（置き先2〜）は、上の「① どこに置くか」の中で設定しています
                     </div>
+                  ) : (
+                    <>
+                      {isPlaceActive && orPlaceAlts.length > 0 && (
+                        <div style={{ fontSize: 11, fontWeight: 'bold', color: '#e65100', marginBottom: 4 }}>
+                          🔀 OR条件の置き先（上の置き先の代わりに、ここに置いてもよい）
+                        </div>
+                      )}
+                      {altCostsEditorJsx}
+                    </>
                   )}
-                  <CostListEditor
-                    dict={dict}
-                    costs={c.altCosts}
-                    indexOffset={i + 1}
-                    orPlace={isPlaceActive}
-                    orParent={isPlaceActive ? c : undefined}
-                    updateCost={(j, ac) => {
-                      const next = (c.altCosts || []).slice();
-                      next[j] = ac;
-                      updateCost(i, { ...c, altCosts: next });
-                    }}
-                    addCost={() => updateCost(i, { ...c, altCosts: [...(c.altCosts || []), { action: '' }] })}
-                    removeCost={(j) => updateCost(i, { ...c, altCosts: (c.altCosts || []).filter((_, idx) => idx !== j) })}
-                    noCostLabel="代替コストなし"
-                  />
                 </div>
               )}
             </div>

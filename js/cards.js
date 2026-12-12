@@ -288,7 +288,9 @@ export function renderLevelBarHtml(entries) {
 
 // カードデータ読み込み（静的JSON優先 → GAS フォールバック）
 export async function loadCardAndKeywordData() {
-  if (allCards.length > 0) return { cards: allCards, keywords };
+  // 全件を読み込み済みのときだけ読み直さない。バトル（loadCardsByNo）はそのバトルで使うカードだけを allCards に入れるので、
+  // 枚数があるだけで済ませると、バトルの後にデッキ作成を開いてもそのバトルのカードしか出なかった
+  if (window._allCardsFull && allCards.length > 0) return { cards: allCards, keywords };
 
   let data = null;
   let source = '';

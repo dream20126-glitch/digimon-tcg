@@ -1635,8 +1635,14 @@ function showQueueOrderSelect(entries, callback0) {
       if (_dts.length > 1 && effText.indexOf(_dts[1]) < 0) effText = _dts.join('');
     }
     // 任意効果か（executeQueueEntry / _runReactionEffect の確認ダイアログの要否と同じ判定）
-    const _opt = Array.isArray(_steps) && _steps.some(st => st && (st.optional === true || (Array.isArray(st.cost) && st.cost.length > 0)))
+    let _opt = Array.isArray(_steps) && _steps.some(st => st && (st.optional === true || (Array.isArray(st.cost) && st.cost.length > 0)))
       && !_isInlineCostConfirmRecipe(_steps);
+    // 「進化元を破棄する（強制）。この効果で破棄しなかったなら〜できる（任意）」で破棄できる相手がいなければ、発揮するのは任意の
+    // 効果だけなので任意として扱う（セッカモン BT27-029 の進化元。「終了する」が出ていなかった）
+    if (!_opt && Array.isArray(_steps) && _steps.length === 1) {
+      const _ea = _altHeadForEmptyEvoDiscard(_steps[0], typeof window !== 'undefined' ? window._lastBattleState : null, entry.actualSide || 'player');
+      if (_ea && _ea.optional) _opt = true;
+    }
     if (!_opt) _allOptional = false;
     div.innerHTML =
       (imgSrc ? '<img src="'+imgSrc+'" style="width:120px;border-radius:6px;margin-bottom:8px;border:1px solid #00fbff;">' : '')
@@ -10266,6 +10272,11 @@ export function expireBuffs(bs, timing, ownerSide, endingSide) {
       });
     });
     try { _wakeDormantBuffs(bs); } catch (e) { console.error('[wakeDormantBuffs]', e); }
+    // 「バトル以外で消滅しない」が切れて、DP0 のまま残っていたデジモンがいれば消滅の判定をする（セッカモン BT27-029）
+    try {
+      if (['player', 'ai'].some(sd => (bs[sd].battleArea || []).some(c => c && c._pendingDestroy && (parseInt(c.dp, 10) || 0) <= 0
+          && !(Array.isArray(c.buffs) && c.buffs.some(b => b && b.type === 'keyword_prevent_nonbattle_destroy'))))) _scheduleRuleDestroyCheck(bs);
+    } catch (_) {}
   }
 }
 function _expireBuffsBody(bs, timing, ownerSide, endingSide) {
@@ -13031,6 +13042,13 @@ function checkPendingDestroys(ctx, callback) {
         // 消滅の処理中（演出・「離れるとき」の確認中）のカードは、その途中で走った別の判定では扱わない
         // （【デコード】で登場したプルートモンの【登場時】の前の判定で、ゾンビプルートモンを二重に消滅させていた）
         if (area[i]._destroyInProgress) continue;
+        // 「バトル以外で消滅しない」（keyword_prevent_nonbattle_destroy。セッカモン BT27-029）は、DP0 のルールによる消滅も防ぐ
+        // （ルールでの消滅はバトルではない）。印は残しておき、効果が切れた後の判定で DP0 のままなら消滅する
+        if (Array.isArray(area[i].buffs) && area[i].buffs.some(b => b && b.type === 'keyword_prevent_nonbattle_destroy')) {
+          if (!area[i]._dp0PreventLogged) { area[i]._dp0PreventLogged = true; ctx.addLog && ctx.addLog('🛡 「' + area[i].name + '」はバトル以外で消滅しないので、DPが0以下でも消滅しない'); }
+          continue;
+        }
+        delete area[i]._dp0PreventLogged;
         // 相手の端末から「今がルールチェックの時点」と頼まれたとき（_forceNow）は、こちらが相手のアタック中と思っていても消滅させる
         // （頼む側は自分のセキュリティチェック・バトルの解決中には頼まない。アタック終了時の頼みで、こちらには attack_end がまだ
         // 届いておらず保留していた。EX13-057）

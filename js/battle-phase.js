@@ -738,6 +738,9 @@ function applyTurnEndMemoryShift() {
 
 export function onEndTurn() {
   if (!bs.isPlayerTurn || bs._turnPassed) return;
+  // オンラインの、最初のターンが始まる前（マリガン・セキュリティの配布中。bs._preGame）はターンを終了しない
+  // （2戦目のマリガン中に先攻のターンが終わり、後攻のターンが始まっていた）
+  if (bs._preGame) { console.warn('[onEndTurn] 最初のターンの前なので終了しない'); return; }
   // メモリーが相手側に移ったことによる自動のターン終了の処理中なら、ボタンでは終了しない（二重に endTurn を送らない）
   if (bs._autoTurnEnding || bs._endingTurn) return;
   // 効果の処理中（カードの選択画面を開いている間も含む）なら、終わってからターン終了に進む
@@ -746,7 +749,9 @@ export function onEndTurn() {
     if (onEndTurn._waiting) return;
     onEndTurn._waiting = true;
     addLog('⏳ 効果の処理が終わってからターンを終了します');
+    const _gen = window._battleGen;
     const t = () => {
+      if (window._battleGen !== _gen) { onEndTurn._waiting = false; return; } // 次のバトルになった
       if (window._isEffectRunning && window._isEffectRunning()) { setTimeout(t, 300); return; }
       onEndTurn._waiting = false;
       onEndTurn();
@@ -875,7 +880,7 @@ let _watchIdleSince = 0;
 if (typeof window !== 'undefined' && !window._autoTurnEndWatch) {
   window._autoTurnEndWatch = setInterval(() => {
     try {
-      if (!bs || bs._battleAborted || window._replayViewing || !bs.isPlayerTurn || bs.phase !== 'main') return;
+      if (!bs || bs._battleAborted || bs._preGame || window._replayViewing || !bs.isPlayerTurn || bs.phase !== 'main') return;
       if (window._tutorialRunner && window._tutorialRunner.active) return; // チュートリアルはシナリオがターンを進める
       if (!(bs.memory < 0) || bs._autoTurnEnding || bs._endingTurn || bs._turnPassed || _turnEndWaitTimer) return;
       // 手動の操作（進化・登場等）でメモリーが相手側に移ったときは、その操作の続き（進化ドローの演出 → 【進化時】等）が
@@ -915,6 +920,7 @@ function _hideTurnEndForceButton() {
 
 export function checkAutoTurnEnd() {
   if (window._replayViewing) return false; // 対戦の振り返りを見ている間は進めない
+  if (bs._preGame) return false; // オンラインの最初のターンの前（マリガン中）は終了しない
   if (bs.memory >= 0) return false;
   if (bs._turnPassed) return true; // 既にターンを相手に渡した
   // ターン終了時の効果（エグゼキュート等のアタック）を処理中に、その処理の終わりから再び呼ばれても二重に終了しない

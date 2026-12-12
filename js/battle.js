@@ -484,9 +484,13 @@ window.acceptHand = function() {
 };
 window._aiAfterSecuritySet = function() {
   {
+    // 最初のターンが始まる（マリガン・セキュリティの配布が終わった）
+    delete bs._preGame;
     if (isOnlineMode() && !bs.isPlayerTurn) {
       showYourTurn('相手のターン', '🎮 相手の操作を待っています...', '#ff00fb', () => {
         addLog('⏳ 相手のターン（操作待ち）'); renderAll();
+        // マリガン中に届いていた相手のターン終了があれば、ここで受け取る
+        if (window._onlineFlushHeldEndTurn) window._onlineFlushHeldEndTurn();
       });
     } else if (window._aiBattleActive && !bs.isPlayerTurn) {
       // AI対戦で AI が先攻: AI のターンから始める。先攻1ターン目のドローは無し（AI 側で飛ばす）。
@@ -667,6 +671,9 @@ window.startBattleGame = async function(playerDeckData, aiDeckData, playerFirst)
   // 状態リセット
   resetBattleState(playerFirst);
   bs.phase = 'standby';
+  // オンライン: 最初のターンが始まるまで（マリガン・セキュリティの配布中）の印。この間はターンを終了せず、
+  // 相手のターン終了も最初のターンの準備ができてから受け取る（_aiAfterSecuritySet で外す）
+  if (isOnlineMode()) bs._preGame = true;
   // スリーブ（js/sleeve.js）: AI対戦・オンライン対戦が始める前に置いたもの。チュートリアル等は無し（いつもの裏面）
   window._sleeves = window._nextSleeves || {};
   window._nextSleeves = null;
@@ -848,6 +855,7 @@ window.resumeOnlineBattle = async function(info, snap, applySnapshot) {
   // 保存では省いた効果の文・レシピ等は、カードNoからカードデータで作り直して補う
   const makeCard = (cardNo, name) => { try { return parseDeck({ list: (name || '?') + '(' + cardNo + ')x1' })[0] || null; } catch (_) { return null; } };
   if (!applySnapshot(bs, snap, makeCard)) throw new Error('保存した盤面が読めません');
+  delete bs._preGame; delete bs._heldRemoteEndTurn;
   const battleScreenEl = document.getElementById('battle-screen');
   if (battleScreenEl) battleScreenEl.classList.toggle('side-p2', !playerFirst);
   const myNameLabel = document.getElementById('my-name-label');

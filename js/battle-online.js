@@ -429,6 +429,14 @@ export function startOnlineListener() {
 
 // ===== オンラインバトル開始 =====
 
+// マリガン中に届いた相手のターン終了を、最初のターンの準備ができたときに処理する
+if (typeof window !== 'undefined') window._onlineFlushHeldEndTurn = () => {
+  const c = bs._heldRemoteEndTurn;
+  if (!c) return;
+  delete bs._heldRemoteEndTurn;
+  onRemoteCommand(c);
+};
+
 // 前の対戦の返事待ち・消滅時の合図待ち等を消す（2戦目に1戦目の待ちが動かないように）
 function _resetOnlineLeftovers() {
   _pendingFlushDeferredEvoCallback = null;
@@ -704,7 +712,7 @@ function onRemoteCommand(cmd) {
         // 相手側へ渡った場合、こちらが自分のターン中ならターン終了フラグを立てる。
         // ここは_memoryOverflow経由のprocessQueue完了処理を通らない別経路（ネットワーク
         // 経由でbs.memoryが変化する唯一の場所）なので、ここで直接判定する必要がある
-        if (bs.isPlayerTurn && bs.memory < 0) bs._pendingTurnEnd = true;
+        if (bs.isPlayerTurn && bs.memory < 0 && !bs._preGame) bs._pendingTurnEnd = true;
       }
       break;
     }
@@ -983,6 +991,10 @@ function onRemoteCommand(cmd) {
 
     // --- ターン ---
     case 'endTurn': {
+      // こちらがまだマリガン・セキュリティの配布中（最初のターンの前。bs._preGame）なら、受け取って取っておき、
+      // 最初のターンの準備ができたとき（battle.js _aiAfterSecuritySet → _onlineFlushHeldEndTurn）に処理する
+      // （先攻が先に始めてターンを終えると、後攻のマリガン画面の裏で後攻のターンが始まり、マリガン後にもう一度始まって2回ドローしていた）
+      if (bs._preGame) { bs._heldRemoteEndTurn = cmd; console.warn('[endTurn] マリガン中なので、最初のターンの準備ができてから受け取る'); break; }
       // 相手のターン終了を2回受け取っても、自分のターンの始まりは1回だけ（既に自分のターン・受け取り処理中なら無視）
       if (!cmd._idleWaited && (bs.isPlayerTurn || bs._receivingTurn)) { console.warn('[endTurn] 重複したターン終了を無視', { isPlayerTurn: bs.isPlayerTurn, receiving: !!bs._receivingTurn }); break; }
       bs._receivingTurn = true;

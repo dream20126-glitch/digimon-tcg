@@ -4483,14 +4483,14 @@ function _cdParseShape(c: CostDiscardStepLike): { who: string; zone: string; pos
   }
   if (a === 'cost_discard' && (!tg || ['own_card', 'own_hand', 'own_any'].includes(tg))) return { who: 'own', zone: 'hand', pos: '' };
   if (a === 'deck_trash_top' && (!tg || tg === 'own_deck' || tg === 'own')) return { who: 'own', zone: 'deck', pos: '' };
-  let m = a.match(/^security_trash_(top|bottom|select|all)$/);
+  let m = a.match(/^security_trash_(top|bottom|select|all|both)$/);
   if (m) {
     const w = tg === 'own_security' ? 'own' : (tg === 'opponent_security' || tg === 'opp_security') ? 'opp' : tg === 'most_security_player' ? 'most' : '';
     return w ? { who: w, zone: 'security', pos: m[1] } : null;
   }
-  m = a.match(/^evo_discard_tamer(?:_(top|bottom|select|all))?$/);
+  m = a.match(/^evo_discard_tamer(?:_(top|bottom|select|all|both))?$/);
   if (m) return (!tg || tg === 'own_card' || tg === 'own_tamer') ? { who: 'own', zone: 'tamer', pos: m[1] || '' } : null;
-  m = a.match(/^evo_discard(?:_(top|bottom|select|all))?$/);
+  m = a.match(/^evo_discard(?:_(top|bottom|select|all|both))?$/);
   if (m) {
     const pos = m[1] || '';
     if (fz.includes('stacked_cards')) return (!tg || tg === 'self' || tg === 'self_card') ? { who: 'self', zone: 'stacked', pos } : null;
@@ -4524,7 +4524,7 @@ export function composeCostDiscard<T extends CostDiscardStepLike>(c: T, s: CostD
     if ((COST_DISCARD_FACE_ZONES.has(s.zone) ? s.face : '') !== prev.face) out.conditions = conds.length > 0 ? conds : undefined;
     if (s.pos && s.pos !== prev.pos) {
       const a = String(c.action || '');
-      out.action = /_(top|bottom|select|all)$/.test(a) ? a.replace(/_(top|bottom|select|all)$/, '_' + s.pos) : a + '_' + s.pos;
+      out.action = /_(top|bottom|select|all|both)$/.test(a) ? a.replace(/_(top|bottom|select|all|both)$/, '_' + s.pos) : a + '_' + s.pos;
     }
     if (n !== prev.n || !!s.upTo !== !!prev.upTo) {
       const tgt = String(c.target || '');
@@ -4596,7 +4596,7 @@ function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: C
       {row('どこから:', <ButtonGroup options={COST_DISCARD_ZONES} value={state.zone} onChange={(v) => { if (v && v !== state.zone) setZone(v); }} accentColor="#b76e00" />)}
       {state.zone && row('誰の:', <ButtonGroup options={whoOpts} value={state.who} onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v }); }} accentColor="#b76e00" />)}
       {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
-      {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
+      {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'both', label: '上か下' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
       {COST_DISCARD_FACE_ZONES.has(state.zone) && row('裏表:', <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'down', label: '裏向き' }, { code: 'up', label: '表向き' }]} value={state.face} onChange={(v) => { if (v !== state.face) onChange({ ...state, face: v }); }} accentColor="#b76e00" />)}
       {state.zone && state.pos !== 'all' && row('枚数:', (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -4693,7 +4693,7 @@ export function parseEffectDiscard(e: EffDiscardLike): EffDiscardState | null {
     return null;
   }
   // 昔の専用アクション（進化元を破棄・セキュリティを破棄・デッキを破棄・手札を破棄）
-  let m = a.match(/^evo_discard(?:_(top|bottom|select|all))?$/);
+  let m = a.match(/^evo_discard(?:_(top|bottom|select|all|both))?$/);
   if (m && !evo && !stk) {
     const pos = m[1] || '';
     if (base === 'self' || base === 'self_card' || !base) return mk({ zone: 'evo_source', who: 'self', pos, face, n: hasV ? v : 1, legacy: true });
@@ -4701,7 +4701,7 @@ export function parseEffectDiscard(e: EffDiscardLike): EffDiscardState | null {
     const h = who ? holderOf() : null;
     return who && h ? mk({ zone: 'evo_source', who, pos, face, legacy: true, ...h }) : null;
   }
-  m = a.match(/^security_trash_(top|bottom|select|all)$/);
+  m = a.match(/^security_trash_(top|bottom|select|all|both)$/);
   if (m && (base === 'opp_security' || base === 'opponent_security' || base === 'own_security')) {
     const c = hasV ? { n: v, mode: '' } : _edSufCount(suf, undefined);
     return c ? mk({ zone: 'security', who: base === 'own_security' ? 'own' : 'opp', pos: m[1], legacy: true, ...c }) : null;
@@ -4727,7 +4727,7 @@ export function composeEffectDiscard(e: EffDiscardLike, s: EffDiscardState): Rec
     const a = String(e.action || '');
     const { base, suf } = _edSplit(e.target);
     if (s.pos !== prev.pos) {
-      if (prev.legacy) patch.action = /_(top|bottom|select|all)$/.test(a) ? a.replace(/_(top|bottom|select|all)$/, s.pos ? '_' + s.pos : '') : a + (s.pos ? '_' + s.pos : '');
+      if (prev.legacy) patch.action = /_(top|bottom|select|all|both)$/.test(a) ? a.replace(/_(top|bottom|select|all|both)$/, s.pos ? '_' + s.pos : '') : a + (s.pos ? '_' + s.pos : '');
       else {
         const key = s.zone === 'security' ? 'cond_target_stack' : 'cond_target_evo_source';
         const cur = nextTf || tf;
@@ -4803,7 +4803,8 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
     );
   }
   if (!state.zone) return null;
-  const posOpts = [{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'select', label: '選んで' }, ...(state.pos === 'all' ? [{ code: 'all', label: '全て' }] : [])];
+  // 上か下（both）: 上の1枚か下の1枚かを発揮時に選ぶ（「〇〇に置く」の「上か下（発揮時に選ぶ）」と同じ値）
+  const posOpts = [{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'both', label: '上か下' }, { code: 'select', label: '選んで' }, ...(state.pos === 'all' ? [{ code: 'all', label: '全て' }] : [])];
   const valueZone = EFF_DISCARD_HOLDER_ZONES.has(state.zone);
   const modeOpts = state.legacy ? [] : valueZone
     ? [{ code: '', label: '指定なし' }, { code: 'all', label: '全て' }, { code: 'exact', label: '完全一致' }, { code: 'up_to', label: '〜まで' }, { code: 'until', label: '〜なるまで' }]
@@ -11262,6 +11263,8 @@ const POSITION_VARIANTS: { suffix: string; label: string }[] = [
   // 「全て」も位置・量バリアントの一種として扱う（例: evo_discard_all = 進化元全破棄）
   // value="all" を入れる代わりにこの位置を選べば action コード自体に "_all" が付く
   { suffix: '_all',    label: '全て' },
+  // 「上か下」（上の1枚か下の1枚かを発揮時に選ぶ。破棄の位置。例: evo_discard_both）
+  { suffix: '_both',   label: '上か下' },
 ];
 // base コード → 「グループの代表ラベル」のマッピング（自動推測がうまく行かない時の手動指定用）
 const POSITION_BASE_LABELS: Record<string, string> = {

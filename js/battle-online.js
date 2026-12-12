@@ -471,6 +471,32 @@ export async function initOnline(roomId, myKey) {
   _fxRunning = false;
   _resetOnlineLeftovers();
   await set(ref(rtdb, `rooms/${_onlineRoomId}/commands`), null);
+  // 自分の「マリガンを終えた」印を消す（前の対戦の分が残らないように）
+  try { await set(ref(rtdb, `rooms/${_onlineRoomId}/mulliganDone/${_onlineMyKey}`), null); } catch (_) {}
+}
+
+// ===== マリガン: 二人とも終えてから最初のターンを始める =====
+// 印はコマンドではなくルームに残す（コマンドは受信を始める前に届いたものを読み飛ばすため、待ち続けてしまうことがある）
+export function markMulliganDone() {
+  if (!_onlineMode || !_onlineRoomId || !_onlineMyKey) return;
+  try { set(ref(rtdb, `rooms/${_onlineRoomId}/mulliganDone/${_onlineMyKey}`), true); } catch (e) { console.error('[mulliganDone]', e); }
+}
+// 相手がマリガンを終えたら cb。まだなら onWait() を呼んでから待つ
+export function waitOppMulliganDone(cb, onWait) {
+  if (!_onlineMode || !_onlineRoomId || !_onlineMyKey) { cb(); return; }
+  const oppKey = _onlineMyKey === 'player1' ? 'player2' : 'player1';
+  let done = false, waiting = false, unsub = null;
+  unsub = onValue(ref(rtdb, `rooms/${_onlineRoomId}/mulliganDone/${oppKey}`), (snap) => {
+    if (done) return;
+    if (snap.val() === true) {
+      done = true;
+      if (unsub) { unsub(); unsub = null; }
+      cb();
+      return;
+    }
+    if (!waiting) { waiting = true; try { onWait && onWait(); } catch (_) {} }
+  });
+  if (done && unsub) { unsub(); unsub = null; }
 }
 
 // 読み込み直した後に対戦へ戻る（online-resume.js → battle.js resumeOnlineBattle）。initOnline と同じく状態を初期化するが、

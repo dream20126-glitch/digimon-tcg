@@ -21,7 +21,7 @@ import { registerFxRunners } from './effect-engine.js';
 import { getFxRunners, fxSAttackPlus, fxHatchEffect, fxRemoteEffect, fxRemoteEffectClose, fxCardMove } from './battle-fx.js';
 import { expireBuffs as _expireBuffsEE, applyPermanentEffects as _applyPermanentEE, triggerEffect as _triggerEffectEE } from './effect-engine.js';
 // Phase 6: オンライン
-import { initOnline, resumeOnline, startOnlineListener, sendCommand, sendStateSync, sendMemoryUpdate, cleanupOnline, isOnlineMode, setOnlineModules } from './battle-online.js';
+import { initOnline, resumeOnline, startOnlineListener, sendCommand, sendStateSync, sendMemoryUpdate, cleanupOnline, isOnlineMode, setOnlineModules, markMulliganDone, waitOppMulliganDone } from './battle-online.js';
 
 // 共通コード
 import { makeEffectContext, checkTurnStartEffects, buildOnlineEffectHooks, setupCommonHooks } from './battle-common.js';
@@ -335,6 +335,8 @@ function animateSecuritySet(callback) {
 
 window.acceptHand = function() {
   document.getElementById('mulligan-overlay').style.display = 'none';
+  // オンライン: マリガンを終えたことを相手に知らせる（二人とも終えてから最初のターンを始める。_aiAfterSecuritySet）
+  if (isOnlineMode()) markMulliganDone();
   // チュートリアル進行通知
   if (window._tutorialRunner && typeof window._tutorialRunner.notifyEvent === 'function') {
     try { window._tutorialRunner.notifyEvent('mulligan_accepted', {}); } catch (e) {}
@@ -482,7 +484,29 @@ window.acceptHand = function() {
     window._aiAfterSecuritySet();
   });
 };
+// 相手がマリガンを選んでいる間の表示
+function _showOppMulliganWait(show) {
+  let el = document.getElementById('_opp-mulligan-wait');
+  if (!show) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+  if (el) return;
+  el = document.createElement('div');
+  el.id = '_opp-mulligan-wait';
+  el.style.cssText = 'position:fixed;inset:0;z-index:60000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.55);pointer-events:auto;';
+  el.innerHTML = '<div style="background:#0a0a14;border:2px solid #ff00fb;border-radius:12px;padding:18px 28px;color:#fff;font-size:15px;font-weight:bold;text-align:center;box-shadow:0 0 18px rgba(255,0,251,0.5);">⏳ 相手がマリガン選択中…<div style="color:#aaa;font-size:11px;font-weight:normal;margin-top:6px;">相手が手札を決めたら対戦を始めます</div></div>';
+  document.body.appendChild(el);
+}
 window._aiAfterSecuritySet = function() {
+  // オンライン: 二人ともマリガンを終えるまで最初のターンを始めない（先に終えた側は「相手がマリガン選択中…」）
+  if (isOnlineMode() && !bs._oppMulliganChecked) {
+    const _gen = window._battleGen;
+    waitOppMulliganDone(() => {
+      _showOppMulliganWait(false);
+      if (window._battleGen !== _gen || bs._battleAborted) return; // 待っている間に対戦が終わった
+      bs._oppMulliganChecked = true;
+      window._aiAfterSecuritySet();
+    }, () => _showOppMulliganWait(true));
+    return;
+  }
   {
     // 最初のターンが始まる（マリガン・セキュリティの配布が終わった）
     delete bs._preGame;

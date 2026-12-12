@@ -1705,7 +1705,7 @@ function KeywordEntriesEditor({
 // コスト軽減トリガー（アセンブリ等）の両方から同じ見た目・同じ機能で使えるよう共通化した。
 // action/target/fromZones/conditions等の意味はどちらの文脈でも同じ（block.costs → step.cost[]）
 function CostListEditor({
-  dict, costs, updateCost, addCost, removeCost, noCostLabel, labelSuffix = '', indexOffset = 0,
+  dict, costs, updateCost, addCost, removeCost, noCostLabel, labelSuffix = '', indexOffset = 0, orPlace = false,
 }: {
   dict: DictAPI;
   costs: CostStep[];
@@ -1719,6 +1719,8 @@ function CostListEditor({
   // indexOffset: 代替コスト側の番号を本来のコストから続き番号にする（例: コスト2〜）
   labelSuffix?: string;
   indexOffset?: number;
+  // 外側のコストが「〇〇に置く」の代替コスト一覧（「〇〇に置くか、〇〇に置く」の2つ目以降の置き先）。置き先の欄に「OR条件」と出す
+  orPlace?: boolean;
 }) {
   const [costOtherOpen, setCostOtherOpen] = useState<Record<number, boolean>>({});
   return (
@@ -2146,6 +2148,28 @@ function CostListEditor({
               )}
           </>
         ) : null;
+        // 「〇〇に置くか、〇〇に置くことで」: 置き先が2つ以上あるときは代替コスト（altCosts）で書く。
+        // 置き先の欄に「OR条件」と出し、ここから置き先を足せるようにする（置くカードの設定は今のコストを写す）
+        const orPlaceAlts = (c.altCosts || []).filter((ac) => PLACE_ACTION_CODES.has(ac.action || ''));
+        const costOrPlaceJsx = isPlaceActive ? (
+          <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            {(orPlace || orPlaceAlts.length > 0) && (
+              <span style={{ fontSize: 11, fontWeight: 'bold', color: '#e65100', background: '#fff3e0', border: '1px solid #ffb74d', borderRadius: 10, padding: '1px 8px' }}>
+                {orPlace ? `OR条件：上の置き先の代わりに、ここ（置き先${i + 2}）に置いてもよい` : `OR条件：ここ（置き先1）か、下の「代わりのコスト」の置き先${orPlaceAlts.length >= 2 ? '2〜' + (orPlaceAlts.length + 1) : '2'}のどちらかに置く`}
+              </span>
+            )}
+            {!orPlace && (
+              <button
+                type="button"
+                onClick={() => updateCost(i, { ...c, altCosts: [...(c.altCosts || []), { ...c, altCosts: undefined }] })}
+                style={{ border: '1px dashed #e65100', color: '#e65100', background: 'white', borderRadius: 4, padding: '2px 10px', cursor: 'pointer', fontSize: 11 }}
+                title="「〇〇に置くか、〇〇に置くことで」。今のコストを写した代わりのコストを足すので、置き場所・置き先・位置・裏表を変えてください"
+              >
+                ＋ OR条件で置き先を追加（〇〇に置くか、〇〇に置く）
+              </button>
+            )}
+          </div>
+        ) : null;
         // 条件ごとに枚数を分ける。〜の下に置くでは「② 何を置くか」の枠の中に出す（置くカードを分けるため）
         const costGroupsJsx = (
           <>
@@ -2542,10 +2566,11 @@ function CostListEditor({
                     <>
                       <div style={EVO_BOX_TITLE_STYLE}>🟪 {placeEvo ? '進化元の下に置く' : activePlaceZone === 'tamer' ? 'テイマーの下に置く' : '〜の下に置く'}</div>
                       <div style={UNDER_SUB_BOX_STYLE}>
-                        <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① どこに置くか（置き先）</div>
+                        <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① どこに置くか（置き先{orPlace ? i + 2 : orPlaceAlts.length > 0 ? '1' : ''}）</div>
                         {costTargetJsx}
                         {costCondsJsx}
                         {costPlacePosFaceJsx}
+                        {costOrPlaceJsx}
                       </div>
                     </>
                   )}
@@ -2938,6 +2963,7 @@ function CostListEditor({
               </div>
             ))}
             {!underBox && costPlacePosFaceJsx}
+            {!underBox && costOrPlaceJsx}
 
             {/* === 代替コスト:「〇〇するか、〇〇することで」。効果1の代替アクション(altActions)
                 と全く同じ仕組み（executeRecipeStep→runWithAltActions選択UI）をコストにも
@@ -2955,10 +2981,16 @@ function CostListEditor({
               </label>
               {Array.isArray(c.altCosts) && c.altCosts.length > 0 && (
                 <div style={{ marginTop: 4, marginLeft: 16, padding: 8, background: '#fff8ec', border: '1px dashed #f9a825', borderRadius: 4 }}>
+                  {isPlaceActive && orPlaceAlts.length > 0 && (
+                    <div style={{ fontSize: 11, fontWeight: 'bold', color: '#e65100', marginBottom: 4 }}>
+                      🔀 OR条件の置き先（上の置き先の代わりに、ここに置いてもよい）
+                    </div>
+                  )}
                   <CostListEditor
                     dict={dict}
                     costs={c.altCosts}
                     indexOffset={i + 1}
+                    orPlace={isPlaceActive}
                     updateCost={(j, ac) => {
                       const next = (c.altCosts || []).slice();
                       next[j] = ac;

@@ -12383,7 +12383,7 @@ const NO_VALUE_CONDS = new Set([
 // 色/タイプ/特徴/場所は 1カテゴリ=1コードの直接対応。
 // Lv/DP/名前は複数コードがあるため、カテゴリ選択後に「以上/以下」等の
 // バリアントプルダウンが追加で現れる。その他はカテゴリに無い全条件を選べる逃し弁。
-type CondCategory = 'color' | 'type' | 'feature' | 'lv' | 'dp' | 'cost' | 'cost_mod' | 'memory' | 'name' | 'keyword' | 'state' | 'zone' | 'ref' | 'decrease' | 'designated' | 'evo_source' | 'evo_count' | 'stacked' | 'other' | '';
+type CondCategory = 'color' | 'type' | 'feature' | 'lv' | 'dp' | 'cost' | 'cost_mod' | 'memory' | 'name' | 'keyword' | 'state' | 'zone' | 'ref' | 'decrease' | 'cause' | 'designated' | 'evo_source' | 'evo_count' | 'stacked' | 'other' | '';
 
 const CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: 'color', label: '色' },
@@ -12403,6 +12403,9 @@ const CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: 'zone', label: '場所' },
   { value: 'ref', label: '参照' },
   { value: 'decrease', label: '減少' },
+  // 原因: トリガーが起きた原因（バトルで/効果で/〜以外で＋原因の対象）。発動条件・トリガー条件だけ。
+  // 例:「効果で登場していたなら、加えて〜」。保存は cond_trigger_cause:<原因>@<原因の対象>
+  { value: 'cause', label: '原因' },
   { value: 'designated', label: '指定' },
   // 進化元の枚数: 以上/以下/完全一致（filter.evo_source_ge/le/eq。エンジン対応済み）、最も少ない／多い（「最も進化元枚数が少ない相手のデジモン1体」AD1-013。filter.evo_extreme）
   { value: 'evo_count', label: '進化元の枚数' },
@@ -12416,6 +12419,8 @@ const CATEGORY_OPTIONS: { value: string; label: string }[] = [
 // 実際のカードで選んだ際に、この条件を含むstepの条件一式が「対象」欄の内容で丸ごと
 // 置き換えられる（保存時にblocksToRecipe側で実施）
 const DESIGNATED_NAME_COND = 'cond_designated_name';
+// 「原因」カテゴリ: トリガーの原因（value=CauseToggleの値、subject=原因の対象 self/own/opp）
+const TRIGGER_CAUSE_COND = 'cond_trigger_cause';
 
 // 「効果で」(cond_effect、辞書の「その他条件」で選択): 「以外」はvalue:'not'、
 // 自分/相手/互いはsubjectで表現する（別コードを増やさない）。専用のカテゴリボタンは
@@ -12683,6 +12688,7 @@ const CATEGORY_DEFAULT_BASE: Record<string, string> = {
   zone: 'cond_zone',
   ref: 'cond_hand_ge',
   decrease: 'cond_security_decreased',
+  cause: TRIGGER_CAUSE_COND,
   designated: DESIGNATED_NAME_COND,
   evo_source: 'cond_target_evo_source',
   evo_count: 'cond_evo_count_ge',
@@ -12843,6 +12849,7 @@ function baseToCategory(base: string): CondCategory {
   if (base === 'cond_self_rest' || base === 'cond_self_active' || base === 'cond_self_attacking' || base === 'cond_self_security_checking') return 'state';
   if (REF_CODE_TO_ZONE_QUANT[base] || isRefFaceCond(base) || base === 'cond_same_state') return 'ref';
   if (base === 'cond_security_decreased' || base === 'cond_hand_decreased' || base === 'cond_deck_decreased') return 'decrease';
+  if (base === TRIGGER_CAUSE_COND) return 'cause';
   if (base === DESIGNATED_NAME_COND) return 'designated';
   if (base === 'cond_target_stack') return 'stacked';
   if (base === 'cond_target_evo_source') return 'evo_source';
@@ -12911,6 +12918,8 @@ function ConditionsHybridEditor({
     // 「場所」は対象の条件（対象フィルタ・supportsMultiValue）専用。トリガー条件/発動条件
     // ではエンジンが「どのカードの場所を見るか」を特定できないため意味を持たない
     if (c.code === 'zone' && !supportsMultiValue) return false;
+    // 「原因」はトリガーの原因なので、カードを絞り込む条件（対象の条件等）には出さない
+    if (c.code === 'cause' && supportsMultiValue) return false;
     // 「キーワード」もカードを絞り込む条件（対象の条件・取得元カードの条件・デッキオープン等のルールの条件）専用。
     // 発動条件の「このデジモンが〜を持つ」は従来どおり「その他」の cond_keyword を使う
     if (c.code === 'keyword' && !supportsMultiValue && showSubjectSelector) return false;
@@ -12927,7 +12936,7 @@ function ConditionsHybridEditor({
     'cond_cost_ge', 'cond_cost_le', 'cond_cost', 'cond_cost_mod', 'cond_cost_highest', 'cond_cost_lowest', 'cond_cost_sum_le',
     'cond_memory_ge', 'cond_memory_le',
     'cond_name', 'cond_name_not', 'cond_name_not_contains', 'cond_name_contains', 'cond_description', 'cond_description_contains', 'cond_zone', 'cond_name_same_self',
-    'cond_self_rest', 'cond_self_active', 'cond_self_attacking', 'cond_self_security_checking',
+    'cond_self_rest', 'cond_self_active', 'cond_self_attacking', 'cond_self_security_checking', 'cond_trigger_cause',
     'cond_name_distinct', 'cond_lv_distinct', 'cond_description_distinct', 'cond_color_distinct',
     // トリガーボックス側の専用「アタック対象」ボタンで管理するため、その他の追加候補にも出さない
     'cond_attack_target_player', 'cond_attack_target_digimon',
@@ -13630,6 +13639,25 @@ function ConditionsHybridEditor({
                           </div>
                         );
                       })()
+                    ) : c.base === TRIGGER_CAUSE_COND ? (
+                      /* 原因: トリガーが起きた原因（トリガーの「☑ 原因選択」と同じボタン）。
+                         例:「効果で登場していたなら」= 原因〔効果で〕。原因の対象は誰の効果/バトルか */
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div>
+                          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>原因（このトリガーが起きた原因）</div>
+                          <CauseToggle value={c.value || ''} onChange={(v) => { if (v) updateAt(i, { value: v }); }} accentColor={colors.accent} />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>原因の対象（誰の効果／バトルで）</div>
+                          <ButtonGroup
+                            options={[{ code: '', label: '指定なし' }, { code: 'self', label: 'このカード' }, { code: 'own', label: '自分' }, { code: 'opp', label: '相手' }]}
+                            value={c.subject || ''}
+                            onChange={(v) => updateAt(i, { subject: v || undefined })}
+                            accentColor={colors.accent}
+                          />
+                        </div>
+                        {!c.value && <div style={{ fontSize: 10, color: '#c62828' }}>原因を選んでください</div>}
+                      </div>
                     ) : (c.base === 'cond_security_decreased' || c.base === 'cond_hand_decreased' || c.base === 'cond_deck_decreased') ? (
                       /* 「〇〇が減った」の原因（バトルで/効果で/指定なし）。指定なし=原因を問わない。
                          ⚠エンジン未対応（減少検知トリガー自体が未実装のため要実装） */
@@ -13875,7 +13903,7 @@ function ConditionsHybridEditor({
                       <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>選ぶカードを全て同じLvにする（Lvの同じカード2枚 等。エンジンは進化元の破棄で対応）</div>
                     )}
                   </div>
-                  {showSubjectSelector && cat.code !== 'memory' && (
+                  {showSubjectSelector && cat.code !== 'memory' && cat.code !== 'cause' && (
                     <div>
                       <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>対象</div>
                       {/* バトルエリアのときだけ、体数を数える対象を「レスト状態」「アクティブ状態」

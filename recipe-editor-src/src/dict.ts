@@ -265,6 +265,7 @@ export const CONDITIONS: DictEntry[] = [
   // ように使う汎用条件。値に原因（バトルで/効果で/指定なし）を保存する。
   // ⚠エンジン未対応（減少検知トリガー自体が未実装のため要実装）
   { code: 'cond_security_decreased', kind: 'condition', label: 'セキュリティが減った' },
+  { code: 'cond_trigger_cause', kind: 'condition', label: 'トリガーの原因（バトルで/効果で/〜以外で）' },
   { code: 'cond_hand_decreased', kind: 'condition', label: '手札が減った' },
   { code: 'cond_deck_decreased', kind: 'condition', label: 'デッキが減った' },
   { code: 'cond_exists', kind: 'condition', label: 'いるとき' },

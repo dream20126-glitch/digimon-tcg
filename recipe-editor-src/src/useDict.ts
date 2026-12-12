@@ -55,6 +55,8 @@ const REQUIRED_CONDITIONS: DictEntry[] = [
   { code: 'cond_picked_type', kind: 'condition', label: '選んだ/オープンしたカードのカテゴリー（宣言したカテゴリー含む）' },
   // 「選んだテイマーと同じ色の〜」等（直前に選んだカードと属性が同じ。属性は行のチェックボックスで選ぶ）
   { code: 'cond_same_as_picked', kind: 'condition', label: '選んだカードと同じ（属性指定）' },
+  // トリガーの原因（「効果で登場していたなら」等。条件の「原因」カテゴリ。⚠エンジン未対応）
+  { code: 'cond_trigger_cause', kind: 'condition', label: 'トリガーの原因（バトルで/効果で/〜以外で）' },
 ];
 // スプシに無くても必ず表示するキーワード
 const REQUIRED_KEYWORDS: DictEntry[] = [

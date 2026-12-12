@@ -3594,7 +3594,18 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       // 「相手のデジモン全ての進化元を〜破棄する」（target opponent:all）: 破棄できるデジモン全員から、選ばずに順に破棄する
       // （ユキナモン BT27-033「相手のデジモン全ての進化元を上から2枚破棄」で1体を選ぶ画面が出て、1体分しか破棄されなかった）
       if (_edRawCode === 'target_all_opponent' && !_edSelfOnly) {
-        const _allT = evoTargets.map(i => edArea[i]).filter(Boolean);
+        // 効果を受けない相手のデジモンは外す（1体を選ぶときは選択画面が外すが、「全て」は選ばないので素通りしていた。
+        // ユキナモン BT27-033 の進化元破棄が「相手のデジモンの効果を受けない」アルファモンにも効いていた）
+        const _allT0 = evoTargets.map(i => edArea[i]).filter(Boolean);
+        const _allImm = _allT0.filter(c => edOwner === opponent && _isImmuneToEffect(c, ctx));
+        if (_allImm.length) _logImmuneExcluded(_allImm);
+        const _allT = _allT0.filter(c => !_allImm.includes(c));
+        if (_allT.length === 0) {
+          if (ctx.bs) { ctx.bs._lastActionCount = 0; ctx.bs._lastActionCards = []; }
+          ctx.addLog('⚠ 進化元を破棄できる対象がいません');
+          showEffectFailed(EFFECT_FAILED_NO_TARGET, () => callback(undefined));
+          break;
+        }
         let _allK = 0;
         const _allNext = () => {
           if (_allK >= _allT.length) { callback(); return; }

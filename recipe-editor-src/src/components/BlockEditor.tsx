@@ -1990,7 +1990,8 @@ function CostListEditor({
         // 破棄: 「誰の・どこから・位置・裏表・枚数」でまとめて選ぶ（読み取れない書き方なら今までの対象＋場所の選び方）
         const _cdState = isDiscardActive ? parseCostDiscard(c) : null;
         const costTargetJsx = _cdState ? (
-          <CostDiscardPicker state={_cdState} onChange={(s) => updateCost(i, composeCostDiscard(c, s))} />
+          <CostDiscardPicker state={_cdState} onChange={(s) => updateCost(i, composeCostDiscard(c, s))}
+            types={discardTypesOf(c.conditions)} onTypesChange={(t) => { const nc = withDiscardTypes(c.conditions, t); updateCost(i, { ...c, conditions: nc.length > 0 ? nc : undefined }); }} />
         ) : (
           <>
               {/* 対象（ボタン方式） */}
@@ -4551,7 +4552,34 @@ export function composeCostDiscard<T extends CostDiscardStepLike>(c: T, s: CostD
     default: return { ...base, action: 'discard', target: '' };
   }
 }
-function CostDiscardPicker({ state, onChange }: { state: CostDiscardState; onChange: (s: CostDiscardState) => void }) {
+// 破棄の3段目「種類」（どこから → 誰の → デジモン/テイマー/オプション）。破棄するカード自体のカテゴリー。
+// 保存は条件の cond_type（複数選ぶとカンマ区切り＝どれか）。手札・進化元・テイマーの下・重ねられているカードで出す
+const DISCARD_TYPE_ZONES = new Set(['hand', 'evo_source', 'tamer', 'stacked']);
+const DISCARD_TYPE_OPTS = ['デジモン', 'テイマー', 'オプション'];
+function discardTypesOf(conds: ConditionPair[] | undefined): string[] {
+  const p = (conds || []).find((x) => x.base === 'cond_type');
+  return p ? String(p.value || '').split(',').map((s) => s.trim()).filter((s) => DISCARD_TYPE_OPTS.includes(s)) : [];
+}
+function withDiscardTypes(conds: ConditionPair[] | undefined, types: string[]): ConditionPair[] {
+  const rest = (conds || []).filter((x) => x.base !== 'cond_type');
+  const ordered = DISCARD_TYPE_OPTS.filter((t) => types.includes(t));
+  return ordered.length > 0 ? [...rest, { base: 'cond_type', value: ordered.join(',') }] : rest;
+}
+function DiscardTypeRow({ types, onChange }: { types: string[]; onChange: (types: string[]) => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 10, color: '#555', minWidth: 48 }}>種類:</span>
+      <MultiButtonGroup
+        options={DISCARD_TYPE_OPTS.map((t) => ({ code: t, label: t }))}
+        values={types}
+        onToggle={(code, on) => onChange(on ? [...types, code] : types.filter((t) => t !== code))}
+        accentColor="#b76e00"
+      />
+      <span style={{ fontSize: 10, color: '#888' }}>未選択＝どれでも／複数選ぶとどれか</span>
+    </div>
+  );
+}
+function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: CostDiscardState; onChange: (s: CostDiscardState) => void; types?: string[]; onTypesChange?: (t: string[]) => void }) {
   const whoOpts = COST_DISCARD_WHO.filter((o) => (COST_DISCARD_WHO_OF_ZONE[state.zone] || []).includes(o.code));
   const setZone = (z: string) => {
     const allowed = COST_DISCARD_WHO_OF_ZONE[z] || [];
@@ -4567,6 +4595,7 @@ function CostDiscardPicker({ state, onChange }: { state: CostDiscardState; onCha
     <div style={{ marginTop: 4 }}>
       {row('どこから:', <ButtonGroup options={COST_DISCARD_ZONES} value={state.zone} onChange={(v) => { if (v && v !== state.zone) setZone(v); }} accentColor="#b76e00" />)}
       {state.zone && row('誰の:', <ButtonGroup options={whoOpts} value={state.who} onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v }); }} accentColor="#b76e00" />)}
+      {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
       {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
       {COST_DISCARD_FACE_ZONES.has(state.zone) && row('裏表:', <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'down', label: '裏向き' }, { code: 'up', label: '表向き' }]} value={state.face} onChange={(v) => { if (v !== state.face) onChange({ ...state, face: v }); }} accentColor="#b76e00" />)}
       {state.zone && state.pos !== 'all' && row('枚数:', (
@@ -4748,7 +4777,7 @@ export function composeEffectDiscard(e: EffDiscardLike, s: EffDiscardState): Rec
     default: return { ...common, target: '', targetFilter: tfBase };
   }
 }
-function EffectDiscardPicker({ state, onChange, part }: { state: EffDiscardState; onChange: (s: EffDiscardState) => void; part: 'left' | 'right' }) {
+function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { state: EffDiscardState; onChange: (s: EffDiscardState) => void; part: 'left' | 'right'; types?: string[]; onTypesChange?: (t: string[]) => void }) {
   const row = (label: string, el: React.ReactNode) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
       <span style={{ fontSize: 10, color: '#555', minWidth: 48 }}>{label}</span>{el}
@@ -4765,6 +4794,7 @@ function EffectDiscardPicker({ state, onChange, part }: { state: EffDiscardState
         {row('どこから:', <ButtonGroup options={EFF_DISCARD_ZONES} value={state.zone} onChange={(v) => { if (v && v !== state.zone) setZone(v); }} accentColor="#b76e00" />)}
         {state.zone && row('誰の:', <ButtonGroup options={allowed.map((c) => ({ code: c, label: EFF_DISCARD_WHO_LABEL[c] }))} value={state.who}
           onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v, holders: EFF_DISCARD_HOLDER_ZONES.has(state.zone) && v !== 'self' ? 'one' : '' }); }} accentColor="#b76e00" />)}
+        {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
           <ButtonGroup options={[{ code: 'one', label: '1体' }, { code: 'all', label: '全て（それぞれから）' }, { code: 'pool', label: '体を決めずに合わせて選ぶ' }]}
             value={state.holders} onChange={(v) => { if (v && v !== state.holders) onChange({ ...state, holders: v }); }} accentColor="#b76e00" />
@@ -9997,7 +10027,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     </span>
                     )}
                   </label>
-                  {_edState ? <EffectDiscardPicker state={_edState} onChange={setEdState} part="left" /> : (<>
+                  {_edState ? <EffectDiscardPicker state={_edState} onChange={setEdState} part="left"
+                    types={discardTypesOf(effectTargetFilter)} onTypesChange={(t) => updateEffect({ targetFilter: withDiscardTypes(effectTargetFilter, t) })} /> : (<>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     <MultiButtonGroup
                       options={tgtToggleOptions(eCurTgt.l1)}
@@ -10410,7 +10441,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   </span>
                   )}
                 </label>
-                {_edState ? <EffectDiscardPicker state={_edState} onChange={setEdState} part="left" /> : (<>
+                {_edState ? <EffectDiscardPicker state={_edState} onChange={setEdState} part="left"
+                    types={discardTypesOf(effectTargetFilter)} onTypesChange={(t) => updateEffect({ targetFilter: withDiscardTypes(effectTargetFilter, t) })} /> : (<>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   <MultiButtonGroup
                     options={tgtToggleOptions(curTgt.l1)}

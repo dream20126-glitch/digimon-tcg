@@ -111,6 +111,75 @@ function evoOwnerL1Of(owner: 'self' | 'other' | undefined, zoneOwner: 'self' | '
   if (owner === 'other') return zoneOwner === 'opponent' ? 'opp' : 'other';
   return zoneOwner === 'self' ? 'own' : zoneOwner === 'opponent' ? 'opp' : '';
 }
+// 「〇〇の下に置く」の📥置くカード: 場所の後に「どのカードか」を選ぶ（12/12 ユーザー要望・ST23-15）。
+// - バトルエリア: 〔このカード〕（＝バトルエリアのこのカード。from_card:'self_card'）か〔カードを選ぶ〕
+// - 手札・トラッシュ・デッキ・セキュリティ・バトルエリア（選ぶ）: 〔デジモン〕〔テイマー〕〔オプション〕（取得元カードの条件の cond_type に保存。
+//   取得元カードの条件の一覧にはタイプを出さず、ここだけで指定する）
+// 進化元・重ねられているカード・リンクカードの「デジモン/テイマー」は「どちらの下か」の意味なので出さない（専用の欄がある）
+const PLACE_SRC_TYPE_ZONES = ['hand', 'trash', 'deck', 'security', 'battle_area'];
+const PLACE_SRC_TYPES = ['デジモン', 'テイマー', 'オプション'];
+export function placeSrcBattleSelfOnly(zones: string[], battleSelf?: boolean): boolean {
+  return !!battleSelf && zones.length === 1 && zones[0] === 'battle_area';
+}
+function PlaceSourceCardPicker({ zones, battleSelf, fromFilter, accent, onChange }: {
+  zones: string[];
+  battleSelf?: boolean;
+  fromFilter?: ConditionPair[];
+  accent: string;
+  onChange: (patch: { fromBattleSelf?: boolean; fromFilter?: ConditionPair[] }) => void;
+}) {
+  const hasBattle = zones.includes('battle_area');
+  const selfOnly = placeSrcBattleSelfOnly(zones, battleSelf);
+  const showType = !selfOnly && zones.some((z) => PLACE_SRC_TYPE_ZONES.includes(z));
+  const ff = fromFilter || [];
+  const typeCond = ff.find((p) => p.base === 'cond_type');
+  const types = typeCond ? String(typeCond.value || '').split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const setTypes = (next: string[]) => {
+    const rest = ff.filter((p) => p.base !== 'cond_type');
+    onChange({ fromFilter: next.length > 0 ? [...rest, { base: 'cond_type', value: next.join(',') }] : rest });
+  };
+  if (!hasBattle && !showType) return null;
+  const btn = (active: boolean): React.CSSProperties => ({
+    padding: '3px 9px', borderRadius: 5, cursor: 'pointer', fontSize: 11,
+    border: active ? `2px solid ${accent}` : '1px solid #bbb',
+    background: active ? accent : '#f5f5f5', color: active ? '#fff' : '#333', fontWeight: active ? 'bold' : 'normal',
+  });
+  return (
+    <>
+      {hasBattle && (
+        <div style={{ marginTop: 4 }}>
+          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>🃏 バトルエリアのどのカードか</div>
+          <ButtonGroup
+            options={[{ code: 'self', label: 'このカード' }, { code: '', label: 'カードを選ぶ' }]}
+            value={battleSelf ? 'self' : ''}
+            onChange={(v) => onChange(v === 'self'
+              ? { fromBattleSelf: true, fromFilter: zones.length === 1 ? ff.filter((p) => p.base !== 'cond_type') : ff }
+              : { fromBattleSelf: undefined })}
+            accentColor={accent}
+          />
+        </div>
+      )}
+      {showType && (
+        <div style={{ marginTop: 4 }}>
+          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>🏷️ カードの種類（複数選ぶと「どれか」）</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" style={btn(types.length === 0)} onClick={() => setTypes([])}>指定なし</button>
+            {PLACE_SRC_TYPES.map((t) => {
+              const active = types.includes(t);
+              return (
+                <button key={t} type="button" style={btn(active)}
+                  onClick={() => setTypes(active ? types.filter((x) => x !== t) : [...types, t])}>{t}</button>
+              );
+            })}
+            {types.filter((t) => !PLACE_SRC_TYPES.includes(t)).map((t) => (
+              <button key={t} type="button" style={btn(true)} onClick={() => setTypes(types.filter((x) => x !== t))}>{t} ✕</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 // 「進化元」を選んだときにまとめて出す紫の枠
 const EVO_BOX_STYLE: React.CSSProperties = { marginTop: 6, padding: 6, border: '2px solid #8e24aa', borderRadius: 6, background: '#f8f0fb' };
 const EVO_BOX_TITLE_STYLE: React.CSSProperties = { fontSize: 11, fontWeight: 'bold', color: '#6a1b9a', marginBottom: 4 };
@@ -2330,18 +2399,20 @@ function CostListEditor({
                     const op = c.fromZonesOp || 'or';
                     const toggleZone = (code: string) => {
                       const next = zones.includes(code) ? zones.filter((z) => z !== code) : [...zones, code];
+                      const bs = next.includes('battle_area') ? c.fromBattleSelf : undefined;
                       if (activePlaceZone === 'battle_area' && (!c.target || c.target === 'self_card')) {
-                        updateCost(i, { ...c, fromZones: next, target: next.length > 0 ? '' : 'self_card' });
+                        updateCost(i, { ...c, fromZones: next, fromBattleSelf: bs, target: next.length > 0 ? '' : 'self_card' });
                         return;
                       }
-                      updateCost(i, { ...c, fromZones: next });
+                      updateCost(i, { ...c, fromZones: next, fromBattleSelf: bs });
                     };
+                    const battleSelfOnly = placeSrcBattleSelfOnly(zones, c.fromBattleSelf);
                     return (
                       <div style={{ marginTop: 4 }}>
                         <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📥 置くカード（どこから持ってきて置くか）</div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {/* 〜の下に置く: 置くカードを「このデジモン」自身にもできる（効果側と同じ。JSON は from:'self_card'） */}
-                          {[...(UNDER_PLACE_ACTIONS.has(c.action || '') ? [{ code: 'self_card', label: 'このデジモン' }] : []), ...FROM_ZONES].map((z) => {
+                          {[...(UNDER_PLACE_ACTIONS.has(c.action || '') ? [{ code: 'self_card', label: 'このカード' }] : []), ...FROM_ZONES].map((z) => {
                             const active = zones.includes(z.code);
                             return (
                               <button
@@ -2377,7 +2448,11 @@ function CostListEditor({
                         )}
                         {/* 進化元/重ねられているカード/リンクカード以外の場所を含む場合のみ表示。
                             それらは専用の「〜の対象」欄（下記）で「誰の場所か」を表せるため省略する */}
-                        {zones.some((z) => z !== 'evo_source' && z !== 'stacked_cards' && z !== 'linked' && z !== 'self_card') && (
+                        {UNDER_PLACE_ACTIONS.has(c.action || '') && (
+                          <PlaceSourceCardPicker zones={zones} battleSelf={c.fromBattleSelf} fromFilter={c.fromFilter} accent="#b76e00"
+                            onChange={(p) => updateCost(i, { ...c, ...p, ...(p.fromBattleSelf && zones.length === 1 ? { fromZoneOwner: undefined } : {}) })} />
+                        )}
+                        {!battleSelfOnly && zones.some((z) => z !== 'evo_source' && z !== 'stacked_cards' && z !== 'linked' && z !== 'self_card') && (
                           <div style={{ marginTop: 4 }}>
                             <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👤 誰の場所か</div>
                             <ButtonGroup
@@ -2422,7 +2497,13 @@ function CostListEditor({
                   {/* 📥 取得元カードの条件: 置かれるカード自体の絞り込み（上のconditionsは
                       置き先＝コンテナ側(例:「アイギオモン」)を絞り込むのに対し、こちらは
                       取得元＝置かれるカード側(例:「結城ダン/結城カナン」)を絞り込む） */}
-                  {(PLACE_ZONE_MAP.find((zz) => zz.code === activePlaceZone)?.hasFromZones || (activePlaceZone === 'battle_area' && (c.fromZones || []).length > 0)) && (
+                  {(PLACE_ZONE_MAP.find((zz) => zz.code === activePlaceZone)?.hasFromZones || (activePlaceZone === 'battle_area' && (c.fromZones || []).length > 0))
+                    && !placeSrcBattleSelfOnly(c.fromZones || [], c.fromBattleSelf) && (() => {
+                    // 〜の下に置く: タイプは上の「🏷️ カードの種類」で指定する（条件の一覧には出さず、保存は同じ cond_type）
+                    const typeByPicker = UNDER_PLACE_ACTIONS.has(c.action || '');
+                    const ffAll = c.fromFilter || [];
+                    const ffType = typeByPicker ? ffAll.filter((p) => p.base === 'cond_type') : [];
+                    return (
                     <div style={{ marginTop: 4 }}>
                       <ConditionChainField
                         chain={c.fromFilterChain}
@@ -2433,12 +2514,13 @@ function CostListEditor({
                         titleBase="取得元カードの条件"
                         theme="action"
                         accentColor="#b76e00"
-                        extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: true }}
-                        commonConditions={c.fromFilter}
-                        onCommonConditionsChange={(next) => updateCost(i, { ...c, fromFilter: next })}
+                        extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: !typeByPicker }}
+                        commonConditions={typeByPicker ? ffAll.filter((p) => p.base !== 'cond_type') : c.fromFilter}
+                        onCommonConditionsChange={(next) => updateCost(i, { ...c, fromFilter: [...ffType, ...next] })}
                       />
                     </div>
-                  )}
+                    );
+                  })()}
                   {/* 場所に「セキュリティ」/「進化元」/「重ねられているカード」を含む場合のみ:
                       積み重ね順の上/下どちらから見るか（重ねられているカードもevo_sourceと同じ
                       evoSourcePosition/evoSourceOwnerを共用する） */}
@@ -5115,6 +5197,10 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effectFromZones = isEditingAlt ? (editingAlt!.fromZones || []) : (block.fromZones || []);
   const effectFromZonesOp = isEditingAlt ? (editingAlt!.fromZonesOp || 'or') : (block.fromZonesOp || 'or');
   const effectFromZoneOwner = isEditingAlt ? editingAlt!.fromZoneOwner : block.fromZoneOwner;
+  const effectFromBattleSelf = isEditingAlt ? editingAlt!.fromBattleSelf : block.fromBattleSelf;
+  // 取得元カードの条件の一覧に出さず、別の欄で持つもの（セキュリティの裏表／〜の下に置くのカードの種類）
+  const effFfKeptOut = (base: string) => (effectFromZones.includes('security') && (base === 'cond_face_up' || base === 'cond_face_down'))
+    || (base === 'cond_type' && PLACE_ACTION_CODES.has(effectAction || '') && UNDER_PLACE_ACTIONS.has(effectAction || ''));
   const effectSecurityPosition = isEditingAlt ? editingAlt!.securityPosition : block.securityPosition;
   const effectEvoSourcePosition = isEditingAlt ? editingAlt!.evoSourcePosition : block.evoSourcePosition;
   const effectDeckSourcePosition = isEditingAlt ? editingAlt!.deckSourcePosition : block.deckSourcePosition;
@@ -8429,8 +8515,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   const op = effectFromZonesOp;
                   const toggleZone = (code: string) => {
                     const next = zones.includes(code) ? zones.filter((z) => z !== code) : [...zones, code];
-                    updateEffect({ fromZones: next });
+                    updateEffect({ fromZones: next, fromBattleSelf: next.includes('battle_area') ? effectFromBattleSelf : undefined });
                   };
+                  const battleSelfOnly = placeSrcBattleSelfOnly(zones, effectFromBattleSelf);
                   return (
                     <div style={{ marginTop: 4 }}>
                       <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📥 置くカード（どこから持ってきて置くか）</div>
@@ -8439,7 +8526,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       )}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {/* 〜の下に置く: 置くカードを「このカード（このデジモン）」にもできる（LM-026「このデジモンを登場したデジモンの進化元の下に置く」）。JSON は from:'self_card' */}
-                        {[...(UNDER_PLACE_ACTIONS.has(effectAction || '') ? [{ code: 'self_card', label: 'このカード（このデジモン自身）' }] : []), ...FROM_ZONES].map((z) => {
+                        {[...(UNDER_PLACE_ACTIONS.has(effectAction || '') ? [{ code: 'self_card', label: 'このカード' }] : []), ...FROM_ZONES].map((z) => {
                           const active = zones.includes(z.code);
                           return (
                             <button
@@ -8473,7 +8560,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           </label>
                         </div>
                       )}
-                      {zones.some((z) => z !== 'evo_source' && z !== 'stacked_cards' && z !== 'linked') && (
+                      {UNDER_PLACE_ACTIONS.has(effectAction || '') && (
+                        <PlaceSourceCardPicker zones={zones} battleSelf={effectFromBattleSelf} fromFilter={effectFromFilter} accent="#1976d2"
+                          onChange={(p) => updateEffect({ ...p, ...(p.fromBattleSelf && zones.length === 1 ? { fromZoneOwner: undefined } : {}) })} />
+                      )}
+                      {!battleSelfOnly && zones.some((z) => z !== 'evo_source' && z !== 'stacked_cards' && z !== 'linked' && z !== 'self_card') && (
                         <div style={{ marginTop: 4 }}>
                           <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👤 誰の場所か</div>
                           <ButtonGroup
@@ -10481,6 +10572,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           // 〇〇に置くは取得元をアクション欄の「📥 場所（取得元）」で選ぶので、取得元カードの条件は常に出す
           && ((effectIsPlaceActive && (UNDER_PLACE_ACTIONS.has(effectAction || '') || effectFromZones.length > 0 || !!(effectFromFilter && effectFromFilter.length > 0))) || effZoneSrc || !(isZoneL2((TARGET_SEL_CODE_TO_L1L2[(effectTarget || '').split(':')[0]] || { l2: '' }).l2)
             && !(effectFromFilter && effectFromFilter.length > 0) && !(effectFromFilterChain && effectFromFilterChain.length > 0)))
+          // 「バトルエリアのこのカード」を置くときは選ぶカードが無いので条件も出さない
+          && !(effectIsPlaceActive && placeSrcBattleSelfOnly(effectFromZones, effectFromBattleSelf))
           && (
           <div className="field" style={{ gridColumn: '1 / span 2', marginTop: 8, background: '#e0f7f5', border: '1px solid #b2dfdb', borderRadius: 4, padding: 8 }}>
             <ConditionChainField
@@ -10493,13 +10586,12 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                  見出しも「対象の条件」にそろえる（保存先は取得元カードの条件＝from_filter のまま） */
               titleBase={effZoneSrc ? '対象の条件（選ぶカード）' : '取得元カードの条件'}
               theme="action"
-              extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: true }}
+              /* 〜の下に置く: タイプはアクション欄の「🏷️ カードの種類」で指定する（ここには出さない。保存は同じ cond_type） */
+              extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: !(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) }}
               /* 取得元がセキュリティのときの裏表（cond_face_up/down）は下の「セキュリティの裏表」だけで扱う
                  （条件の一覧に渡すと〔参照〕〔進化元〕の裏表の行として開いてしまう） */
-              commonConditions={effectFromZones.includes('security') ? (effectFromFilter || []).filter((p) => p.base !== 'cond_face_up' && p.base !== 'cond_face_down') : effectFromFilter}
-              onCommonConditionsChange={(next) => updateEffect({ fromFilter: effectFromZones.includes('security')
-                ? [...next, ...(effectFromFilter || []).filter((p) => p.base === 'cond_face_up' || p.base === 'cond_face_down')]
-                : next })}
+              commonConditions={(effectFromFilter || []).filter((p) => !effFfKeptOut(p.base))}
+              onCommonConditionsChange={(next) => updateEffect({ fromFilter: [...next, ...(effectFromFilter || []).filter((p) => effFfKeptOut(p.base))] })}
             />
             {/* 取得元がセキュリティのとき: 表向き/裏向き（「自分のセキュリティから〜を持つ表向きのデジモンカード1枚を登場できる」）。
                 取得元カードの条件の cond_face_up / cond_face_down（from_filter.face_up / face_down）として保存する */}

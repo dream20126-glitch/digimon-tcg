@@ -3757,6 +3757,8 @@ function handleRemoteDeckOpenAct(cmd) {
     'deck_top': 'デッキの上へ', 'deck_bottom': 'デッキの下へ',
     // デッキオープンから登場/使用（コピペモン BT26-084）・進化
     'play': 'バトルエリアへ', 'evolve': '進化元の上へ',
+    // テイマーの下（ゲッコーモン ST23-06）・進化元の下
+    'tamer': 'テイマーの下へ', 'evo_source': '進化元の下へ',
   };
   const toLabel = labelMap[cmd.to] || '???';
   if (_remoteDeckOpenState.footer) {
@@ -3768,7 +3770,7 @@ function handleRemoteDeckOpenAct(cmd) {
   // 2枚をデッキに戻すと2つの演出が重なっていた）。移動元は「相手のオープンしたカード」
   // receiverZone: こちらのデッキ/セキュリティのカードなので、行き先もこちらの領域（「相手の」を付けない）
   const _fxPre = cmd.receiverZone ? '' : '相手の';
-  const _fxDest = _fxPre + (({ hand: '手札', trash: 'トラッシュ', deck_top: 'デッキ(上)', deck_bottom: 'デッキ(下)', play: 'バトルエリア', evolve: '進化元' })[cmd.to] || '???');
+  const _fxDest = _fxPre + (({ hand: '手札', trash: 'トラッシュ', deck_top: 'デッキ(上)', deck_bottom: 'デッキ(下)', play: 'バトルエリア', evolve: '進化元', evo_source: '進化元', tamer: 'テイマーの下' })[cmd.to] || '???');
   const _fxCardObj = () => { const im = ent.wrap.querySelector('img'); return { name: cmd.name, cardNo: cmd.cardNo, imgSrc: im ? im.src : (ent.imgSrc || '') }; };
   const _playMove = (after) => enqueueFx((done) => {
     ent.wrap.style.transition = 'opacity 0.15s, transform 0.15s';

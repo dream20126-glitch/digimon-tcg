@@ -13,7 +13,7 @@ import { cardAliasHasName } from './name-alias.js';
 import { classifyCard as _aiTagsOf, buildDeckProfile as _aiBuildProfile } from './ai-brain.js';
 import { showYourTurn, showPhaseAnnounce, doDraw, showDrawEffect, aiTurn, exitBreedPhase, checkAutoTurnEnd, setPhaseHooks } from './battle-phase.js';
 import { fireOptionUsedTriggers as _fireOptionUsed, hasOwnMainEffect as _hasOwnMainEffect, mainEffectButtonState as _mainEffectButtonState, mainEffectWillDoAnything as _mainEffectWillDoAnything, cpuMainEffectWorthIt as _cpuMainEffectWorthIt } from './effect-engine.js';
-import { expireBuffs as _expireBuffs, applyPermanentEffects as _applyPermanent, triggerEffect as _triggerEffect, fireOnDestroyTriggers as _fireOnDestroy, fireOnDestroySubjectReactions as _fireOnDestroySubjectReactions, fireOnDestroySubjectReactionsSide as _fireOnDestroySubjectReactionsSide, fireOnBattleDestroyTriggers as _fireOnBattleDestroy, fireWhenBattleDestroyTriggers as _fireWhenBattleDestroy, fireWhenOppRestTriggers as _fireWhenOppRest, fireWhenRestTriggers as _fireWhenRest, collectOwnRestReactions as _collectOwnRestReactions, fireWhenOwnBlockTriggers as _fireWhenOwnBlock, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyed, hasRecipeTrigger as _hasRecipeTrigger, hasEvoStackTrigger as _hasEvoStackTrigger, whenDestroyApplies as _whenDestroyApplies, getEffectivePlayCost as _getEffectivePlayCost, getAltEvolve as _getAltEvolve, getBurstEvolve as _getBurstEvolve, filterBurstEvolveTamerCandidates as _filterBurstEvolveTamerCandidates, getAppGattaiEvolve as _getAppGattaiEvolve, checkBeforeEvolveDiscount as _checkBeforeEvolveDiscount, fireBeforeEvolveEffects as _fireBeforeEvolveEffects, checkAbsorbEvolveDiscount as _checkAbsorbEvolveDiscount, showEffectAnnounce as _showEffectAnnounce, extractTriggerSectionText as _extractTriggerSectionText, hasNoAnnounceOverride as _hasNoAnnounceOverride, evoSourceEffectLabel as _evoSourceEffectLabel, showTargetSelection as _showTargetSelection, getAssemblyOptions as _getAssemblyOptions, filterAssemblyCandidates as _filterAssemblyCandidates, showTrashCardPicker as _showTrashCardPicker, fireKeywordAttackEffects as _fireKeywordAttackEffects, tryCancelViaLeaveBattle as _tryCancelViaLeaveBattle, hasTrainingKeyword as _hasTrainingKeyword, fireWhenSecurityDecreaseTriggers as _fireWhenSecurityDecrease, fireLinkTriggers as _fireLinkTriggers, isCardInAnyZone as _isCardInAnyZone, fireWhenEvoSourceIncreaseTriggers as _fireWhenEvoSourceIncrease, checkWhenPlayDiscount as _checkWhenPlayDiscount, checkCostedSummonDiscount as _checkCostedSummonDiscount, cardHasActivePassiveFlag as _cardHasActivePassiveFlag, fireWhenTargetChangedTriggers as _fireWhenTargetChanged, getStaticEvoCostReduction as _getStaticEvoCostReduction, getJogressConditions as _getJogressConditions, jogressSlotMatches as _jogressSlotMatches, hasCostRestPending as _hasCostRestPending, getAltUseColors as _getAltUseColors } from './effect-engine.js';
+import { expireBuffs as _expireBuffs, applyPermanentEffects as _applyPermanent, triggerEffect as _triggerEffect, fireOnDestroyTriggers as _fireOnDestroy, fireOnDestroySubjectReactions as _fireOnDestroySubjectReactions, fireOnDestroySubjectReactionsSide as _fireOnDestroySubjectReactionsSide, fireOnBattleDestroyTriggers as _fireOnBattleDestroy, fireWhenBattleDestroyTriggers as _fireWhenBattleDestroy, fireWhenOppRestTriggers as _fireWhenOppRest, fireWhenRestTriggers as _fireWhenRest, collectOwnRestReactions as _collectOwnRestReactions, fireWhenOwnBlockTriggers as _fireWhenOwnBlock, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyed, hasRecipeTrigger as _hasRecipeTrigger, hasEvoStackTrigger as _hasEvoStackTrigger, whenDestroyApplies as _whenDestroyApplies, getEffectivePlayCost as _getEffectivePlayCost, getAltEvolve as _getAltEvolve, getBurstEvolve as _getBurstEvolve, filterBurstEvolveTamerCandidates as _filterBurstEvolveTamerCandidates, getAppGattaiEvolve as _getAppGattaiEvolve, checkBeforeEvolveDiscount as _checkBeforeEvolveDiscount, fireBeforeEvolveEffects as _fireBeforeEvolveEffects, checkAbsorbEvolveDiscount as _checkAbsorbEvolveDiscount, showEffectAnnounce as _showEffectAnnounce, extractTriggerSectionText as _extractTriggerSectionText, hasNoAnnounceOverride as _hasNoAnnounceOverride, evoSourceEffectLabel as _evoSourceEffectLabel, showTargetSelection as _showTargetSelection, getAssemblyOptions as _getAssemblyOptions, filterAssemblyCandidates as _filterAssemblyCandidates, showTrashCardPicker as _showTrashCardPicker, fireKeywordAttackEffects as _fireKeywordAttackEffects, tryCancelViaLeaveBattle as _tryCancelViaLeaveBattle, hasTrainingKeyword as _hasTrainingKeyword, fireWhenSecurityDecreaseTriggers as _fireWhenSecurityDecrease, fireLinkTriggers as _fireLinkTriggers, isCardInAnyZone as _isCardInAnyZone, fireWhenEvoSourceIncreaseTriggers as _fireWhenEvoSourceIncrease, checkWhenPlayDiscount as _checkWhenPlayDiscount, checkWhenOptionUseDiscount as _checkWhenOptionUseDiscount, checkCostedSummonDiscount as _checkCostedSummonDiscount, cardHasActivePassiveFlag as _cardHasActivePassiveFlag, fireWhenTargetChangedTriggers as _fireWhenTargetChanged, getStaticEvoCostReduction as _getStaticEvoCostReduction, getJogressConditions as _getJogressConditions, jogressSlotMatches as _jogressSlotMatches, hasCostRestPending as _hasCostRestPending, getAltUseColors as _getAltUseColors } from './effect-engine.js';
 
 // ===== 戦闘フック =====
 // 効果エンジンとの連携。Phase後半で差し替え可能
@@ -2014,16 +2014,22 @@ function _offerCostedSummonDiscount(card, next) {
 }
 
 function _offerWhenPlayThenPlayInner(card, handIdx, slotIdx) {
-  if (!card || bs.phase !== 'main' || _attackInProgress || card.type !== 'デジモン'
+  // デジモン・テイマーの登場は「登場するとき」（when_play。テイマーは沢城キョウ BT25-088 のように条件で許すものだけ）、
+  // オプションの使用は「オプションカードを使用するとき」（when_option_use。天馬トモロウ BT25-090）
+  const _isOpt = card && card.type === 'オプション';
+  if (!card || bs.phase !== 'main' || _attackInProgress || !(card.type === 'デジモン' || card.type === 'テイマー' || _isOpt)
       || card.level === '2' || card.playCost === null) { doPlay(card, handIdx, slotIdx); return; }
+  // 色条件で使えないオプションは確認しない（doPlay 側で使用不可になるため。_offerCostedSummonDiscount と同じ）
+  if (_isOpt && !hasMatchingColorInPlay(card, 'player') && !meetsUseCondition(card, 'player') && !_ignoresColorCondition(card, 'player')) { doPlay(card, handIdx, slotIdx); return; }
   let _pay = 0;
   try { _pay = _getEffectivePlayCost(card, bs, 'player'); } catch (_) { _pay = card.playCost || 0; }
   if (!(_pay > 0)) { doPlay(card, handIdx, slotIdx); return; }
-  _checkWhenPlayDiscount(card, bs, 'player', (disc) => {
-    // テイマーのレスト表示は doPlay 内の renderAll で反映される
+  (_isOpt ? _checkWhenOptionUseDiscount : _checkWhenPlayDiscount)(card, bs, 'player', (disc) => {
+    // テイマーのレスト・テイマーの下のカードの破棄の表示は doPlay 内の renderAll で反映される
     if (disc > 0) card._assemblyDiscount = (parseInt(card._assemblyDiscount, 10) || 0) + disc;
-    doPlay(card, handIdx, slotIdx);
-  }, { addLog, baseCost: _pay });
+    const _hi = bs.player.hand.indexOf(card);
+    doPlay(card, _hi !== -1 ? _hi : handIdx, slotIdx);
+  }, { addLog, baseCost: _pay, context: _hooks.makeEffectContext(card, 'player') });
 }
 
 // アセンブリの候補計画（cost[] の各グループごとの候補・必要枚数）。トラッシュに必要枚数が無いグループがあれば null
@@ -7203,8 +7209,12 @@ function aiPlayCard(c, handIdx, onDone) {
     let _called = false;
     _checkCostedSummonDiscount(c, bs, 'ai', _hooks.makeEffectContext(c, 'ai'), (disc) => {
       if (_called) return; _called = true;
-      const _hi = bs.ai.hand.indexOf(c);
-      _aiPlayCardMain(c, _hi !== -1 ? _hi : handIdx, onDone, disc || 0);
+      // オプションは続けて「オプションカードを使用するとき、〇〇することで、支払うコスト-N」（天馬トモロウ BT25-090）。CPU は払えるなら使う
+      const _go = (disc2) => { const _hi = bs.ai.hand.indexOf(c); _aiPlayCardMain(c, _hi !== -1 ? _hi : handIdx, onDone, (disc || 0) + (disc2 || 0)); };
+      const _rest = Math.max(0, _aiPlayCost(c) - (disc || 0));
+      if (c.type !== 'オプション' || !(_rest > 0)) { _go(0); return; }
+      let _called2 = false;
+      _checkWhenOptionUseDiscount(c, bs, 'ai', (d2) => { if (_called2) return; _called2 = true; _go(d2); }, { addLog, baseCost: _rest, context: _hooks.makeEffectContext(c, 'ai') });
     }, { addLog, baseCost: _aiPlayCost(c) });
     return;
   }
@@ -7299,7 +7309,7 @@ function _aiPlayCardMain(c, handIdx, onDone, costedDisc) {
   // CPU は使える効果を自動で使う（checkWhenPlayDiscount は side!=='player' なら確認なしで適用）
   let _aiWhenPlayDisc = 0;
   if (c.type === 'デジモン' && _aiBasePay > 0) {
-    _checkWhenPlayDiscount(c, bs, 'ai', (d) => { _aiWhenPlayDisc = d || 0; }, { addLog, baseCost: _aiBasePay });
+    _checkWhenPlayDiscount(c, bs, 'ai', (d) => { _aiWhenPlayDisc = d || 0; }, { addLog, baseCost: _aiBasePay, syncOnly: true });
   }
   const _aiPayCost = Math.max(0, _aiBasePay - _aiWhenPlayDisc);
   if (window._freshOnFieldEnter) window._freshOnFieldEnter(c);

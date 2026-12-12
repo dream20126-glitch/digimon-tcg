@@ -8655,6 +8655,32 @@ function _deckOpenPlaceEvo(card, sel, ctx, player) {
   return true;
 }
 
+// deck_open の行き先「テイマーの下に置く」（destination:'tamer'。ゲッコーモン ST23-06「1枚を特徴『グローイングドーン』を持つ
+// 自分のテイマーの下に裏向きで置く」）。置き先は place_target_filter に合う自分のテイマー（バトルエリアに置かれたオプションは除く）。
+// 複数いればプレイヤーは選ぶ（CPU は先頭）。position:'top' なら上、それ以外は一番下。options に face_down で裏向き。
+// done(true)＝置いた／done(false)＝置けるテイマーがいない（呼び出し側で戻すカードに残す）。
+// askHooks: { before?, after? }（テイマーを選ぶ画面の前後。オープン中の一覧を隠す/戻す）
+function _deckOpenPlaceTamer(card, sel, ctx, player, done, askHooks) {
+  const f = sel.place_target_filter && typeof sel.place_target_filter === 'object' ? sel.place_target_filter : null;
+  const tamers = (player.tamerArea || []).filter(t => t && t.type !== 'オプション' && (!f || cardMatchesFilter(t, f, ctx.bs, ctx.side, ctx.card)));
+  if (tamers.length === 0) { ctx.addLog && ctx.addLog('⚠ 下に置けるテイマーがいません'); done(false); return; }
+  const faceDown = Array.isArray(sel.options) && sel.options.includes('face_down');
+  const put = (t) => {
+    if (!t) { done(false); return; }
+    if (!Array.isArray(t.stack)) t.stack = [];
+    if (sel.position === 'top') t.stack.unshift(card); else t.stack.push(card);
+    if (faceDown) card._faceDown = true;
+    ctx.addLog && ctx.addLog('🃏 「' + t.name + '」の下に「' + (faceDown ? '裏向きのカード' : card.name) + '」を' + (sel.position === 'top' ? '' : '下から') + '置いた' + (faceDown ? '（裏向き）' : ''));
+    done(true);
+  };
+  if (tamers.length === 1 || ctx.side !== 'player' || typeof showTrashCardPicker !== 'function') { put(tamers[0]); return; }
+  askHooks && askHooks.before && askHooks.before();
+  showTrashCardPicker(tamers, 1, false, '🃏 「' + card.name + '」を下に置くテイマーを選んでください', (picked) => {
+    askHooks && askHooks.after && askHooks.after();
+    put((picked && picked[0]) || tamers[0]);
+  }, tamers);
+}
+
 // CPU（ctx.side==='ai'）のデッキオープン: UIを出さずに自動で選ぶ。各選択は条件に合うカードを
 // 先頭から指定枚数まで選び（任意の選択も選ぶ）、残りは return_to に従って戻す
 // （deck_top は上へ、それ以外のデッキ戻しは下へ、trash はトラッシュへ）
@@ -8791,6 +8817,10 @@ function _deckOpenAuto(opened, step, ctx, callback) {
       if (dest === 'evo_source') {
         if (!_deckOpenPlaceEvo(c, sel, ctx, player)) { left.push(c); nextSel(); return; }
         pickNext();
+        return;
+      }
+      if (dest === 'tamer') {
+        _deckOpenPlaceTamer(c, sel, ctx, player, (ok) => { if (!ok) { left.push(c); nextSel(); return; } pickNext(); });
         return;
       }
       if (dest === 'trash') player.trash.push(c); else { player.hand.push(c); _noteHandIncrease(ctx, player); }
@@ -9224,6 +9254,15 @@ function showDeckOpenUI(opened, step, ctx, callback) {
           }
           // 実際の移動処理 + 後続フロー
           const proceed = () => {
+            // テイマーの下（ゲッコーモン ST23-06）: テイマーが複数なら選ぶので、置いたあとで続きへ
+            if (dest === 'tamer') {
+              _deckOpenPlaceTamer(entry.card, sel, ctx, player, (ok) => {
+                if (!ok) { cardEls.forEach(e => { if (!e.removed) setCardNeutral(e); }); runSelectionPhase(); return; }
+                if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
+                _afterMove();
+              }, { before: () => { overlay.style.display = 'none'; }, after: () => { overlay.style.display = 'flex'; } });
+              return;
+            }
             if (dest === 'hand') { player.hand.push(entry.card); _noteHandIncrease(ctx, player); }
             else if (dest === 'trash') player.trash.push(entry.card);
             else if (dest === 'evo_source') {
@@ -9231,6 +9270,9 @@ function showDeckOpenUI(opened, step, ctx, callback) {
               if (!_deckOpenPlaceEvo(entry.card, sel, ctx, player)) { cardEls.forEach(e => { if (!e.removed) setCardNeutral(e); }); runSelectionPhase(); return; }
             }
             if (dest === 'hand' || dest === 'trash') ctx.addLog && ctx.addLog('🃏 「' + entry.card.name + '」を' + (dest === 'hand' ? '手札に加えた' : 'トラッシュへ'));
+            _afterMove();
+          };
+          const _afterMove = () => {
             _grpPicked.push(entry.card);
             removeEntry(entry);
             pickedCount++;
@@ -20499,17 +20541,19 @@ function _payEffectPlayCost(payCost, costDelta, ctx) {
 function _summonCardFromEffect(c, ctx, opts, done) {
   opts = opts || {};
   if (!c) { done && done(); return; }
-  // コストを支払って登場させる場合は、支払い前に「登場するとき」のコスト軽減（when_play。
-  // 鷺坂ヒロコ BT26-088）を確認する。コストを支払わない登場（payCost=null）・使用（オプション）は対象外
-  if (opts.payCost != null && opts.payCost > 0 && !opts._whenPlayChecked && String(c.type || '') !== 'オプション' && ctx && ctx.bs) {
-    checkWhenPlayDiscount(c, ctx.bs, ctx.side, (disc) => {
+  // コストを支払って登場/使用させる場合は、支払い前に「登場するとき」（when_play。鷺坂ヒロコ BT26-088）／
+  // 「オプションカードを使用するとき」（when_option_use。天馬トモロウ BT25-090）のコスト軽減を確認する。
+  // コストを支払わない登場/使用（payCost=null）は対象外
+  if (opts.payCost != null && opts.payCost > 0 && !opts._whenPlayChecked && ctx && ctx.bs) {
+    const _isOpt = String(c.type || '') === 'オプション';
+    (_isOpt ? checkWhenOptionUseDiscount : checkWhenPlayDiscount)(c, ctx.bs, ctx.side, (disc) => {
       const o2 = Object.assign({}, opts, { _whenPlayChecked: true });
       if (disc > 0) {
         o2.payCost = Math.max(0, opts.payCost - disc);
         o2.costDelta = (parseInt(opts.costDelta, 10) || 0) - disc;
       }
       _summonCardFromEffect(c, ctx, o2, done);
-    }, { addLog: ctx.addLog, baseCost: opts.payCost });
+    }, { addLog: ctx.addLog, baseCost: opts.payCost, context: ctx });
     return;
   }
   // アセンブリ（公式ルール 7-3-2-10: 効果で登場させるときもアセンブリできる。宣言は支払いの直前＝「登場するとき」の
@@ -25802,6 +25846,8 @@ function executeRecipeStep(step, ctx, store, callback) {
       const tamerIdxs = [];
       _putOwner.tamerArea.forEach((t, i) => {
         if (!t) return;
+        // バトルエリアに置かれたオプション（tamerArea に入る。e-パルス ST23-15）はテイマーではないので置き先にしない
+        if (t.type === 'オプション') return;
         if (_putConds.length > 0 && !checkConditions(_putConds, t, ctx.bs, ctx.side)) return;
         tamerIdxs.push(i);
       });
@@ -25823,7 +25869,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (!tamer.stack) tamer.stack = [];
           // 移動演出の移動元（取り除く前に判定。レオルモン BT26-025 で演出が無かった）
           const _putFrom = player.hand.includes(cardToPlace) ? '手札' : player.trash.includes(cardToPlace) ? 'トラッシュ'
-            : ((player.security || []).includes(cardToPlace) || (opponent.security || []).includes(cardToPlace)) ? 'セキュリティ' : '';
+            : ((player.security || []).includes(cardToPlace) || (opponent.security || []).includes(cardToPlace)) ? 'セキュリティ'
+            : ((player.battleArea || []).includes(cardToPlace) || (player.tamerArea || []).includes(cardToPlace)) ? 'バトルエリア' : '';
           if (removeFromSource) removeFromSource();
           if (_putBottom) tamer.stack.push(cardToPlace); else tamer.stack.unshift(cardToPlace);
           if (_putFaceDown) cardToPlace._faceDown = true;
@@ -25863,6 +25910,21 @@ function executeRecipeStep(step, ctx, store, callback) {
         break;
       }
       const _putFromZones = Array.isArray(step.from) ? step.from : (step.from ? [step.from] : []);
+      // 「バトルエリアのこのカードを〜のテイマーの下に置く」（from:'battle_area' ＋ from_card:'self_card'。e-パルス ST23-15 のコスト）
+      if (step.from_card === 'self_card' && _putFromZones.includes('battle_area')) {
+        const _pSelf = ctx.card;
+        if (!_pSelf || !((player.battleArea || []).includes(_pSelf) || (player.tamerArea || []).includes(_pSelf))) {
+          _putFail('💨 このカードがバトルエリアにありません');
+          return;
+        }
+        placeCardAndFinish(_pSelf, () => {
+          const ti = (player.tamerArea || []).indexOf(_pSelf); if (ti !== -1) player.tamerArea.splice(ti, 1);
+          const bi = (player.battleArea || []).indexOf(_pSelf); if (bi !== -1) player.battleArea[bi] = null;
+          delete _pSelf._placedInBattleArea; delete _pSelf._placedTurnKey;
+          _pSelf.suspended = false; _pSelf.buffs = []; _pSelf.stack = [];
+        });
+        break;
+      }
       if (_putFromZones.length > 0) {
         // 置くカードの条件: 取得元カードの条件(from_filter)を優先し、無ければ filter（従来通り）
         // （イクト BT26-094「手札の特徴『セイバーズ』を持つカード1枚をテイマーの下に置く」）
@@ -30395,37 +30457,59 @@ function _whenPlayAmountOf(s) {
   const v = parseInt(s && s.value, 10);
   return isNaN(v) ? 0 : Math.abs(v);
 }
-export function getWhenPlayDiscountOptions(playCard, bs, side) {
+// 「〜するとき、〇〇することで、支払うコスト-N」の候補（when_play＝登場するとき／when_option_use＝オプションを使用するとき）。
+// - コストが「このカードをレスト」だけなら今までどおり（restSelf）。それ以外のコスト（テイマーの下の裏向きのカードを破棄 等。
+//   沢城キョウ BT25-088・天馬トモロウ BT25-090・アルマリザモン BT25-049）は、払えるときだけ候補にし、確認のあと
+//   executeRecipeStep で支払う（payCosts。checkCostedSummonDiscount と同じ支払い方）
+// - 【ターンに1回】（limit）は bs._usedLimits で数える。使ったときだけ数える
+// - step.filter は登場/使用するカードの条件（BT25-088「デジモン/テイマー」）
+function _getTriggerDiscountOptions(key, playCard, bs, side) {
   const out = [];
   if (!bs || !playCard || !bs[side]) return out;
   const sidePl = bs[side];
+  const playType = String(playCard.type || '');
+  if (key === 'when_option_use' && playType !== 'オプション' && playType !== 'デュアル') return out;
   const cards = [...(sidePl.battleArea || []), ...(sidePl.tamerArea || [])].filter(c => c && c !== playCard);
   for (const card of cards) {
     const recipe = _parseCardRecipe(card);
     if (!recipe) continue;
-    const list = _lookupTriggerSteps(recipe, 'when_play', card);
+    const list = _lookupTriggerSteps(recipe, key, card);
     if (!Array.isArray(list)) continue;
     for (const step of list) {
       if (!step || typeof step !== 'object') continue;
-      // 相手のカードの登場に反応するもの（subject:'opp'）はこの経路では扱わない。
-      // 結合キーの発動主体は subject_by_code.when_play（エアドラモン LM-009 "when_play,before_evolve"）
-      const subj = String(_resolveStepSubject(step, 'when_play') || 'own').toLowerCase();
+      // 相手のカードの登場/使用に反応するもの（subject:'opp'）はこの経路では扱わない。
+      // 結合キーの発動主体は subject_by_code（エアドラモン LM-009 "when_play,before_evolve"）
+      const subj = String(_resolveStepSubject(step, key) || 'own').toLowerCase();
       if (subj.indexOf('opp_') === 0) continue;
       if (subj === 'opp' || subj === 'opponent') continue;
-      const _isTypeCond = (cs) => /^cond_type(:|@|$)/.test(String(cs));
-      const hasTypeCond = (Array.isArray(step.trigger_conditions) && step.trigger_conditions.some(_isTypeCond))
-        || (Array.isArray(step.trigger_conditions_chain) && step.trigger_conditions_chain.some(seg => (seg && seg.conditions || []).some(_isTypeCond)));
-      if (!hasTypeCond && String(playCard.type || '') !== 'デジモン') continue;
+      if (key === 'when_play') {
+        const _isTypeCond = (cs) => /^cond_type(:|@|$)/.test(String(cs));
+        const hasTypeCond = (Array.isArray(step.trigger_conditions) && step.trigger_conditions.some(_isTypeCond))
+          || (Array.isArray(step.trigger_conditions_chain) && step.trigger_conditions_chain.some(seg => (seg && seg.conditions || []).some(_isTypeCond)))
+          || !!(step.filter && (step.filter.type || step.filter.type_in));
+        if (!hasTypeCond && playType !== 'デジモン') continue;
+      }
+      if (step.filter && typeof step.filter === 'object' && !cardMatchesFilter(playCard, step.filter, bs, side, card)) continue;
       if (!_evalTriggerConditionsArray(step.trigger_conditions, step.trigger_conditions_op, playCard, bs, side, step.trigger_conditions_chain)) continue;
       if (step.condition) {
         const conds = parseRecipeCondition(step.condition);
         if (!checkConditions(conds, card, bs, side)) continue;
       }
+      // 【ターンに1回】
+      const limitMax = getLimitMaxUses(step);
+      const limitKey = limitMax > 0 ? _stepLimitKey(card, card, step) : null;
+      if (limitKey && ((bs._usedLimits && bs._usedLimits[limitKey]) || 0) >= limitMax) continue;
       const costs = Array.isArray(step.cost) ? step.cost.filter(Boolean) : [];
-      // 自身のレスト以外のコストは未対応（支払えないものとして扱う）
-      if (costs.some(c => !(c.action === 'rest' && (!c.target || c.target === 'self' || c.target === 'self_card')))) continue;
-      const restSelf = costs.length > 0;
-      if (restSelf && card.suspended) continue;
+      const restOnly = costs.every(c => c.action === 'rest' && (!c.target || c.target === 'self' || c.target === 'self_card'));
+      let restSelf = false;
+      let payCosts = null;
+      if (restOnly) {
+        restSelf = costs.length > 0;
+        if (restSelf && card.suspended) continue;
+      } else {
+        if (!costs.every(ci => _summonCostItemPayable(ci, card, bs, side))) continue;
+        payCosts = costs;
+      }
       let amount = _whenPlayAmountOf(step);
       const alts = Array.isArray(step.alt_actions) ? step.alt_actions.filter(Boolean) : [];
       const isOr = step.alt_actions_op === 'or';
@@ -30437,22 +30521,38 @@ export function getWhenPlayDiscountOptions(playCard, bs, side) {
         amount += av;
       }
       if (amount <= 0) continue;
-      out.push({ card, step, amount, restSelf });
+      out.push({ card, step, amount, restSelf, payCosts, limitKey });
     }
   }
   return out;
 }
+export function getWhenPlayDiscountOptions(playCard, bs, side) {
+  return _getTriggerDiscountOptions('when_play', playCard, bs, side);
+}
+export function getWhenOptionUseDiscountOptions(playCard, bs, side) {
+  return _getTriggerDiscountOptions('when_option_use', playCard, bs, side);
+}
+// 確認メッセージ: 表示文の「〜とき、〇〇することで」の「〇〇することで」を使う
+function _triggerDiscountMsg(o, playCard) {
+  const dt = String((o.step && o.step.display_text) || '');
+  const m = dt.match(/とき、(.+?ことで)/);
+  const head = m ? m[1] : ('「' + o.card.name + '」の効果のコストを支払うことで');
+  return head + '、「' + playCard.name + '」の支払うコストを-' + o.amount + 'しますか？';
+}
 
-// getWhenPlayDiscountOptions の候補を順に確認し、使うと決めたものの軽減量の合計を callback に渡す。
-// プレイヤーは「「鷺坂ヒロコ」をレストさせることで、「X」の支払うコストを-N しますか？」の確認ダイアログ
-// （コストが無い強制軽減は確認なし）、CPU（side!=='player'）は自動で使う。テイマーのレストは
-// オンラインでは state_sync で相手へ同期する（自分のテイマーエリアの状態同期）。
-// opts: { addLog?, baseCost?（支払うコスト。軽減の合計がこれに達したら以降の確認を出さない） }
-export function checkWhenPlayDiscount(playCard, bs, side, callback, opts) {
+// 候補を順に確認し、使うと決めたものの軽減量の合計を callback に渡す。
+// プレイヤーは確認ダイアログ（コストが無い強制軽減は確認なし）、CPU（side!=='player'）は自動で使う。
+// テイマーのレストは、オンラインでは state_sync で相手へ同期する（自分のテイマーエリアの状態同期）。
+// opts: { addLog?, baseCost?（支払うコスト。軽減の合計がこれに達したら以降の確認を出さない）,
+//   context?（payCosts の支払いに使う効果コンテキスト。makeEffectContext 相当）,
+//   syncOnly?（callback を同期で返す必要がある呼び出し元。payCosts の候補は使わない） }
+function _checkTriggerDiscount(key, playCard, bs, side, callback, opts) {
   opts = opts || {};
-  const finish = (total) => { try { callback(total || 0); } catch (e) { console.error('[when_play]', e); } };
+  const tag = '[' + key + ']';
+  const finish = (total) => { try { callback(total || 0); } catch (e) { console.error(tag, e); } };
   let options = [];
-  try { options = getWhenPlayDiscountOptions(playCard, bs, side); } catch (e) { console.error('[when_play]', e); }
+  try { options = _getTriggerDiscountOptions(key, playCard, bs, side); } catch (e) { console.error(tag, e); }
+  if (opts.syncOnly) options = options.filter(o => !o.payCosts);
   if (options.length === 0) { finish(0); return; }
   const baseCost = opts.baseCost != null ? opts.baseCost : null;
   const online = side === 'player' && window._isOnlineMode && window._isOnlineMode();
@@ -30469,17 +30569,45 @@ export function checkWhenPlayDiscount(playCard, bs, side, callback, opts) {
     if (i >= options.length) { done(); return; }
     if (baseCost != null && total >= baseCost) { done(); return; }
     const o = options[i++];
-    // 先の候補の処理でレストされた等、もう使えない場合は飛ばす
+    // 先の候補の処理でレストされた・払えなくなった・回数を使い切った場合は飛ばす
     if (o.restSelf && o.card.suspended) { next(); return; }
-    const apply = () => {
+    if (o.payCosts && !o.payCosts.every(ci => _summonCostItemPayable(ci, o.card, bs, side))) { next(); return; }
+    const limitMax = getLimitMaxUses(o.step);
+    if (o.limitKey && ((bs._usedLimits && bs._usedLimits[o.limitKey]) || 0) >= limitMax) { next(); return; }
+    const gain = () => {
       total += o.amount;
+      if (o.limitKey) {
+        if (!bs._usedLimits) bs._usedLimits = {};
+        bs._usedLimits[o.limitKey] = (bs._usedLimits[o.limitKey] || 0) + 1;
+      }
       opts.addLog && opts.addLog('💠 「' + o.card.name + '」の効果' + (o.restSelf ? '（レスト）' : '') + 'で「' + playCard.name + '」の支払うコスト-' + o.amount);
+    };
+    const apply = () => {
       // 自身のレストは「レストしたとき」を誘発させる共通の支払い処理で（エアドラモン LM-009）
-      if (o.restSelf) { rested = true; _restSelfAsCost(o.card, side, bs, next); return; }
+      if (o.restSelf) { gain(); rested = true; _restSelfAsCost(o.card, side, bs, next); return; }
+      if (o.payCosts) {
+        const ctx = Object.assign({ addLog: opts.addLog || (() => {}), renderAll: () => {} }, opts.context || {}, { card: o.card, side, bs });
+        const items = o.payCosts;
+        let k = 0;
+        const runItem = () => {
+          if (k >= items.length) { gain(); next(); return; }
+          const item = items[k++];
+          _COST_STEP_SET.add(item);
+          executeRecipeStep(item, ctx, {}, (ok) => {
+            if (ok === false) { opts.addLog && opts.addLog('💨 コストを支払わなかったため軽減しない'); next(); return; }
+            runItem();
+          });
+        };
+        runItem();
+        return;
+      }
+      gain();
       next();
     };
-    if (side !== 'player' || !o.restSelf) { apply(); return; }
-    const msg = '「' + o.card.name + '」をレストさせることで、「' + playCard.name + '」の支払うコストを-' + o.amount + 'しますか？';
+    const needsConfirm = o.restSelf || !!o.payCosts;
+    if (side !== 'player' || !needsConfirm) { apply(); return; }
+    const msg = o.payCosts ? _triggerDiscountMsg(o, playCard)
+      : '「' + o.card.name + '」をレストさせることで、「' + playCard.name + '」の支払うコストを-' + o.amount + 'しますか？';
     const hasDialog = typeof document !== 'undefined' && document.getElementById && document.getElementById('effect-confirm-overlay');
     if (!hasDialog) { apply(); return; }
     // showConfirmDialog は相手画面に fx_confirmShow を送り、回答時に fx_confirmClose を送る。
@@ -30492,6 +30620,15 @@ export function checkWhenPlayDiscount(playCard, bs, side, callback, opts) {
     });
   };
   next();
+}
+// 「〜が登場するとき、〇〇することで、支払うコスト-N」（when_play。鷺坂ヒロコ BT26-088・沢城キョウ BT25-088）
+export function checkWhenPlayDiscount(playCard, bs, side, callback, opts) {
+  _checkTriggerDiscount('when_play', playCard, bs, side, callback, opts);
+}
+// 「自分がオプションカードを使用するとき、〇〇することで、支払うコスト-N」（when_option_use。天馬トモロウ BT25-090・
+// アルマリザモン BT25-049）。デュアルカードはオプションとして使うときだけ呼ぶ
+export function checkWhenOptionUseDiscount(playCard, bs, side, callback, opts) {
+  _checkTriggerDiscount('when_option_use', playCard, bs, side, callback, opts);
 }
 
 // 「このカードは黒でも色条件を満たせる」（メモリーブースト LM-033〜053 passive {flag:'alt_use_color', colors:['黒'], in_zone:'hand'}）:

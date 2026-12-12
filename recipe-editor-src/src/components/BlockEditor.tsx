@@ -8869,7 +8869,13 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     ...(needsValue(_mainAction || '') ? [{ key: 'main', code: _mainAction || '', value: effectValue, set: (v: any) => updateEffect({ value: v }) }] : []),
                     ...bundleAlts.filter((x) => needsValue(x.a.action || '')).map((x) => ({ key: 'b' + x.i, code: x.a.action || '', value: x.a.value, set: (v: any) => updateAltAction(x.i, { value: v }) })),
                   ] : [];
-                  if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && altFollowers.length === 0) return null;
+                  // ⚙ で開くまとめたアクション: 効果2以降は後ろに続く効果、効果1は効果1にまとめた効果のうち
+                  // 値や「できない」だけでは済まない固有の設定（キーワード等）を持つもの（BT25-104: デジモンとしても扱う＋キーワード付与）
+                  const settingsFollowers = isEditingAlt ? altFollowers : bundleAlts.filter((x) => {
+                    const ac = x.a.action || '';
+                    return !!ac && !BUNDLE_NEEDS_VALUE.has(ac) && !BUNDLE_VALUE_ONLY.has(ac) && !CANT_TO_DOABLE_LIVE[ac] && ac !== 'cant_attack_block' && ac !== 'immune_effects';
+                  });
+                  if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && settingsFollowers.length === 0) return null;
                   return (
                     <div style={{ marginTop: 6 }}>
                       {chipCodes.length > 0 && (
@@ -8898,11 +8904,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           ))}
                         </div>
                       )}
-                      {/* 効果2以降でまとめたアクション: 原因・キーワード等そのアクション固有の設定は「⚙」から開いて入れる */}
-                      {altFollowers.length > 0 && (
+                      {/* まとめたアクション（効果1・効果2以降とも）: 原因・キーワード等そのアクション固有の設定は「⚙」から開いて入れる */}
+                      {settingsFollowers.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 11 }}>
                           <span style={{ color: '#558b2f', fontWeight: 'bold' }}>まとめたアクション:</span>
-                          {altFollowers.map((x) => (
+                          {settingsFollowers.map((x) => (
                             <span key={x.i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', background: '#f1f8e9', border: '1px solid #aed581', borderRadius: 12 }}>
                               {labelOf(x.a.action || '')}
                               <button type="button" title="このアクション固有の設定（原因・キーワード等）を開く" onClick={() => setEditingEffect(x.i + 1)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, fontSize: 12 }}>⚙</button>

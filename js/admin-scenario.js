@@ -3,7 +3,7 @@
 // admin.html から派生した管理機能。シナリオCRUD + 編集フォーム。
 // ===================================================================
 import { gasGet, gasPost } from './firebase-config.js';
-import { loadCardAndKeywordData, getCardImageUrl } from './cards.js';
+import { loadCardAndKeywordData, isAllCardsLoaded, getCardImageUrl } from './cards.js';
 
 // 進行条件・クリア条件の種別定義（プルダウン用）
 // ここに追加/削除すれば管理画面のプルダウンに自動反映される
@@ -640,7 +640,7 @@ window.showTutorialScenarioDetail = async function(scenarioId) {
 
   // カードデータがあると配置表示が名前付きになる
   try {
-    if (!window.allCards || !window.allCards.length) {
+    if (!isAllCardsLoaded()) {
       await loadCardAndKeywordData();
     }
   } catch (e) {}
@@ -984,7 +984,7 @@ async function _prepareEditForm() {
 
   // カードデータをロード（管理画面では初回読み込みが必要）
   try {
-    if (!window.allCards || window.allCards.length === 0) {
+    if (!isAllCardsLoaded()) {
       await loadCardAndKeywordData();
     }
   } catch (e) { console.error('[admin-scenario] card load failed:', e); }

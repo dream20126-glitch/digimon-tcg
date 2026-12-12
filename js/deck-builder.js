@@ -1,6 +1,6 @@
 // デッキビルダーロジック（GAS API版）
 import { gasPost } from './firebase-config.js';
-import { loadCardAndKeywordData, getCardImageUrl, getGoogleDriveDirectLink, isBehaviorOk, renderLevelBarHtml, renderDeckByLevelHtml } from './cards.js';
+import { loadCardAndKeywordData, isAllCardsLoaded, getCardImageUrl, getGoogleDriveDirectLink, isBehaviorOk, renderLevelBarHtml, renderDeckByLevelHtml } from './cards.js';
 import { recommendFor } from './deck-recommend.js';
 
 // 「このカードを使うデッキのおすすめ」を出しているときの、選んだカード（null なら通常の検索）
@@ -31,7 +31,7 @@ window.initBuilder = async function() {
   if (label) label.innerText = 'TOPへ戻る';
   showScreen('deck-make-screen');
 
-  if (allCards.length === 0) {
+  if (!isAllCardsLoaded()) {
     document.getElementById('loading-overlay').style.display = 'flex';
     await loadCardAndKeywordData();
     document.getElementById('loading-overlay').style.display = 'none';
@@ -50,7 +50,7 @@ window.editDeckByIndex = async function(idx) {
   tempDeck = [];
   showScreen('deck-make-screen');
 
-  if (allCards.length === 0) {
+  if (!isAllCardsLoaded()) {
     document.getElementById('loading-overlay').style.display = 'flex';
     await loadCardAndKeywordData();
     document.getElementById('loading-overlay').style.display = 'none';

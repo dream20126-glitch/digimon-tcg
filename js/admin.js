@@ -1,6 +1,6 @@
 // 管理画面ロジック（GAS API版）
 import { gasGet, gasPost } from './firebase-config.js';
-import { loadCardAndKeywordData, getCardImageUrl, getGoogleDriveDirectLink } from './cards.js';
+import { loadCardAndKeywordData, isAllCardsLoaded, getCardImageUrl, getGoogleDriveDirectLink } from './cards.js';
 
 let adminLoggedIn = false;
 let tdEditData = null;
@@ -112,7 +112,7 @@ window.initTutorialBuilder = async function() {
   const label = document.getElementById('back-btn-label');
   if (label) label.innerText = '管理画面へ戻る';
   showScreen('deck-make-screen');
-  if (allCards.length === 0) {
+  if (!isAllCardsLoaded()) {
     document.getElementById('loading-overlay').style.display = 'flex';
     await loadCardAndKeywordData();
     document.getElementById('loading-overlay').style.display = 'none';
@@ -123,7 +123,7 @@ window.initTutorialBuilder = async function() {
 window.editTutorialDeck = async function(d) {
   isTutorialMode = true; window.isSampleMode = false; tdEditData = d; tempDeck = [];
   showScreen('deck-make-screen');
-  if (allCards.length === 0) {
+  if (!isAllCardsLoaded()) {
     document.getElementById('loading-overlay').style.display = 'flex';
     await loadCardAndKeywordData();
     document.getElementById('loading-overlay').style.display = 'none';

@@ -3,7 +3,7 @@
 // - 管理者: 管理画面でサンプルデッキを作成・編集・削除する（デッキビルダーを isSampleMode で使う）
 // シート「サンプルデッキ」の「AI用」は AI対戦で AI に持たせられるデッキ（サンプルと兼用）
 import { gasGet, gasPost } from './firebase-config.js';
-import { loadCardAndKeywordData, getCardImageUrl, getGoogleDriveDirectLink, renderLevelBarHtml } from './cards.js';
+import { loadCardAndKeywordData, isAllCardsLoaded, getCardImageUrl, getGoogleDriveDirectLink, renderLevelBarHtml } from './cards.js';
 
 window.isSampleMode = false;
 let sampleDecks = [];        // ユーザー向け（公開のみ）
@@ -22,7 +22,7 @@ const SAMPLE_CATEGORIES = [
 const esc =(s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 async function ensureCards() {
-  if (allCards.length > 0) return;
+  if (isAllCardsLoaded()) return;
   const ov = document.getElementById('loading-overlay');
   if (ov) ov.style.display = 'flex';
   try { await loadCardAndKeywordData(); } finally { if (ov) ov.style.display = 'none'; }

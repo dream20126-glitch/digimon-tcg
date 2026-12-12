@@ -71,7 +71,14 @@ export const MEM_MIN = -10;
 export const MEM_MAX = 10;
 
 // ===== ゲーム状態リセット =====
+// バトルの基本の項目（これ以外の項目＝バトル中に付けた印は、次のバトルに持ち越さないよう全部消す）
+const _BS_BASE_KEYS = new Set(['turn', 'phase', 'isPlayerTurn', 'isFirstTurn', 'memory', 'player', 'ai', 'selHand', 'selSlot', 'attackingSlot',
+  '_battleAborted', '_pendingTurnEnd', '_usedLimits', '_securityBuffs', '_turnEndMemoryShift', '_turnEndDelayed']);
 export function resetBattleState(playerFirst) {
+  // 前のバトルで付いた印（全体にかかる効果 _globalEffects・アタック中の印・直前に選んだカード・保留中の反応等）を消す。
+  // 以前は決まった項目だけ戻していて、前のバトルの状態が次のバトルに残っていた
+  Object.keys(bs).forEach((k) => { if (!_BS_BASE_KEYS.has(k)) delete bs[k]; });
+  try { if (typeof window !== 'undefined' && window._resetCombatLocks) window._resetCombatLocks(); } catch (_) {}
   bs.turn = 1;
   bs.phase = 'standby';
   bs.isPlayerTurn = playerFirst;

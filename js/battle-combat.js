@@ -3577,6 +3577,9 @@ export function resetCombatLocks() {
 }
 if (typeof window !== 'undefined') {
   window._tutorialResetCombatLocks = resetCombatLocks;
+  // バトル開始時（resetBattleState）にも呼ぶ。勝ち負けがアタックの途中で決まると「アタック中」が残り、
+  // 次のバトルで育成エリアの進化等が何も言わずに止まっていた
+  window._resetCombatLocks = resetCombatLocks;
 }
 
 // callback(ok): アタック宣言そのものの成否を非同期で通知する。when_opp_rest 誘発

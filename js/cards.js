@@ -340,6 +340,7 @@ export async function loadCardAndKeywordData() {
     });
 
     console.log('[cards] Loaded:', allCards.length, 'cards,', keywords.length, 'keywords (source: ' + source + ')');
+    window._allCardsFull = true;
     return { cards: allCards, keywords };
   } catch (e) {
     console.error("カードデータ読み込みエラー:", e);
@@ -378,6 +379,10 @@ async function _ensureKeywordsLoaded() {
 // 全件読み込みを避けられる。データ層は data/cards/<カードNo>.json（1枚1ファイル）を使う。
 // 既に allCards に読み込み済みのカードは再取得しない（累積キャッシュとして使える）。
 // dev モード（localhost）は個別ファイルが無い場合があるため、素直に全件読み込みに任せる。
+// カード一覧（図鑑・デッキ作成等）が全件読み込み済みか。バトル開始時の loadCardsByNo はデッキのカードだけを allCards に
+// 入れるので、allCards が空でないことでは判断できない（バトルの後にデッキ作成を開くと、そのバトルのカードしか出なかった）
+export function isAllCardsLoaded() { return !!window._allCardsFull && allCards.length > 0; }
+
 export async function loadCardsByNo(cardNos) {
   const wanted = Array.from(new Set((cardNos || []).filter(Boolean)));
   if (wanted.length === 0) return { cards: allCards, keywords };

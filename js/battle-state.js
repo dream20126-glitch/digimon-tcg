@@ -94,7 +94,7 @@ export function resetBattleState(playerFirst) {
   bs._turnEndMemoryShift = 0;
   bs._turnEndDelayed = [];
   // 効果処理中の数を戻す（前のバトルで解除されずに残っていても持ち越さない）
-  try { if (typeof window !== 'undefined' && window._resetEffectProcessing) window._resetEffectProcessing(); } catch (_) {}
+  try { if (typeof window !== 'undefined' && window._resetEffectProcessing) window._resetEffectProcessing(true); } catch (_) {}
   bs._oppPhase = null;
 
   bs.player = createEmptySide();

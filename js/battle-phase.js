@@ -540,6 +540,10 @@ function execUnsuspend() {
   // 「次のアクティブフェイズで全デジモンがアクティブにならない」継続効果フラグ。
   // 効果適用後にレストしたデジモンも含め、本フェーズの解除を丸ごとスキップする。
   const _skipAllUnsuspend = !!(bs._skipUnsuspend && bs._skipUnsuspend.player);
+  // 相手の効果なら { src: 効果の側, type: 種別 }。その効果を受けないカードはアクティブになる
+  const _skipAllSrc = (_skipAllUnsuspend && typeof bs._skipUnsuspend.player === 'object') ? bs._skipUnsuspend.player : null;
+  const _skipAllHits = (c) => _skipAllUnsuspend && !(_skipAllSrc && typeof window !== 'undefined' && typeof window._isImmuneFrom === 'function'
+    && window._isImmuneFrom(c, _skipAllSrc.src, _skipAllSrc.type === 'any' ? undefined : _skipAllSrc.type));
   if (_skipAllUnsuspend) {
     bs._skipUnsuspend.player = false;
     addLog('🔒 アクティブフェイズ: 全デジモンがアクティブにならない');
@@ -552,7 +556,7 @@ function execUnsuspend() {
     const _onActiveCards = [];
     bs.player.battleArea.forEach(c => {
       if (c) {
-        if (!c.cantBeActive && !_hasPreventUnsuspend(c) && !_skipAllUnsuspend) {
+        if (!c.cantBeActive && !_hasPreventUnsuspend(c) && !_skipAllHits(c)) {
           if (c.suspended) _onActiveCards.push(c);
           c.suspended = false;
         }
@@ -562,7 +566,7 @@ function execUnsuspend() {
     // テイマーも「アクティブにならない」（prevent_unsuspend）を持つ間はレストのまま（ロゼモン：バーストモード BT26-050
     // 「相手のデジモン/テイマー2体はアクティブにならない」）
     bs.player.tamerArea.forEach(c => {
-      if (c) { if (!c.cantBeActive && !_hasPreventUnsuspend(c) && !_skipAllUnsuspend) c.suspended = false; c._usedEffects = []; c.summonedThisTurn = false; }
+      if (c) { if (!c.cantBeActive && !_hasPreventUnsuspend(c) && !_skipAllHits(c)) c.suspended = false; c._usedEffects = []; c.summonedThisTurn = false; }
     });
     // 育成エリアのデジモンもアクティブにする（【トレーニング】でレストしたもの）
     { const _ik = bs.player.ikusei; if (_ik) { if (!_ik.cantBeActive && !_hasPreventUnsuspend(_ik) && !_skipAllUnsuspend) _ik.suspended = false; _ik._usedEffects = []; } }
@@ -1100,6 +1104,10 @@ function aiPhaseUnsuspend() {
   });
   // 「次のアクティブフェイズで全デジモンがアクティブにならない」継続効果フラグ
   const _aiSkipAllUnsuspend = !!(bs._skipUnsuspend && bs._skipUnsuspend.ai);
+  // 相手の効果なら { src: 効果の側, type: 種別 }。その効果を受けないカードはアクティブになる
+  const _aiSkipAllSrc = (_aiSkipAllUnsuspend && typeof bs._skipUnsuspend.ai === 'object') ? bs._skipUnsuspend.ai : null;
+  const _aiSkipAllHits = (c) => _aiSkipAllUnsuspend && !(_aiSkipAllSrc && typeof window !== 'undefined' && typeof window._isImmuneFrom === 'function'
+    && window._isImmuneFrom(c, _aiSkipAllSrc.src, _aiSkipAllSrc.type === 'any' ? undefined : _aiSkipAllSrc.type));
   if (_aiSkipAllUnsuspend) {
     bs._skipUnsuspend.ai = false;
     addLog('🔒 アクティブフェイズ: 全デジモンがアクティブにならない');
@@ -1112,12 +1120,12 @@ function aiPhaseUnsuspend() {
       const _onActiveCards = [];
       bs.ai.battleArea.forEach(c => {
         if (!c) return;
-        if (!c.cantBeActive && !_hasPU(c) && !_aiSkipAllUnsuspend) { if (c.suspended) _onActiveCards.push(c); c.suspended = false; }
+        if (!c.cantBeActive && !_hasPU(c) && !_aiSkipAllHits(c)) { if (c.suspended) _onActiveCards.push(c); c.suspended = false; }
         c.summonedThisTurn = false; c._usedEffects = [];
       });
       (bs.ai.tamerArea || []).forEach(c => {
         if (!c) return;
-        if (!c.cantBeActive && !_hasPU(c) && !_aiSkipAllUnsuspend) c.suspended = false;
+        if (!c.cantBeActive && !_hasPU(c) && !_aiSkipAllHits(c)) c.suspended = false;
         c._usedEffects = []; c.summonedThisTurn = false;
       });
       { const _ik = bs.ai.ikusei; if (_ik) { if (!_ik.cantBeActive && !_hasPU(_ik) && !_aiSkipAllUnsuspend) _ik.suspended = false; _ik._usedEffects = []; } }

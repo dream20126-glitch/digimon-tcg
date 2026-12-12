@@ -2058,7 +2058,8 @@ function onRemoteCommand(cmd) {
       // 送信側 side を受信側目線に反転（player↔ai）。clear:true なら解除。
       const _puSide = cmd.side === 'ai' ? 'player' : 'ai';
       if (!bs._skipUnsuspend) bs._skipUnsuspend = {};
-      bs._skipUnsuspend[_puSide] = !cmd.clear;
+      // 相手の効果（srcType つき）なら、誰の・どの種別の効果かも残す（アクティブフェイズで、その効果を受けないデジモンはアクティブになる）
+      bs._skipUnsuspend[_puSide] = cmd.clear ? false : (cmd.srcType ? { src: _puSide === 'player' ? 'ai' : 'player', type: cmd.srcType } : true);
       renderAll();
       break;
     }

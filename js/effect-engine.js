@@ -24589,11 +24589,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           ? (ctx.side === 'player' ? 'ai' : 'player')
           : ctx.side;
         if (!ctx.bs._skipUnsuspend) ctx.bs._skipUnsuspend = {};
-        ctx.bs._skipUnsuspend[targetSide] = true;
+        // 相手のデジモンへの効果なら、誰の・どの種別の効果かを残す（アクティブフェイズで、その効果を受けないデジモンはアクティブになる。
+        // フォービドゥンテンプテイション BT1-113 のセキュリティ効果・ピノッキモン BT2-049）
+        ctx.bs._skipUnsuspend[targetSide] = _naIsOpp ? { src: ctx.side, type: _effectSourceTypeOf(ctx) || 'any' } : true;
         ctx.addLog && ctx.addLog('🔒 ' + (_naIsOpp ? '相手' : '自分') + 'のデジモンは次のアクティブフェイズでアクティブにならない');
         // オンライン: 相手機にも同期（受信側で side を反転）
         if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
-          try { window._onlineSendCommand({ type: 'fx_preventUnsuspendAll', side: targetSide }); } catch (_) {}
+          try { window._onlineSendCommand(Object.assign({ type: 'fx_preventUnsuspendAll', side: targetSide }, _naIsOpp ? { srcType: _effectSourceTypeOf(ctx) || 'any' } : {})); } catch (_) {}
         }
       }
       ctx.renderAll && ctx.renderAll();
@@ -24977,7 +24979,8 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _caLbl = _caKind === 'cant_attack_digimon' ? 'デジモンにアタック不可' : 'プレイヤーにアタック不可';
         const _caApply = (c) => {
           if (!c) return;
-          addBuffDirect(c, _caKind, 0, dur, ctx);
+          // 効果を受けない（発揮待ちになった）なら、ここで終わり（相手の端末の受け取り側は効果を受けないかを見ないので送らない）
+          if (addBuffDirect(c, _caKind, 0, dur, ctx) === false) return;
           ctx.addLog('🔒 「' + c.name + '」' + _caLbl);
           const _oi = opponent.battleArea.indexOf(c);
           if (_oi >= 0 && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
@@ -25012,7 +25015,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (step.action === 'cant_attack_block' || step.action === 'cant_attack') c.cantAttack = true;
         if (step.action === 'cant_attack_block' || step.action === 'cant_block') c.cantBlock = true;
         if (step.action === 'cant_evolve') c.cantEvolve = true;
-        addBuffDirect(c, step.action, 0, dur, ctx);
+        // 効果を受けない（発揮待ちになった）なら、ここで終わり（立てた印は発揮待ちにするときに外れる。相手の端末の
+        // 受け取り側 fx_cantAttackBlock は効果を受けないかを見ないので送らない）
+        if (addBuffDirect(c, step.action, 0, dur, ctx) === false) return;
         ctx.addLog('🔒 「' + c.name + '」' + (step.action === 'cant_attack_block' ? 'アタック・ブロック不可' : step.action === 'cant_attack' ? 'アタック不可' : step.action === 'cant_block' ? 'ブロック不可' : '進化不可'));
         // 相手カードへの付与は state_sync で同期されないため fx_cantAttackBlock を個別送信
         if (isOppCard && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
@@ -25554,15 +25559,26 @@ function executeRecipeStep(step, ctx, store, callback) {
       // opponent:all / own:all → 進化元を持つ全デジモンに一括適用
       if (_edTgt === 'opponent:all' || _edTgt === 'own:all') {
         let _hit = false;
-        (_edOwner.battleArea || []).forEach(c => { if (c && _discardEvoAll(c)) _hit = true; });
-        if (!_hit) ctx.addLog('⚠ 進化元を持つデジモンがいません');
+        // 効果を受けない相手のデジモンは外す（「全て」は選ばないので選択画面の除外を通らず、効果を受けないデジモンの
+        // 進化元まで破棄していた。ネイルクラッシャー BT1-101「相手のデジモン全ての進化元を破棄する」）
+        const _edAllT = (_edOwner.battleArea || []).filter(c => c && Array.isArray(c.stack) && c.stack.length > 0);
+        const _edAllImm = _edIsOpp ? _edAllT.filter(c => _isImmuneToEffect(c, ctx)) : [];
+        if (_edAllImm.length) _logImmuneExcluded(_edAllImm);
+        _edAllT.forEach(c => { if (!_edAllImm.includes(c) && _discardEvoAll(c)) _hit = true; });
+        if (!_hit) ctx.addLog(_edAllImm.length ? '⚠ 進化元を破棄できるデジモンがいません' : '⚠ 進化元を持つデジモンがいません');
         ctx.renderAll();
         _fireEvoDiscardReactIfNeeded(_hit, callback);
         break;
       }
       // opponent:1 / own:1 → 進化元を持つデジモンから1体選択
       const _edCands = [];
-      (_edOwner.battleArea || []).forEach((c, i) => { if (c && Array.isArray(c.stack) && c.stack.length > 0) _edCands.push(i); });
+      const _edCandImm = [];
+      (_edOwner.battleArea || []).forEach((c, i) => {
+        if (!c || !Array.isArray(c.stack) || c.stack.length === 0) return;
+        if (_edIsOpp && _isImmuneToEffect(c, ctx)) { _edCandImm.push(c); return; } // 効果を受けない相手のデジモンは選べない
+        _edCands.push(i);
+      });
+      if (_edCandImm.length) _logImmuneExcluded(_edCandImm);
       if (_edCands.length === 0) {
         ctx.addLog('⚠ 進化元を持つデジモンがいません');
         showEffectFailed(EFFECT_FAILED_NO_TARGET, callback);
@@ -29522,7 +29538,13 @@ export function hasOwnPendingEffectsShown() {
   try { return _hudAllItems().some(it => it && it.side === 'player' && it.group !== 'subjDestroyPreview'); } catch (_) { return false; }
 }
 // バトル開始時や、処理中のまま解除されなかった場合（完了コールバックが呼ばれない経路の不具合）に戻す
-export function resetEffectProcessing() { _effectProcessingDepth = 0; _extraBusyDepth = 0; _reactionRunDepth = 0; _orderSelectOpen = 0; _effectUiOpen = 0; _effectBodyDepth = 0; _remoteWaitDepth = 0; }
+export function resetEffectProcessing(battleStart) {
+  _effectProcessingDepth = 0; _extraBusyDepth = 0; _reactionRunDepth = 0; _orderSelectOpen = 0; _effectUiOpen = 0; _effectBodyDepth = 0; _remoteWaitDepth = 0;
+  // バトル開始時（resetBattleState）だけ: 前のバトルの効果の待ち・選択中の印も持ち越さない
+  // （ターン終了ボタンでの強制解除では、待っている効果を消さない）
+  if (!battleStart) return;
+  _queueResolveDepth = 0; _targetSelecting = false; _effectQueue.length = 0; _curEffectCtx = null; _leftoverDrainWaiters = null;
+}
 if (typeof window !== 'undefined') {
   window._isEffectProcessing = isEffectProcessing;
   // 今まさに効果を処理しているか（保留中の「〜したとき」の反応・発揮待ちは数えない）

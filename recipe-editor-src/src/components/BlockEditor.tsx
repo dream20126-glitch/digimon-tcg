@@ -4775,6 +4775,13 @@ const MOVE_AREA_ACTIONS: { action: string; label: string }[] = [
 // 「〜の下に置く」（進化元/テイマー/このカードの下）: 🎯対象＝置き先（どのデジモン/テイマーの下か）、📥取得元＝置くカード。
 // それ以外（セキュリティ/デッキ/バトルエリア）: 📍置き場所で置き先を選び、🎯対象＝置くカード（このカード・相手のデジモン等）
 const UNDER_PLACE_ACTIONS = new Set(['place_under_digimon', 'place_under_tamer', 'place_under_self']);
+// 🎯対象を使わないアクション: エンジン（effect-engine.js）の処理が step.target を読まないもの。対象欄を出さない。
+// （draw は「お互い」で target を読むので入れない。追加するときはエンジンの case を確認してから）
+const NO_TARGET_ACTIONS = new Set([
+  'memory', 'memory_plus', 'memory_minus', 'recover', 'delay', 'choose_effect', 'summon_token', 'hatch',
+  'security_open', 'cost_digiburst', 'trash_to_hand', 'summon_from_trash', 'evo_cost_minus', 'select_evo_source',
+  'save', 'rest_chain', 'end_attack', 'declare_category', 'deck_open',
+]);
 // 対象（① 下になる側・リンク先等）と取得元のカード（② 進化先・リンクするカード等）の両方を使うアクション: 紫の枠に2つの塊で出す
 const TWO_PART_ACTIONS: Record<string, { title: string; second: string }> = {
   evolve: { title: '進化させる', second: '進化先のカード（どこから・条件・コスト）' },
@@ -9737,6 +9744,17 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
         {_placeSlot('target', (() => {
           // alt_evolve/burst_evolve/アプ合体/ジョグレス進化は対象という概念自体が無い
           if (isSpecialEvolveTrigger) return null;
+          // 対象を使わないアクション（エンジンが対象を読まない。12/12 ユーザー要望で非表示）。
+          // 古いレシピに対象が残っているときだけ、消せるように1行出す（黙って隠したまま保存しない）
+          if (NO_TARGET_ACTIONS.has(effectAction || '')) {
+            if (!effectTarget) return null;
+            return (
+              <div style={{ marginTop: 8, fontSize: 11, color: '#946200', display: 'flex', alignItems: 'center', gap: 6 }}>
+                ⚠ このアクションは🎯対象を使いません。使わない対象「{effectTarget}」が残っています
+                <button type="button" onClick={() => updateEffect({ target: '' })} style={{ fontSize: 11, padding: '1px 8px', cursor: 'pointer' }}>消す</button>
+              </div>
+            );
+          }
           // 「破棄する」等hasFromZonesフラグ付きアクション、「〇〇に置く」「手札に戻す」の
           // ときだけ、通常のL2一覧に手札/トラッシュ/セキュリティ/デッキ/バトルエリア/
           // リンクカードを追加する（効果1と同じ判定。効果2以降でも同じ場所選択肢が必要なため

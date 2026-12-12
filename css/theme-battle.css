@@ -766,3 +766,20 @@
   box-shadow: 0 0 16px rgba(0, 251, 255, 0.6);
   color: #fff;
 }
+
+/* オンライン: 「相手が戦略を練っています」（battle-online.js _updateOppThinking）。中央のバー（ターン表示の行）の真ん中に出す */
+#battle-screen .memory-info { position: relative; }
+#_opp-thinking {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.92);
+  z-index: 50; pointer-events: none; white-space: nowrap;
+  padding: 4px 14px; border-radius: 999px; font-size: 11px; font-weight: bold; color: #ffd6fe;
+  background: rgba(20, 0, 20, 0.82); border: 1px solid rgba(255, 0, 251, 0.6);
+  box-shadow: 0 0 12px rgba(255, 0, 251, 0.35);
+  opacity: 0; transition: opacity 0.25s ease, transform 0.25s ease;
+}
+#_opp-thinking.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#_opp-thinking .ot-icon { margin-right: 5px; }
+#_opp-thinking .ot-dots i { font-style: normal; display: inline-block; animation: otDot 1.2s infinite; }
+#_opp-thinking .ot-dots i:nth-child(2) { animation-delay: 0.2s; }
+#_opp-thinking .ot-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes otDot { 0%, 60%, 100% { opacity: 0.2; } 30% { opacity: 1; } }

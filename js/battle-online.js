@@ -422,6 +422,7 @@ export function startOnlineListener() {
         if (cmd.seq <= lastSeq) return;
         if (cmd.time && cmd.time < startTime) return;
         _lastSeqBySender[cmd.from] = cmd.seq;
+        _lastRemoteCmdAt = Date.now();
         onRemoteCommand(cmd);
       });
   });
@@ -3617,6 +3618,43 @@ window._requestRemoteBarrier = (card, slotIdx, cb) => {
   _pendingBarrierCallback = (r) => { clearTimeout(t); if (ov && ov.parentNode) ov.parentNode.removeChild(ov); cb(r); };
   sendCommand({ type: 'fx_barrierRequest', slotIdx, cardName: (card && card.name) || '' });
 };
+// ===== 「相手が戦略を練っています」の表示 =====
+// 相手の番（相手のターン、または自分のターンで相手の返事待ち）で、相手から何も届かない状態が少し続いたら、中央のバー（ターン表示の行）に出す。
+// 相手が操作して演出が届いている間・自分が効果を処理している間・大きな演出の間は出さない
+let _lastRemoteCmdAt = 0;
+const OPP_THINK_IDLE_MS = 1500;
+function _oppThinkingShouldShow() {
+  if (!_onlineMode || !bs || bs._battleAborted || bs._preGame || window._replayViewing) return false;
+  const scr = document.getElementById('battle-screen');
+  if (!scr || !scr.classList.contains('active')) return false;
+  const oppTurn = !bs.isPlayerTurn || bs._turnPassed;
+  const waiting = !!(window._isOnlineWaiting && window._isOnlineWaiting());
+  if (!oppTurn && !waiting) return false;
+  if (_fxRunning) return false;
+  if (Date.now() - _lastRemoteCmdAt < OPP_THINK_IDLE_MS) return false;
+  // 自分が選んでいる途中（相手のターン中の自分の効果の対象・ブロックの確認等）は、相手ではなく自分が考えている
+  if (window._isLocalChoosing && window._isLocalChoosing()) return false;
+  if (['your-turn-overlay', 'phase-announce-overlay', 'security-check-overlay', 'battle-result-overlay', 'effect-confirm-overlay'].some((id) => {
+    const el = document.getElementById(id); return el && el.style.display && el.style.display !== 'none';
+  })) return false;
+  return true;
+}
+function _updateOppThinking() {
+  let el = document.getElementById('_opp-thinking');
+  const show = _oppThinkingShouldShow();
+  if (!show) { if (el) el.classList.remove('show'); return; }
+  if (!el) {
+    const bar = document.querySelector('#battle-screen .memory-info');
+    if (!bar) return;
+    el = document.createElement('div');
+    el.id = '_opp-thinking';
+    el.innerHTML = '<span class="ot-icon">🧠</span>相手が戦略を練っています<span class="ot-dots"><i>.</i><i>.</i><i>.</i></span>';
+    bar.appendChild(el);
+  }
+  el.classList.add('show');
+}
+if (typeof window !== 'undefined' && !window._oppThinkingTimer) window._oppThinkingTimer = setInterval(() => { try { _updateOppThinking(); } catch (_) {} }, 400);
+
 window._isOnlineWaiting = () => !!(_pendingBlockCallback || _pendingSecEffectCallback || _reactionDelegateWaiters.length > 0 || _pendingBarrierCallback
   || _pendingLeaveBattleDelegateCallback || _pendingFlushDeferredEvoCallback || _pendingHandDiscardCallback || _pendingOwnDestroyDoneCallback
   || _pendingBlockBattleDoneCallback || _pendingOppDeckPeekCallback);

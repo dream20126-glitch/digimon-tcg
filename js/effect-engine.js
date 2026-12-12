@@ -29582,6 +29582,8 @@ export function resetEffectProcessing(battleStart) {
 if (typeof window !== 'undefined') {
   window._isEffectProcessing = isEffectProcessing;
   // 今まさに効果を処理しているか（保留中の「〜したとき」の反応・発揮待ちは数えない）
+  // 自分が選んでいる途中か（対象・順番・効果の選択画面）。相手の返事待ち（_remoteWaitDepth）は含めない（「相手が戦略を練っています」の表示用）
+  window._isLocalChoosing = () => _targetSelecting || _orderSelectOpen > 0 || _effectUiOpen > 0;
   window._isEffectRunning = () => _effectProcessingDepth > 0 || _queueResolveDepth > 0 || _extraBusyDepth > 0 || _targetSelecting || _reactionRunDepth > 0 || _orderSelectOpen > 0 || _effectUiOpen > 0 || _remoteWaitDepth > 0;
   window._resetEffectProcessing = resetEffectProcessing;
   // 何も処理していないのに残っている発揮待ち（保留中の「〜したとき」の反応・効果のキュー）の中身（調査用）と、それを処理する入口。

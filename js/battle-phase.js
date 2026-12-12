@@ -928,8 +928,10 @@ export function checkAutoTurnEnd() {
     bs._pendingTurnEnd = true;
     if (!_turnEndWaitTimer) {
       _turnEndWaitStartedAt = Date.now();
+      const _pollGen = window._battleGen;
       const poll = () => {
         _turnEndWaitTimer = null;
+        if (window._battleGen !== _pollGen) { _hideTurnEndForceButton(); _turnEndForceRequested = false; return; } // 次のバトルになった
         if (!bs.isPlayerTurn || bs._battleAborted) { _hideTurnEndForceButton(); _turnEndForceRequested = false; return; } // 既にターンが移っている / バトル中断
         if (!bs._pendingTurnEnd) { _hideTurnEndForceButton(); _turnEndForceRequested = false; return; } // 別経路で処理済み
         const waited = Date.now() - _turnEndWaitStartedAt;

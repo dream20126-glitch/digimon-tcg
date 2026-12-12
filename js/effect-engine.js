@@ -3293,9 +3293,16 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       }
       // 破棄する前の進化元（オンラインの相手に「どの位置のカードを破棄したか」を送るため）
       const _edBefore = new Map();
+      // この効果で破棄した枚数・カード（「この効果で破棄しなかったなら」cond_last_action_eq:0／「破棄した1枚ごとに」用）。
+      // 以前は1体を選んで破棄する経路で数を残しておらず、前の値（0）のままで、セッカモン BT27-029 の進化元効果が
+      // 破棄したのに「破棄しなかったなら、アクティブにできる」まで発揮していた
+      let _edDoneN = 0; const _edDoneCards = [];
+      if (ctx.bs) { ctx.bs._lastActionCount = 0; ctx.bs._lastActionCards = []; }
       // 破棄確定後の共通後処理（演出 + ログ + オンライン同期）
       const finalizeDiscard = (discarded, tgt, onDone) => {
         if (discarded.length === 0) { onDone && onDone(false); return; }
+        _edDoneN += discarded.length; _edDoneCards.push(...discarded);
+        if (ctx.bs) { ctx.bs._lastActionCount = _edDoneN; ctx.bs._lastActionCards = _edDoneCards.slice(); }
         // 「消滅するとき／離れるとき」の処理中（VS画面の中も。_fxMoveHold）でも、コストで進化元を破棄したら、いつもの進化元破棄の演出を
         // 出す（「進化元から〜を破棄することで消滅しない」ワーガルルモン：サジタリウスモード P-073 等。そのあとはバリアの演出だけ）
         const _edForceHit = !!(action._isCost && typeof window !== 'undefined' && window._fxMoveHold > 0 && typeof window._fxEffectHit === 'function');
@@ -5060,6 +5067,15 @@ function _filterWantsTamer(filter) {
   if (Array.isArray(filter.type_in) && filter.type_in.includes('テイマー')) return true;
   return filter.type === 'テイマー';
 }
+// テイマーエリアのカードを「テイマー」として対象にしてよいか。テイマーエリアにはバトルエリアに置いたオプションもあるが、
+// オプションはテイマーではない（ヘクセブラウモン EX7-023「相手のテイマー1体をデッキの下に戻す」で相手のオプションを戻せていた）。
+// 対象が「カード」（kind '_card'）か、絞り込みでオプションを指定しているときだけオプションも入れる
+function _tamerSlotOk(c, filter, kind) {
+  if (!c) return false;
+  if (c.type !== 'オプション') return true;
+  if (kind === '_card') return true;
+  return !!(filter && (filter.type === 'オプション' || (Array.isArray(filter.type_in) && filter.type_in.includes('オプション'))));
+}
 function _filterWantsDigimon(filter) {
   if (!filter) return true;
   if (Array.isArray(filter.type_in)) return filter.type_in.includes('デジモン');
@@ -5081,7 +5097,7 @@ function _collectSideTargets(ctx, opts) {
       out.push({ card: c, own: isOwn, zone: 'battleArea', idx: i });
     });
     if (wantTamer) (p.tamerArea || []).forEach((c, i) => {
-      if (!c) return;
+      if (!_tamerSlotOk(c, opts.filter)) return;
       if (opts.pred && !opts.pred(c, isOwn, 'tamerArea')) return;
       out.push({ card: c, own: isOwn, zone: 'tamerArea', idx: i });
     });
@@ -26513,7 +26529,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _psEntries = [];
           const _psCollect = (P, isOpp) => {
             if (_psWantDigi) (P.battleArea || []).forEach((c, i) => { if (_psOk(c)) _psEntries.push({ card: c, zone: 'battleArea', idx: i, own: !isOpp }); });
-            if (_psWantTamer) (P.tamerArea || []).forEach((c, i) => { if (_psOk(c)) _psEntries.push({ card: c, zone: 'tamerArea', idx: i, own: !isOpp }); });
+            if (_psWantTamer) (P.tamerArea || []).forEach((c, i) => { if (_psOk(c) && _tamerSlotOk(c, step.filter, _psM[2])) _psEntries.push({ card: c, zone: 'tamerArea', idx: i, own: !isOpp }); });
           };
           if (_psBoth || _psM[1] === 'own') _psCollect(player, false);
           if (_psBoth || _psM[1] === 'opponent') _psCollect(opponent, true);
@@ -27220,7 +27236,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         // 「最もLvの低い相手のデジモン」等（filter.lv_extreme 等）は候補がそろってから絞る（イーランモン EX12-034）
         if (step.filter) { const _rdExt = applyExtremeFilterIdxs(_rdCands, opponent.battleArea, step.filter); _rdCands.length = 0; _rdCands.push(..._rdExt); }
-        const _rdTamerCands = _rdWantTamer ? (opponent.tamerArea || []).filter((c) => c && _rdOk(c)) : [];
+        const _rdTamerCands = _rdWantTamer ? (opponent.tamerArea || []).filter((c) => _tamerSlotOk(c, step.filter, _rdKind) && _rdOk(c)) : [];
         if (_rdCands.length === 0 && _rdTamerCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
         const _rdTop = step.position === 'top' || step.deck_top;
         // executeRecipeStep では opponentRowSide / uiColor が未定義のため、ここで構築する

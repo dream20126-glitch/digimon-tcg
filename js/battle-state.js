@@ -78,6 +78,9 @@ export function resetBattleState(playerFirst) {
   // 前のバトルで付いた印（全体にかかる効果 _globalEffects・アタック中の印・直前に選んだカード・保留中の反応等）を消す。
   // 以前は決まった項目だけ戻していて、前のバトルの状態が次のバトルに残っていた
   Object.keys(bs).forEach((k) => { if (!_BS_BASE_KEYS.has(k)) delete bs[k]; });
+  // バトルの通し番号。前のバトルで待っていた処理（ターン受け取りの待ち・ターン終了の待ち等の setTimeout）は、
+  // 番号が変わっていたら何もしない（2戦目のマリガン中に、1戦目の「相手のターン終了」の受け取りが動いて自分のターンが始まっていた）
+  if (typeof window !== 'undefined') window._battleGen = (window._battleGen || 0) + 1;
   try { if (typeof window !== 'undefined' && window._resetCombatLocks) window._resetCombatLocks(); } catch (_) {}
   bs.turn = 1;
   bs.phase = 'standby';

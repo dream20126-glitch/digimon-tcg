@@ -429,6 +429,19 @@ export function startOnlineListener() {
 
 // ===== オンラインバトル開始 =====
 
+// 前の対戦の返事待ち・消滅時の合図待ち等を消す（2戦目に1戦目の待ちが動かないように）
+function _resetOnlineLeftovers() {
+  _pendingFlushDeferredEvoCallback = null;
+  _pendingBlockBattleDoneCallback = null; _pendingBlockBattleDoneResponse = null;
+  _pendingBarrierCallback = null;
+  _pendingOwnDestroyFire = null; _pendingOwnDestroyDoneCallback = null; _pendingOwnDestroyDoneResponse = null;
+  _ownDestroyStarting = 0; _ownDestroyWaitCards = []; _pendingOwnDestroyList = []; _ownDestroyDoneArmed = false;
+  _nonTurnPlayerReactionDraining = false;
+  if (_deferStuckWatchdog) { clearTimeout(_deferStuckWatchdog); _deferStuckWatchdog = null; }
+  _recentlyEvoModified = []; _recentlySuspendChanged = []; _recentlyExpiredBuffs = [];
+  _blkSubjSides = []; _blkBattleCards = null; _pendingIdleCheck = null;
+}
+
 export async function initOnline(roomId, myKey) {
   _onlineMode = true;
   _onlineRoomId = roomId;
@@ -448,6 +461,7 @@ export async function initOnline(roomId, myKey) {
   _recentlyDestroyed = [];
   _fxQueue = [];
   _fxRunning = false;
+  _resetOnlineLeftovers();
   await set(ref(rtdb, `rooms/${_onlineRoomId}/commands`), null);
 }
 
@@ -984,7 +998,9 @@ function onRemoteCommand(cmd) {
       if ((_localBusyForRemote() || _pendingOwnDestroyFire) && !cmd._idleWaited) {
         const _c = Object.assign({}, cmd, { _idleWaited: true });
         const _t0 = Date.now();
-        const _retry = () => { if (_localBusyForRemote() || _pendingOwnDestroyFire) { setTimeout(_retry, 150); return; } onRemoteCommand(_c); };
+        const _gen = window._battleGen;
+        // 待っている間にバトルが終わって次のバトルになったら受け取らない
+        const _retry = () => { if (window._battleGen !== _gen) return; if (_localBusyForRemote() || _pendingOwnDestroyFire) { setTimeout(_retry, 150); return; } onRemoteCommand(_c); };
         setTimeout(_retry, 150);
         break;
       }
@@ -1032,13 +1048,17 @@ function onRemoteCommand(cmd) {
           });
         } catch (e) { console.error('[oppTurnEndDelayed]', e); done(); }
       };
+      const _etGen = window._battleGen;
       fireOppTurnEnd(() => runOppTurnEndDelayed(() => {
+        if (window._battleGen !== _etGen) return; // その間に次のバトルになった
         expireAiTurn();
         renderAll();
         if (m.showYourTurn) {
           m.showYourTurn('相手のターン終了', '', '#555555', () => {
             bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+            if (window._battleGen !== _etGen) return;
             m.showYourTurn('自分のターン開始', '', '#00fbff', () => {
+              if (window._battleGen !== _etGen) return;
               const afterStart = () => {
                 bs._receivingTurn = false;
                 if (m.applyPermanentEffects) { m.applyPermanentEffects('player'); m.applyPermanentEffects('ai'); }

@@ -7951,7 +7951,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           return (
             <div style={{
               display: 'grid',
-              gridTemplateColumns: '2fr 1fr',
+              // 〇〇に置くは紫の枠を横いっぱいに使う（値は枠の中に出すので右の列は要らない）
+              gridTemplateColumns: isPlaceActive ? '1fr' : '2fr 1fr',
               gap: 8,
             }}>
               <div className="field">
@@ -9918,49 +9919,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       ⚠ {eIsOrMode ? '複数対象（OR）は' : 'この対象は'}エンジン未実装です（保存はできますが動作しません）
                     </div>
                   )}
-                  {eShowTargetFilter && (
-                    <div style={{ marginTop: 8 }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: 6, padding: '4px 6px', background: 'white', borderRadius: 3, border: '1px solid #b2dfdb' }}>
-                        {[
-                          { code: 'cond_self_rest',   label: 'レスト状態' },
-                          { code: 'cond_self_active', label: 'アクティブ状態' },
-                        ].map((f) => {
-                          const checked = effectTargetFilter.some((c) => c.base === f.code);
-                          return (
-                            <label key={f.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  if (e.target.checked) { if (!checked) updateEffect({ targetFilter: [...effectTargetFilter, { base: f.code, value: '' }] }); }
-                                  else updateEffect({ targetFilter: effectTargetFilter.filter((c) => c.base !== f.code) });
-                                }}
-                                style={{ margin: 0 }}
-                              />
-                              {f.label}
-                            </label>
-                          );
-                        })}
-                      </div>
-                      {(() => {
-                        const isQuickCond = (base: string) => base === 'cond_self_rest' || base === 'cond_self_active';
-                        const quickConds = effectTargetFilter.filter((cc) => isQuickCond(cc.base));
-                        return (
-                          <ConditionChainField
-                            chain={effectTargetFilterChain}
-                            legacyPairs={[]}
-                            onChainChange={(next) => updateEffect({ targetFilterChain: next, targetFilter: quickConds })}
-                            dict={dict}
-                            titleBase={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
-                            theme="action"
-                            extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: commonActionHasFromZones, targetL2: eCurTgt.l2 as 'digimon' | 'tamer' | 'card' | '' }}
-                            commonConditions={effectTargetFilter.filter((cc) => !isQuickCond(cc.base))}
-                            onCommonConditionsChange={(next) => updateEffect({ targetFilter: [...quickConds, ...next] })}
-                          />
-                        );
-                      })()}
-                    </div>
-                  )}
                 </div>
                 {(_edState ? !!_edState.zone : (!eHideCount || showEffectPosition || showEffectFace || eStackSubCond || (eCurTgt.l2 === 'security' && !effectHasDeckPositionFlag))) && (
                   <div className="field" style={{ background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
@@ -10099,6 +10057,49 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     </>)}
                   </div>
                 )}
+                  {eShowTargetFilter && (
+                    <div style={{ gridColumn: '1 / -1', background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: 6, padding: '4px 6px', background: 'white', borderRadius: 3, border: '1px solid #b2dfdb' }}>
+                        {[
+                          { code: 'cond_self_rest',   label: 'レスト状態' },
+                          { code: 'cond_self_active', label: 'アクティブ状態' },
+                        ].map((f) => {
+                          const checked = effectTargetFilter.some((c) => c.base === f.code);
+                          return (
+                            <label key={f.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) { if (!checked) updateEffect({ targetFilter: [...effectTargetFilter, { base: f.code, value: '' }] }); }
+                                  else updateEffect({ targetFilter: effectTargetFilter.filter((c) => c.base !== f.code) });
+                                }}
+                                style={{ margin: 0 }}
+                              />
+                              {f.label}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {(() => {
+                        const isQuickCond = (base: string) => base === 'cond_self_rest' || base === 'cond_self_active';
+                        const quickConds = effectTargetFilter.filter((cc) => isQuickCond(cc.base));
+                        return (
+                          <ConditionChainField
+                            chain={effectTargetFilterChain}
+                            legacyPairs={[]}
+                            onChainChange={(next) => updateEffect({ targetFilterChain: next, targetFilter: quickConds })}
+                            dict={dict}
+                            titleBase={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
+                            theme="action"
+                            extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: commonActionHasFromZones, targetL2: eCurTgt.l2 as 'digimon' | 'tamer' | 'card' | '' }}
+                            commonConditions={effectTargetFilter.filter((cc) => !isQuickCond(cc.base))}
+                            onCommonConditionsChange={(next) => updateEffect({ targetFilter: [...quickConds, ...next] })}
+                          />
+                        );
+                      })()}
+                    </div>
+                  )}
               </div>
             );
           }
@@ -10379,62 +10380,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     ⚠ {(isOrMode || isAndMode) ? '複数対象（OR/AND）は' : 'この対象は'}エンジン未実装です（保存はできますが動作しません）
                   </div>
                 )}
-                {/* === 🔍 対象の条件: ボタン列はここ（対象ボックス側）、詳細パネルは
-                    右の対象数ボックス側に表示する（対象条件を開いたときの縦の余白を防ぐため）。
-                    対象が 自分→デジモン/カード/テイマー・相手→デジモン/テイマー・他→デジモン のときのみ表示 */}
-                {showTargetFilter && (
-                  <div style={{ marginTop: 8 }}>
-                    {/* よく使う状態（クイックチェックボックス） */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: 6, padding: '4px 6px', background: 'white', borderRadius: 3, border: '1px solid #b2dfdb' }}>
-                      {[
-                        { code: 'cond_self_rest',   label: 'レスト状態' },
-                        { code: 'cond_self_active', label: 'アクティブ状態' },
-                      ].map((f) => {
-                        const checked = targetFilter.some((c) => c.base === f.code);
-                        return (
-                          <label key={f.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                if (e.target.checked) { if (!checked) update('targetFilter', [...targetFilter, { base: f.code, value: '' }]); }
-                                else update('targetFilter', targetFilter.filter((c) => c.base !== f.code));
-                              }}
-                              style={{ margin: 0 }}
-                            />
-                            {f.label}
-                          </label>
-                        );
-                      })}
-                    </div>
-                    {tgtOrMode ? (
-                      <div style={{ fontSize: 11, color: '#b76e00', fontWeight: 'bold' }}>
-                        🎯 対象の条件：OR（〇〇か〇〇）設定中 → 右側で編集
-                      </div>
-                    ) : (
-                    <ConditionsHybridEditor
-                      conditions={targetFilter}
-                      onChange={(next) => update('targetFilter', next)}
-                      dict={dict}
-                      title={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
-                      hint="（対象カードの絞り込み条件・2つ以上選ぶと右側で AND/OR を選べる）"
-                      theme="action"
-                      defaultSubject=""
-                      showSubjectSelector={false}
-                      supportsMultiValue={true}
-                      allowDistinctVariants={true}
-                      // 手札/トラッシュ等から選ぶアクション（手札に戻す等）は「デジモンカード」等の種別も条件にできる
-                      showTypeInTargetFilter={actionHasFromZones}
-                      // 条件を2つ以上選んだら AND/OR を選べる（レスト/アクティブのチェックは常にAND）
-                      onConditionsOpChange={() => {}}
-                      part="buttons"
-                      otherOpen={targetFilterOtherOpen}
-                      onOtherOpenChange={setTargetFilterOtherOpen}
-                      targetL2={curTgt.l2 as 'digimon' | 'tamer' | 'card' | ''}
-                    />
-                    )}
-                  </div>
-                )}
               </div>
               {showSecondColumn && (
                 <div className="field" style={{ background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
@@ -10696,6 +10641,63 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   )}
                 </div>
               )}
+                {/* 対象の条件は対象・対象数の2列の下に横いっぱいで出す（縦長で見にくいため。12/12） */}
+                {/* === 🔍 対象の条件: ボタン列はここ（対象ボックス側）、詳細パネルは
+                    右の対象数ボックス側に表示する（対象条件を開いたときの縦の余白を防ぐため）。
+                    対象が 自分→デジモン/カード/テイマー・相手→デジモン/テイマー・他→デジモン のときのみ表示 */}
+                {showTargetFilter && (
+                  <div style={{ gridColumn: '1 / -1', background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
+                    {/* よく使う状態（クイックチェックボックス） */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginBottom: 6, padding: '4px 6px', background: 'white', borderRadius: 3, border: '1px solid #b2dfdb' }}>
+                      {[
+                        { code: 'cond_self_rest',   label: 'レスト状態' },
+                        { code: 'cond_self_active', label: 'アクティブ状態' },
+                      ].map((f) => {
+                        const checked = targetFilter.some((c) => c.base === f.code);
+                        return (
+                          <label key={f.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                if (e.target.checked) { if (!checked) update('targetFilter', [...targetFilter, { base: f.code, value: '' }]); }
+                                else update('targetFilter', targetFilter.filter((c) => c.base !== f.code));
+                              }}
+                              style={{ margin: 0 }}
+                            />
+                            {f.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {tgtOrMode ? (
+                      <div style={{ fontSize: 11, color: '#b76e00', fontWeight: 'bold' }}>
+                        🎯 対象の条件：OR（〇〇か〇〇）設定中 → 右側で編集
+                      </div>
+                    ) : (
+                    <ConditionsHybridEditor
+                      conditions={targetFilter}
+                      onChange={(next) => update('targetFilter', next)}
+                      dict={dict}
+                      title={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
+                      hint="（対象カードの絞り込み条件・2つ以上選ぶと右側で AND/OR を選べる）"
+                      theme="action"
+                      defaultSubject=""
+                      showSubjectSelector={false}
+                      supportsMultiValue={true}
+                      allowDistinctVariants={true}
+                      // 手札/トラッシュ等から選ぶアクション（手札に戻す等）は「デジモンカード」等の種別も条件にできる
+                      showTypeInTargetFilter={actionHasFromZones}
+                      // 条件を2つ以上選んだら AND/OR を選べる（レスト/アクティブのチェックは常にAND）
+                      onConditionsOpChange={() => {}}
+                      part="buttons"
+                      otherOpen={targetFilterOtherOpen}
+                      onOtherOpenChange={setTargetFilterOtherOpen}
+                      targetL2={curTgt.l2 as 'digimon' | 'tamer' | 'card' | ''}
+                    />
+                    )}
+                  </div>
+                )}
             </div>
           );
         })())}

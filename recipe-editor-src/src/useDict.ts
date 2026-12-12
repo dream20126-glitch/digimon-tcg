@@ -46,6 +46,9 @@ const REQUIRED_ACTIONS: DictEntry[] = [
   { code: 'security_open', kind: 'action', label: 'セキュリティをオープン', valueLabel: 'オープンする枚数（空＝全て）' },
   // ≪セーブ≫「自分のテイマー1体の下にこのカードを置ける」（ディレイと同じくキーワードをそのままアクションにする）
   { code: 'save', kind: 'action', label: 'セーブ（このカードを自分のテイマー1体の下に置ける）' },
+  // 「自分の『大門大』全ては『デジモン（DP12000）』としても扱い」（BT25-104・AD1-021）。🎯対象＝扱うカード（テイマー等）、値＝DP。
+  // エディタのみ（エンジン未対応）
+  { code: 'treat_as_digimon', kind: 'action', label: 'デジモン（DP〇〇）としても扱う', valueLabel: 'DP（デジモンとして扱うときのDP）' },
 ];
 // スプシに無くても必ず表示する条件
 const REQUIRED_CONDITIONS: DictEntry[] = [

@@ -407,6 +407,7 @@ export const ACTIONS: DictEntry[] = [
   { code: 'memory', kind: 'action', label: 'メモリーを指定値にする（完全一致）' },
   { code: 'delay', kind: 'action', label: 'ディレイ（このカードを破棄して効果2以降を発動）' },
   { code: 'save', kind: 'action', label: 'セーブ（このカードを自分のテイマー1体の下に置ける）' },
+  { code: 'treat_as_digimon', kind: 'action', label: 'デジモン（DP〇〇）としても扱う' },
   { code: 'destroy', kind: 'action', label: '消滅させる' },
   { code: 'bounce', kind: 'action', label: '手札に戻す' },
   { code: 'active', kind: 'action', label: 'アクティブにする' },

@@ -25,6 +25,8 @@ const MAP: Record<string, ActionTargetLabel> = {
   evo_discard_tamer_bottom: L('下のカードを破棄するテイマー'),
   security_trash_select: L('破棄するセキュリティ'),
   security_trash_top: L('セキュリティを破棄するプレイヤー'),
+  // 「〜はデジモン（DP〇〇）としても扱う」
+  treat_as_digimon: L('デジモンとしても扱うカード', '（「大門大」などのテイマー）'),
   // 除去・移動
   destroy: L('消滅させる対象'),
   cost_destroy_other: L('消滅させる対象'),

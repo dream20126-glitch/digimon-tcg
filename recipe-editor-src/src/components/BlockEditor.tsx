@@ -9039,7 +9039,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               ) : (CANT_TO_DOABLE_LIVE[effectAction] || (_edState && _edState.zone)) ? null /* 破棄は🎯対象の枠の「枚数」で入れる。 「できない」(cant_X)系は値入力自体が不要なため非表示 */ : (
                 <div className="field">
                   <label>
-                    {effectAction === 'choose_effect' ? '選ぶ数' : effectAction === 'negate' && !effectNegateDeny ? '発揮できる数' : (effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '枚数（置くカードの枚数）' : '値'}
+                    {effectAction === 'choose_effect' ? '選ぶ数' : effectAction === 'negate' && !effectNegateDeny ? '発揮できる数' : (effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '枚数（置くカードの枚数）' : (findActionEntry(effectAction || '')?.valueLabel || '値')}
                     {(effectAction === 'choose_effect' || (effectAction === 'negate' && !effectNegateDeny)) && <span style={{ fontSize: 10, fontWeight: 'normal', color: '#666', marginLeft: 6 }}>（空欄なら1つ）</span>}
                     {effectAction === 'memory' && <span style={{ fontSize: 10, fontWeight: 'normal', color: '#666', marginLeft: 6 }}>（自分側のメモリー数。マイナスなら相手側のメモリー数）</span>}
                   </label>

@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { EffectBlock, ConditionPair, CostStep, MiniStep, DictEntry, AltAction, GrantedStep, KeywordEntry, DesignatedGroup, RuleGroup, RuleActionKind, ConditionChainEntry, FusionMaterialSlot, ExtraTarget, NegateTrigger } from '../types';
 import {
@@ -5307,6 +5308,19 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effectIsVariantOfFlagged = !!(effectCurVariant && (effectFlaggedBases.has(effectCurVariant.base) || effectAutoGroupBases.has(effectCurVariant.base)));
   const effectIsPositionalGeneric = effectIsFlaggedBaseDirect || effectIsVariantOfFlagged;
   const effectIsPlaceActive = PLACE_ACTION_CODES.has(effectAction || '');
+  // 「〇〇に置く」: 対象・📥置くカード・取得元カードの条件・値を、アクション欄の紫の枠（置き場所の下）の中に出す
+  // （コスト側と同じ「① どこに置くか」「② 何を置くか」。12/12 ユーザー要望）。各欄はもとの場所で組み立て、
+  // createPortal で枠の中の受け皿（placeSlots）に描く。受け皿がまだ無いときはもとの場所に出す
+  const [placeSlots, setPlaceSlots] = useState<Record<string, HTMLDivElement | null>>({});
+  const placeSlotRefs = useMemo(() => {
+    const mk = (k: string) => (el: HTMLDivElement | null) => setPlaceSlots((prev) => (prev[k] === el ? prev : { ...prev, [k]: el }));
+    return { target: mk('target'), from: mk('from'), fromFilter: mk('fromFilter'), value: mk('value') };
+  }, []);
+  const _placeSlot = (k: 'target' | 'from' | 'fromFilter' | 'value', node: ReactNode): ReactNode => {
+    if (!effectIsPlaceActive || !node) return node;
+    const el = placeSlots[k];
+    return el && el.isConnected ? createPortal(node, el) : node;
+  };
   // 🎯対象の見出しを選んだアクションに合わせる（破棄する→「破棄する対象」等。actionTargetLabels.ts）
   const effectTargetLabel = actionTargetLabel(effectAction);
   // 置き場所ごとに位置/裏表の有無が異なる（例: バトルエリアには位置/裏表の概念が無い）。
@@ -8512,7 +8526,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   const z = PLACE_ZONE_MAP.find((zz) => zz.action === effectAction);
                   const curZone = z ? (z.code === 'self' ? 'evo_source' : z.code) : '';
                   return (
-                    <div style={{ marginTop: 4 }}>
+                    <div style={EVO_BOX_STYLE}>
+                      <div style={EVO_BOX_TITLE_STYLE}>🟪 〇〇に置く</div>
                       <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 置き場所（〇〇に置く の〇〇）</div>
                       {/* 「このカードの下」は置き場所「進化元」＋置き先「このカード」で表す（コスト欄と同じ） */}
                       <ButtonGroup
@@ -8533,12 +8548,29 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         }}
                         accentColor="#1976d2"
                       />
-                      <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
-                        {z && UNDER_PLACE_ACTIONS.has(z.action)
-                          ? '🎯対象で「どのデジモン／テイマーの下に置くか」、📥で「置くカードをどこから持ってくるか」を選びます'
-                          : '🎯対象で「置くカード」（このカード・相手のデジモン等）を選びます'}
-                      </div>
                       {z?.warn && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>{z.warn}</div>}
+                      {z && UNDER_PLACE_ACTIONS.has(z.action) ? (
+                        <>
+                          <div style={UNDER_SUB_BOX_STYLE}>
+                            <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① どこに置くか（置き先・数・位置・裏表）</div>
+                            <div ref={placeSlotRefs.target} />
+                          </div>
+                          <div style={UNDER_SUB_BOX_STYLE}>
+                            <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>② 何を置くか（置くカード・条件・枚数）</div>
+                            <div ref={placeSlotRefs.from} />
+                            <div ref={placeSlotRefs.fromFilter} />
+                            <div ref={placeSlotRefs.value} />
+                          </div>
+                        </>
+                      ) : (
+                        <div style={UNDER_SUB_BOX_STYLE}>
+                          <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>何を置くか（置くカード・数・位置・裏表）</div>
+                          <div ref={placeSlotRefs.target} />
+                          <div ref={placeSlotRefs.from} />
+                          <div ref={placeSlotRefs.fromFilter} />
+                          <div ref={placeSlotRefs.value} />
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -8547,7 +8579,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     置くカードの取得元をここ（アクション欄・警告文の下）に表示する。
                     CostListEditorの同名パネルと見た目・データ（effectFromZones等）を揃えている。
                     バトルエリアは「このカード自身」が置かれるだけなので取得元の概念が無い */}
-                {isPlaceActive && effectActivePlaceZone?.hasFromZones && (UNDER_PLACE_ACTIONS.has(effectAction || '') || effectFromZones.length > 0) && (() => {
+                {_placeSlot('from', isPlaceActive && effectActivePlaceZone?.hasFromZones && (UNDER_PLACE_ACTIONS.has(effectAction || '') || effectFromZones.length > 0) && (() => {
                   const zones = effectFromZones;
                   const op = effectFromZonesOp;
                   const toggleZone = (code: string) => {
@@ -8677,7 +8709,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       )}
                     </div>
                   );
-                })()}
+                })())}
                 {/* レスト/アクティブ/進化/アタック/ブロック: 「する」（通常）/「できない」（封じる）の
                     切り替え。上のボタンで2つ以上選んでいる場合は複数の行動を同時に強制する
                     「する」が成立しないため、「できない」固定（選択不要）になる */}
@@ -8839,7 +8871,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   増=+N（コスト+N）/ 減=-N（コスト-N）として value に符号付きで保存する。
                   キーワード付与(grant_keyword)のときは、下の「🎁 付与する効果」内の
                   キーワードごとの数値欄で block.value を管理するため、ここでは二重表示を避けて隠す */}
-              {(effectAction === 'grant_keyword' || effectAction === 'grant_keyword_to') ? null
+              {_placeSlot('value', (effectAction === 'grant_keyword' || effectAction === 'grant_keyword_to') ? null
               : (effectAction === 'summon' || effectAction === 'summon_appear' || effectAction === 'summon_use' || effectAction === 'evolve' || effectAction === 'link' || effectAction === 'jogress_evolve' || effectAction === 'appear_or_evolve') ? (
                 <div className="field">
                   <label>💰 コスト増減</label>
@@ -8952,7 +8984,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               ) : (CANT_TO_DOABLE_LIVE[effectAction] || (_edState && _edState.zone)) ? null /* 破棄は🎯対象の枠の「枚数」で入れる。 「できない」(cant_X)系は値入力自体が不要なため非表示 */ : (
                 <div className="field">
                   <label>
-                    {effectAction === 'choose_effect' ? '選ぶ数' : effectAction === 'negate' && !effectNegateDeny ? '発揮できる数' : '値'}
+                    {effectAction === 'choose_effect' ? '選ぶ数' : effectAction === 'negate' && !effectNegateDeny ? '発揮できる数' : (effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '枚数（置くカードの枚数）' : '値'}
                     {(effectAction === 'choose_effect' || (effectAction === 'negate' && !effectNegateDeny)) && <span style={{ fontSize: 10, fontWeight: 'normal', color: '#666', marginLeft: 6 }}>（空欄なら1つ）</span>}
                     {effectAction === 'memory' && <span style={{ fontSize: 10, fontWeight: 'normal', color: '#666', marginLeft: 6 }}>（自分側のメモリー数。マイナスなら相手側のメモリー数）</span>}
                   </label>
@@ -9033,7 +9065,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   </div>
                   )}
                 </div>
-              )}
+              ))}
               {isEditingAlt && COST_LIMIT_MOD_ACTIONS.has(effectAction) && (
                 <div className="field" style={{ marginTop: 8 }}>
                   <label>
@@ -9484,7 +9516,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         legacyPairs={[]}
                         onChainChange={(next) => updateExtraTarget(idx, { targetFilterChain: next })}
                         dict={dict}
-                        titleBase="対象の条件"
+                        titleBase={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
                         theme="action"
                         extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, targetL2: etCurL1L2.l2 as 'digimon' | 'tamer' | 'card' | '' }}
                         commonConditions={et.targetFilter}
@@ -9652,8 +9684,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           </div>
         )}
 
-        {/* 対象 / 対象数 (アクションのターゲット) */}
-        {(() => {
+        {/* 対象 / 対象数 (アクションのターゲット)。〇〇に置くでは紫の枠の中（_placeSlot） */}
+        {_placeSlot('target', (() => {
           // alt_evolve/burst_evolve/アプ合体/ジョグレス進化は対象という概念自体が無い
           if (isSpecialEvolveTrigger) return null;
           // 「破棄する」等hasFromZonesフラグ付きアクション、「〇〇に置く」「手札に戻す」の
@@ -9852,7 +9884,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                             legacyPairs={[]}
                             onChainChange={(next) => updateEffect({ targetFilterChain: next, targetFilter: quickConds })}
                             dict={dict}
-                            titleBase="対象の条件"
+                            titleBase={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
                             theme="action"
                             extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: commonActionHasFromZones, targetL2: eCurTgt.l2 as 'digimon' | 'tamer' | 'card' | '' }}
                             commonConditions={effectTargetFilter.filter((cc) => !isQuickCond(cc.base))}
@@ -10317,7 +10349,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       conditions={targetFilter}
                       onChange={(next) => update('targetFilter', next)}
                       dict={dict}
-                      title="対象の条件"
+                      title={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
                       hint="（対象カードの絞り込み条件・2つ以上選ぶと右側で AND/OR を選べる）"
                       theme="action"
                       defaultSubject=""
@@ -10564,7 +10596,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                             else onChange({ ...block, targetFilterChain: next, targetFilter: targetFilter });
                           }}
                           dict={dict}
-                          titleBase="対象の条件"
+                          titleBase={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
                           theme="action"
                           extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, targetL2: curTgt.l2 as 'digimon' | 'tamer' | 'card' | '' }}
                           commonConditions={targetFilter.filter((cc) => !isQuickCond(cc.base))}
@@ -10580,7 +10612,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         conditions={targetFilter}
                         onChange={(next) => update('targetFilter', next)}
                         dict={dict}
-                        title="対象の条件"
+                        title={(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置き先の条件' : '対象の条件'}
                         hint=""
                         theme="action"
                         defaultSubject=""
@@ -10599,14 +10631,14 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               )}
             </div>
           );
-        })()}
+        })())}
 
         {/* 📥 取得元カードの条件: 進化/登場アクション専用。対象＝このカード自身であっても、
             実際に絞り込みたいのは取得元エリア（手札等）から選ぶカードの方（例:「このデジモンを
             手札の『クロノモン』の記述があるデジモンカードに進化できる」）。「対象の条件」
             （このカード自身に掛かる条件）とは別データ（block.fromFilter/AltAction.fromFilter）
             で持つ。効果1・代替アクション（その後/OR/AND）とも同じ場所を使い回す */}
-        {showRetrievalFilterEffective
+        {_placeSlot('fromFilter', showRetrievalFilterEffective
           // 〇〇に置くは取得元をアクション欄の「📥 場所（取得元）」で選ぶので、取得元カードの条件は常に出す
           && ((effectIsPlaceActive && (UNDER_PLACE_ACTIONS.has(effectAction || '') || effectFromZones.length > 0 || !!(effectFromFilter && effectFromFilter.length > 0))) || effZoneSrc || !(isZoneL2((TARGET_SEL_CODE_TO_L1L2[(effectTarget || '').split(':')[0]] || { l2: '' }).l2)
             && !(effectFromFilter && effectFromFilter.length > 0) && !(effectFromFilterChain && effectFromFilterChain.length > 0)))
@@ -10622,7 +10654,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               dict={dict}
               /* 手札・トラッシュから選ぶ「手札に戻す/デッキに戻す/破棄する」は🎯対象で場所を選ぶので、
                  見出しも「対象の条件」にそろえる（保存先は取得元カードの条件＝from_filter のまま） */
-              titleBase={effZoneSrc ? '対象の条件（選ぶカード）' : '取得元カードの条件'}
+              titleBase={effZoneSrc ? '対象の条件（選ぶカード）' : (effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) ? '置くカードの条件' : '取得元カードの条件'}
               theme="action"
               /* 〜の下に置く: タイプはアクション欄の「🏷️ カードの種類」で指定する（ここには出さない。保存は同じ cond_type） */
               extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: !(effectIsPlaceActive && UNDER_PLACE_ACTIONS.has(effectAction || '')) }}
@@ -10681,7 +10713,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               </div>
             )}
           </div>
-        )}
+        ))}
 
         {/* ⏳ 期間（クイックボタン）: ✅を入れるとボタンが現れる。編集中の効果（効果1/効果2以降）
             に対して読み書きする。「〜の間（汎用）」等もL1に含む。

@@ -1248,3 +1248,6 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-name { text-align: left; }
 }
 #battle-screen.pc-hand.hand-open .h-card:first-child { margin-left: 0 !important; }
 #battle-screen.pc-hand .phase-bar { padding-right: 150px; }
+
+/* 自分のデジモン: 縦方向の指の動きをブラウザのスクロール・引っ張って更新に取られないように（上へスライドでアタック。12/13） */
+#pl-battle-row .b-slot { touch-action: pan-x; }

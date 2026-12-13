@@ -2336,6 +2336,8 @@ function _placeBattleTools() {
   if (endBtn) { const want = tut ? '⏭ ターン終了' : 'TURN END'; if (endBtn.textContent !== want) endBtn.textContent = want; }
   // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
   { const sc = document.getElementById('battle-screen'); if (sc) sc.classList.toggle('pc-hand', !tut && _isPcHand()); }
+  // 設定メニューの一番下に版（スマホで新しい版が読み込まれているかの確認用）
+  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/13-2（上スライドでアタック）'; m.appendChild(v); } }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }

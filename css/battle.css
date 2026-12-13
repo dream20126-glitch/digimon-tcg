@@ -976,3 +976,8 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   padding: 2px 16px; font-size: 11px; border-radius: 4px; clip-path: none; white-space: nowrap;
   max-width: 30vw; overflow: hidden; text-overflow: ellipsis;
 }
+/* スマホ（指で操作する端末）はカードが小さいので、盤面のカードの上に名前を出さない（付与された効果の印は出す）。12/13 ユーザー指定 */
+@media (pointer: coarse) {
+  #battle-screen .b-slot .s-name,
+  #battle-screen .tamer-slot .s-name { display: none !important; }
+}

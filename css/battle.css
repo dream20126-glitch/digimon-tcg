@@ -1027,7 +1027,8 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen .player-zone > div:first-of-type,
   #battle-screen .ai-zone > div:first-of-type { align-items: stretch !important; height: 100%; }
   #battle-screen .player-zone div:has(> div > #pl-deck-img) { flex-direction: column !important; align-items: center !important; justify-content: flex-start; padding-top: 18px; }
-  #battle-screen .ai-zone div:has(> #ai-deck-img) { flex-direction: row !important; align-items: flex-end !important; justify-content: flex-end; }
+  /* 相手のデッキとトラッシュも上下に（12/13） */
+  #battle-screen .ai-zone div:has(> #ai-deck-img) { flex-direction: column !important; align-items: center !important; justify-content: flex-start; }
   /* 育成フェイズの「何もしない」ボタンは画面の真ん中に */
   #breed-action-bar {
     position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 950;
@@ -1068,4 +1069,19 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 @media (max-width: 640px) {
   /* 縦向きスマホは一番下の行が2段になるので、名前は盤面の下端に重ねる（行を取らない） */
   #battle-screen .phase-bar .my-name-ribbon { bottom: 100%; }
+}
+
+/* スマホ（指で操作する端末）: 盤面の外の背景演出を出さない・ずっと動き続けるアニメーションを止める（重さ対策。12/13） */
+@media (pointer: coarse) {
+  #battle-screen::before, #battle-screen::after { display: none !important; animation: none !important; }
+  body:has(#battle-screen.active)::after, body:has(#battle-screen.active)::before { display: none !important; animation: none !important; }
+  #battle-screen .battle-wrap { animation: none !important; }
+  #battle-screen .ph-step.on { animation: none !important; box-shadow: 0 0 10px rgba(var(--ph-rgb), 0.8); }
+  #battle-screen .fullscreen-btn { animation: none !important; }
+  #battle-screen .memory-wrap::before, #battle-screen .battle-wrap::before { filter: none !important; }
+}
+/* スマホ横向き: ページ自体をスクロールさせない（アドレスバーの分 100vh が画面より高くなりずれていた） */
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  html:has(#battle-screen.active), body:has(#battle-screen.active) { overflow: hidden !important; height: 100%; }
+  #battle-screen.active { min-height: 0 !important; height: 100vh; height: 100dvh; overflow: hidden; }
 }

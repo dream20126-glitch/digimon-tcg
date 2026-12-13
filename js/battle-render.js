@@ -295,6 +295,8 @@ export function renderAll(force) {
   _placeBattleTools();
   // ターンプレイヤー側の盤面を大きく（スマホ横向き。css/battle.css の .turn-ai）
   try { const _sc = document.getElementById('battle-screen'); if (_sc) _sc.classList.toggle('turn-ai', !bs.isPlayerTurn); } catch (_) {}
+  // スマホ横向き: ページがずれて（スクロールして）いたら戻す
+  try { if (window.scrollY && window.matchMedia && window.matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)').matches) window.scrollTo(0, 0); } catch (_) {}
   // 「ターン終了」ボタンは自分のターンだけ押せる（相手のターンは押せない見た目にする。12/10）
   try { const _eb = document.querySelector('#battle-screen .a-btn-end'); if (_eb) _eb.disabled = !bs.isPlayerTurn || !!bs._turnPassed; } catch (_) {}
   // 対象選択中は再描画しない（UIが壊れるため）
@@ -1495,7 +1497,11 @@ export function renderHand() {
           cardEl.style.position = 'fixed'; cardEl.style.zIndex = '99999';
           cardEl.style.pointerEvents = 'none'; cardEl.style.transform = 'scale(1.1)'; cardEl.style.transition = 'none';
         }
-        if (isDragging) { cardEl.style.left = (t.clientX - 26) + 'px'; cardEl.style.top = (t.clientY - 36) + 'px'; }
+        // 位置は最初に1回だけ決め、動かすのは transform（毎回の配置計算をしないのでスマホでカクつきにくい。12/13）
+        if (isDragging) {
+          if (!cardEl._dragBase) { cardEl._dragBase = { x: t.clientX, y: t.clientY }; cardEl.style.left = (t.clientX - 26) + 'px'; cardEl.style.top = (t.clientY - 36) + 'px'; }
+          cardEl.style.transform = 'translate(' + (t.clientX - cardEl._dragBase.x) + 'px,' + (t.clientY - cardEl._dragBase.y) + 'px) scale(1.1)';
+        }
         if (ev.preventDefault) ev.preventDefault();
       }
       function onEnd(ev) {
@@ -1503,7 +1509,7 @@ export function renderHand() {
         const wasDrag = isDragging;
         const t = ev.changedTouches ? ev.changedTouches[0] : ev;
         cardEl.style.position = ''; cardEl.style.zIndex = ''; cardEl.style.left = ''; cardEl.style.top = '';
-        cardEl.style.transform = ''; cardEl.style.pointerEvents = ''; cardEl.style.transition = '';
+        cardEl.style.transform = ''; cardEl.style.pointerEvents = ''; cardEl.style.transition = ''; cardEl._dragBase = null;
         highlightDropZones(false);
         console.log('[handDrag] end card=' + (card && card.name) + ' wasDrag=' + wasDrag);
         if (!wasDrag) return;

@@ -895,9 +895,14 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen .fullscreen-btn { padding: 3px 8px; font-size: 10px; }
   #battle-screen .fullscreen-btn .fs-label { display: none; }
   #battle-screen .turn-badge { transform: scale(0.75); transform-origin: right center; margin-left: -10px; }
-  #battle-screen .turn-tools { flex-basis: auto; margin-top: 0; }
-  #battle-screen .turn-tools .a-btn-end { padding: 4px 10px; font-size: 10px; }
-  .turn-settings-btn { width: 26px; height: 26px; font-size: 13px; }
+  /* ターン終了・⚙ は TURN の下（メモリーの行の下に重ねて置く。デッキの列にかからない位置） */
+  #battle-screen .memory-wrap { position: relative; }
+  #battle-screen .turn-tools {
+    position: absolute; top: calc(100% + 3px); right: calc(var(--sub-w) + 26px);
+    flex-basis: auto; margin-top: 0; z-index: 60; gap: 5px;
+  }
+  #battle-screen .turn-tools .a-btn-end { padding: 3px 8px; font-size: 9px; }
+  .turn-settings-btn { width: 24px; height: 24px; font-size: 12px; }
   #battle-screen .phase-bar { padding: 2px 8px; padding-right: 130px; }
   #battle-screen .phase-badge { padding: 1px 8px; font-size: 9px; }
   /* 手札: ふだんは右下に小さく重ねる（押すと広げる。HTML の position:relative より優先） */

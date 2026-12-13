@@ -2107,6 +2107,7 @@ export function showBCD(idxOrCard, source) {
 let _bcdModalCss = null;     // 全画面表示のときの style（チュートリアル用に戻す）
 let _bcdModalBoxCss = null;
 let _bcdHideTimer = null;
+function _bcdBig() { try { return localStorage.getItem('bcdBig') === '1'; } catch (_) { return false; } }
 function _bcdIsHoverDevice() {
   try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); } catch (_) { return false; }
 }
@@ -2115,6 +2116,8 @@ function _applyBCDLayout(bcd, panel) {
   if (_bcdModalCss === null) { _bcdModalCss = bcd.style.cssText; _bcdModalBoxCss = box ? box.style.cssText : ''; }
   const img = document.getElementById('bcd-img');
   const closeBtn = document.getElementById('bcd-close-btn');
+  const nameEl = document.getElementById('bcd-name');
+  if (nameEl) nameEl.style.paddingRight = panel ? '78px' : ''; // 右上の 🔍 ボタンに名前が隠れないように
   const z = bcd.style.zIndex || '50000';
   if (!panel) {
     bcd.style.cssText = _bcdModalCss;
@@ -2124,13 +2127,28 @@ function _applyBCDLayout(bcd, panel) {
     if (img) img.style.display = '';
     if (closeBtn) closeBtn.style.display = '';
     bcd.dataset.panel = '';
+    const zb = document.getElementById('bcd-zoom-btn'); if (zb) zb.style.display = 'none';
     return;
   }
+  // 12/13: ふだんは小さめ（文字も小さく）。右上の 🔍 で大きくできる（選んだ大きさは覚えておく）
+  const big = _bcdBig();
   bcd.style.cssText = 'display:none; position:fixed; top:8px; right:8px; left:auto; bottom:auto; z-index:' + z + ';'
-    + ' width:min(340px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow-y:auto; -webkit-overflow-scrolling:touch;'
+    + ' width:min(' + (big ? 380 : 250) + 'px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow-y:auto; -webkit-overflow-scrolling:touch;'
     + ' background:transparent; padding:0; align-items:flex-start; justify-content:flex-end;';
-  if (box) box.style.cssText = 'background:rgba(10,10,10,0.96); border:1px solid var(--main-cyan); border-radius:10px; padding:12px;'
-    + ' width:100%; box-sizing:border-box; text-align:left; box-shadow:0 0 18px rgba(0,251,255,0.35);';
+  if (box) box.style.cssText = 'background:rgba(10,10,10,0.96); border:1px solid var(--main-cyan); border-radius:10px; padding:' + (big ? 12 : 8) + 'px;'
+    + ' width:100%; box-sizing:border-box; text-align:left; box-shadow:0 0 18px rgba(0,251,255,0.35); position:relative; zoom:' + (big ? 1.12 : 0.82) + ';';
+  if (box) {
+    let zb = document.getElementById('bcd-zoom-btn');
+    if (!zb) {
+      zb = document.createElement('button');
+      zb.id = 'bcd-zoom-btn'; zb.type = 'button';
+      zb.style.cssText = 'position:absolute; top:4px; right:4px; z-index:2; padding:2px 8px; border-radius:999px; border:1px solid #00fbff88; background:#001a22; color:#00fbff; font-size:11px; font-weight:bold; cursor:pointer;';
+      zb.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('bcdBig', _bcdBig() ? '0' : '1'); } catch (_) {} _applyBCDLayout(bcd, true); bcd.style.display = 'flex'; };
+      box.insertBefore(zb, box.firstChild);
+    }
+    zb.textContent = big ? '🔍－ 小さく' : '🔍＋ 大きく';
+    zb.style.display = '';
+  }
   if (img) img.style.display = 'none';
   if (closeBtn) closeBtn.style.display = 'none';
   bcd.dataset.panel = '1';

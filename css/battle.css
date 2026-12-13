@@ -1262,3 +1262,7 @@ html #battle-screen #pl-trash-count::before, html #battle-screen #ai-trash-count
 html #battle-screen #ai-trash-count::before { filter: drop-shadow(0 0 4px rgba(255, 0, 251, 0.6)); }
 html #battle-screen [onclick^="showTrash"]:hover #pl-trash-count::before,
 html #battle-screen [onclick^="showTrash"]:hover #ai-trash-count::before { filter: drop-shadow(0 0 8px #fff); }
+
+/* PC: 広げた手札の帯はカードだけ押せるように（帯の余白がテイマーの段に重なって、テイマーの詳細を開けなかった。12/13） */
+#battle-screen.pc-hand.hand-open .scroll-wrap[data-scroll-target="hand-wrap"] { pointer-events: none; }
+#battle-screen.pc-hand.hand-open .hand-wrap { pointer-events: auto; }

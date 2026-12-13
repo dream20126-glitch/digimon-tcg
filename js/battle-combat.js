@@ -3839,6 +3839,17 @@ function _isSameDigimon(cur, atk) {
   }
   return false;
 }
+// アタック対象のデジモンが【アタック時】等の効果でバトルエリアを離れた（デッキに戻した・消滅した等）: バトルは起きずアタック終了
+// （ユキナモン＆氷獣戯画の【アタック時】でアタック先のハニモンをデッキの下に戻すと、いないデジモンとバトルしようとして止まっていた）
+function _attackTargetLeftField(rt, atk, slotIdx, origDef) {
+  if (!rt || rt.target !== 'digimon') return false;
+  const cur = bs.ai.battleArea[rt.idx];
+  if (cur && (rt.redirected || !origDef || _isSameDigimon(cur, origDef))) return false;
+  addLog('⚔ アタック対象の「' + ((origDef && origDef.name) || '?') + '」がいないので、バトルは発生しない');
+  renderAll();
+  checkAttackEnd(atk, slotIdx);
+  return true;
+}
 function _attackerLeftField(atk, slotIdx) {
   // 相手の効果で「そのアタックを終了させる」（アンフィモン P-089）: ブロック・バトル・セキュリティチェックをせずにアタックを終える
   if (bs._attackEndRequested) {
@@ -4069,11 +4080,13 @@ export function resolveAttackTarget(target, targetIdx) {
       afterAtkEffect(atk, atkSlotIdx, () => { if (_attackerLeftField(atk, atkSlotIdx)) return; atk = _evolvedAttacker(atk, atkSlotIdx);
         // 突進等でアタック対象が差し替わっていれば、そちらを対象にする
         const _rt = _consumeRedirectedAttack('digimon', targetIdx);
+        if (_attackTargetLeftField(_rt, atk, atkSlotIdx, def)) return;
         _sendAndResolveOnlineDigimonAttack(atk, atkSlotIdx, _rt.def, _rt.idx, !!_rt.redirected);
       });
     } else {
       afterAtkEffect(atk, atkSlotIdx, () => { if (_attackerLeftField(atk, atkSlotIdx)) return; atk = _evolvedAttacker(atk, atkSlotIdx);
         const _rt = _consumeRedirectedAttack('digimon', targetIdx);
+        if (_attackTargetLeftField(_rt, atk, atkSlotIdx, def)) return;
         // AI対戦: CPU はブロックできるならブロックする（効果でアタック先が変わったときはブロックの確認をしない）
         if (!_rt.redirected && _aiBattleTryBlock(atk, atkSlotIdx, _rt.idx, () => resolveBattle(atk, atkSlotIdx, _rt.def, _rt.idx, 'ai'))) return;
         resolveBattle(atk, atkSlotIdx, _rt.def, _rt.idx, 'ai');

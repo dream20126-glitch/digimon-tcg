@@ -2338,7 +2338,7 @@ function _placeBattleTools() {
   // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
   { const sc = document.getElementById('battle-screen'); if (sc) sc.classList.toggle('pc-hand', !tut && _isPcHand()); }
   // 設定メニューの一番下に版（スマホで新しい版が読み込まれているかの確認用）
-  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/13-3（上・斜め上スライドでアタック）'; m.appendChild(v); } }
+  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/13-4'; m.appendChild(v); } }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }
@@ -2433,6 +2433,8 @@ if (typeof document !== 'undefined') {
 }
 
 // ===== PC の手札: カーソルを当てると広げ、外へ出すとしまう（12/13）=====
+// 盤面のカード（バトルエリア・テイマー・育成・セキュリティ）
+const _BOARD_CARD_SEL = '#pl-battle-row .b-slot, #ai-battle-row .b-slot, #pl-tamer-row > *, #ai-tamer-row > *, #pl-iku-slot, #ai-iku-slot, #pl-sec-area, #ai-sec-area';
 function _isPcHand() {
   try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 641px) and (min-height: 541px)').matches); } catch (_) { return false; }
 }
@@ -2461,6 +2463,7 @@ if (typeof document !== 'undefined') {
     const sc = document.getElementById('battle-screen');
     if (!sc || !sc.classList.contains('pc-hand') || !_pcHandSticky || inHand(e.target)) return;
     if (!(e.target && e.target.closest && e.target.closest('#battle-screen'))) return;
+    if (e.target.closest(_BOARD_CARD_SEL)) return;
     _pcHandSticky = false;
     sc.classList.remove('hand-open');
   }, true);
@@ -2487,6 +2490,8 @@ if (typeof document !== 'undefined') {
     if (e.target && e.target.closest && e.target.closest('#b-card-detail, [id^="_target-"], [id^="_hp-"], button')) return;
     // 場に出した後の確認画面・演出など、盤面の外を押したときはしまわない（盤面のほかの場所を押したらしまう。12/13）
     if (!(e.target && e.target.closest && e.target.closest('#battle-screen'))) return;
+    // 盤面のカード（詳細を見る）を押したときもしまわない（12/13）
+    if (e.target.closest(_BOARD_CARD_SEL)) return;
     window.toggleLandscapeHand(false);
   }, true);
 }

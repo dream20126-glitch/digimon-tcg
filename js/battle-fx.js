@@ -1512,6 +1512,7 @@ export function fxShield(blocker, attacker, callback) {
   nameEl.style.color = '#ff2222';
   nameEl.style.textShadow = '0 0 10px #ff0000, 0 0 20px #ff000088';
   nameEl.style.fontSize = '1.2rem';
+  if (window._setConfirmImg) window._setConfirmImg(attacker);
   document.getElementById('effect-confirm-text').innerText =
     '相手の「' + (attacker ? attacker.name : '???') + '」(DP:' + (attacker ? attacker.dp : '?') + ')がアタックしてきました！';
   const questionEl = document.getElementById('effect-confirm-question');

@@ -13779,6 +13779,8 @@ function showConfirmDialog(card, effectText, callback, evoSourceCard) {
   const _show = () => {
     document.getElementById('effect-confirm-name').innerText = ownerName;
     document.getElementById('effect-confirm-text').innerText = effectText;
+    // カード画像（進化元の効果なら、その進化元のカード）
+    if (window._setConfirmImg) window._setConfirmImg(isEvo ? evoSourceCard : card);
     // ブロックの確認（showBlockConfirm）が残した「ブロックしますか？」を戻す（セキュリティ効果の確認に出ていた）
     { const _q = document.getElementById('effect-confirm-question'); if (_q) _q.innerText = '効果を発動しますか？'; }
     document.body.appendChild(overlay);

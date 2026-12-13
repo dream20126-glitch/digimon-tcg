@@ -23,6 +23,14 @@ export const sideFromLabels = (...ls) => (ls.some((l) => /相手/.test(String(l 
 if (typeof window !== 'undefined') { window._backFaceHtml = backFaceHtml; window._sideFromLabels = sideFromLabels; }
 const tamaBackUrl = getGoogleDriveDirectLink('https://drive.google.com/file/d/1-Os-ZfmgLlQeYGkTU1uUXrt7iowy0FLD/view');
 
+// 「効果を発動しますか？」等の確認画面（#effect-confirm-img）にカード画像を入れる。card が無ければ画像の枠を隠す（12/13: 画像が出ていなかった）
+window._setConfirmImg = function (card) {
+  const el = document.getElementById('effect-confirm-img');
+  if (!el) return;
+  const src = card ? cardImg(card) : '';
+  el.innerHTML = src ? '<img src="' + src + '" style="width:100%;height:100%;object-fit:cover;">' : '';
+  el.style.display = src ? '' : 'none';
+};
 export function cardImg(card) {
   return card.imgSrc || getCardImageUrl(card) || '';
 }
@@ -981,6 +989,7 @@ window.activateEffect = function(slotIdx, effectSource) {
   }
   document.getElementById('effect-confirm-name').innerText = effectName;
   document.getElementById('effect-confirm-text').innerText = effectText;
+  window._setConfirmImg((effectSource && effectSource.startsWith('evo-') && card.stack && card.stack[parseInt(effectSource.split('-')[1])]) || card);
   document.getElementById('effect-confirm-overlay').style.display = 'flex';
   // confirmEffect のコールバックで効果エンジンを呼ぶ
   window._effectConfirmCallback = function(yes) {
@@ -1011,6 +1020,7 @@ window.activateTraining = function(slotIdx, fromIkusei) {
   if (!card) return;
   renderAll();
   document.getElementById('effect-confirm-name').innerText = card.name + '（トレーニング）';
+  window._setConfirmImg(card);
   document.getElementById('effect-confirm-text').innerText = '【トレーニング】このデジモンをレストさせることで、自分のデッキの上から1枚をこのデジモンの進化元の下に裏向きで置く。';
   document.getElementById('effect-confirm-overlay').style.display = 'flex';
   window._effectConfirmCallback = function(yes) {
@@ -2354,6 +2364,7 @@ window.useTrashZoneEffect = function(idx) {
   };
   if (!overlay) { run(); return; }
   document.getElementById('effect-confirm-name').innerText = card.name + '（トラッシュ）';
+  window._setConfirmImg(card);
   document.getElementById('effect-confirm-text').innerText = card.effect || '';
   overlay.style.display = 'flex';
   window._effectConfirmCallback = function(yes) {

@@ -1109,15 +1109,17 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 }
 /* 効果を発動するかの確認: 画像は出さず効果だけ（スマホ・PC 共通。チュートリアル中は従来どおり）。画面に収める。12/13 */
 /* 画像は小さめに（12/13 2回目: 「小さめに出したい」） */
-body:not(.tutorial-spotlight-mode) #effect-confirm-img { width: 72px !important; height: 100px !important; margin: 0 auto 8px !important; border-width: 1px !important; }
+/* 画像は左に小さく、名前と効果はその右（スマホ・PC 共通。12/13） */
+body:not(.tutorial-spotlight-mode) #effect-confirm-img { float: left; width: 72px !important; height: 100px !important; margin: 0 12px 6px 0 !important; border-width: 1px !important; }
+body:not(.tutorial-spotlight-mode) #effect-confirm-panel { max-width: min(460px, 94vw) !important; }
+#effect-confirm-text { overflow: hidden; }
+#effect-confirm-question { clear: both; }
 #effect-confirm-overlay { padding: 8px !important; }
 #effect-confirm-panel { max-height: calc(100% - 16px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
 @media (max-height: 540px) {
   #effect-confirm-panel { padding: 12px 14px !important; max-width: min(420px, 92vw) !important; }
   /* 高さの低い画面: 画像は左に小さく、名前と効果はその右 */
-  body:not(.tutorial-spotlight-mode) #effect-confirm-img { float: left; width: 58px !important; height: 81px !important; margin: 0 10px 6px 0 !important; }
-  #effect-confirm-text { overflow: hidden; }
-  #effect-confirm-question { clear: both; }
+  body:not(.tutorial-spotlight-mode) #effect-confirm-img { width: 58px !important; height: 81px !important; margin: 0 10px 6px 0 !important; }
   #effect-confirm-name { font-size: 13px !important; margin-bottom: 4px !important; }
   #effect-confirm-text { font-size: 11px !important; line-height: 1.55 !important; margin-bottom: 8px !important; padding: 8px !important; }
   #effect-confirm-question { font-size: 12px !important; margin-bottom: 8px !important; }

@@ -833,9 +833,36 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 }
 
 /* =========================================================
-   スマホ横向き（12/13）: 上が相手・下が自分、セキュリティの並びは縦向きと同じ。
-   高さが足りないので、カードを画面の高さに合わせて小さくし、育成エリアはセキュリティの横・トラッシュはデッキの横に並べる。
-   手札は右下の「手札」ボタンにしまい、押すと縦向きと同じ自分側の一番下に開く（もう一度押すとしまう）。
+   TURN の下: ターン終了と ⚙ 設定（投了・ゲートを出る・サウンド）。12/13 ユーザー指定（スマホ・PC 共通）
+   ========================================================= */
+.memory-info { flex-wrap: wrap; }
+.turn-tools {
+  flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 6px;
+  margin-top: 4px; position: relative;
+}
+#battle-screen .turn-tools .action-bar { padding: 0; background: none !important; border: none !important; overflow: visible; }
+#battle-screen .turn-tools .a-btn-end { width: auto; padding: 6px 16px; font-size: 11px; }
+.turn-settings-btn {
+  width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 1px solid #00fbff66; background: rgba(0, 10, 20, 0.85); color: #00fbff; font-size: 15px; line-height: 1;
+}
+.battle-settings-menu {
+  display: none; position: absolute; right: 0; top: calc(100% + 4px); z-index: 30000;
+  background: rgba(0, 12, 24, 0.97); border: 1px solid #00fbff66; border-radius: 10px; padding: 8px;
+  min-width: 160px; box-shadow: 0 0 16px rgba(0, 251, 255, 0.3);
+}
+.battle-settings-menu.open { display: block; }
+#battle-settings-menu #exit-gate-row {
+  display: flex !important; flex-direction: column; gap: 6px; padding: 0 !important;
+  background: none !important; border: none !important; text-align: left !important;
+}
+#battle-settings-menu #exit-gate-row button { margin: 0 !important; width: 100%; font-size: 12px !important; padding: 8px 12px !important; justify-content: center; }
+#battle-settings-menu #surrender-btn[style*="display:none"], #battle-settings-menu #surrender-btn[style*="display: none"] { display: none !important; }
+
+/* =========================================================
+   スマホ横向き（12/13）: 上が相手・下が自分。セキュリティ・育成エリア・デッキ・トラッシュの並びは縦向きと同じ。
+   カードを画面の高さに合わせて小さくする。手札は右下に小さく重ねて置き（セキュリティのような重ね方）、
+   押すと盤面の下に大きく広げる（手札の外を押すとしまう。ドラッグを始めると残りの手札は小さくなる）。
    縦向き・PC には効かない条件にしている
    ========================================================= */
 .hand-toggle-btn { display: none; }
@@ -843,12 +870,10 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen {
     --card-h: clamp(38px, 13.5vh, 76px);
     --card-w: calc(var(--card-h) * 0.72);
-    --sub-h: calc(var(--card-h) * 0.72);
+    --sub-h: calc(var(--card-h) * 0.66);
     --sub-w: calc(var(--sub-h) * 0.72);
   }
   #battle-screen .battle-wrap { max-width: 100vw; height: 100vh; height: 100dvh; overflow-y: auto; }
-  /* 相手の名前の帯を小さく */
-  #battle-screen .ai-zone > .zone-label { transform: scale(0.8); transform-origin: center top; margin-bottom: -4px; }
   #battle-screen .battle-zone { padding: 2px 10px; }
   #battle-screen .zone-label { font-size: 8px; margin-bottom: 1px; }
   #battle-screen .b-slot { width: var(--card-w); height: var(--card-h); }
@@ -859,24 +884,8 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #ai-tamer-row, #pl-tamer-row { min-height: 0 !important; }
   #battle-screen .battle-zone div:has(> #ai-tamer-row),
   #battle-screen .battle-zone div:has(> #pl-tamer-row) { margin-top: 2px !important; padding-top: 1px !important; }
-  /* セキュリティの列: セキュリティはそのまま、育成エリアを横に並べて高さを抑える */
-  #battle-screen div:has(> #ai-sec-area),
-  #battle-screen div:has(> #pl-sec-area) {
-    display: grid !important; grid-template-columns: auto auto; column-gap: 6px; align-items: start;
-  }
-  #battle-screen div:has(> #ai-sec-area) > .zone-label,
-  #battle-screen div:has(> #pl-sec-area) > .zone-label { grid-column: 1; grid-row: 1; }
-  #ai-sec-area, #pl-sec-area { grid-column: 1; grid-row: 2; }
-  #ai-iku-slot, #pl-iku-slot { grid-column: 2; grid-row: 1 / span 2; margin-top: 0 !important; }
-  #pl-iku-info { grid-column: 2; grid-row: 3; }
-  /* デッキとトラッシュを横に並べる */
-  #battle-screen div:has(> #ai-deck-img),
-  #battle-screen div:has(> div > #pl-deck-img) {
-    display: grid !important; grid-template-rows: auto auto; grid-auto-flow: column; column-gap: 6px; justify-items: center;
-  }
-  #battle-screen div:has(> #ai-deck-img) > .zone-label,
-  #battle-screen div:has(> div > #pl-deck-img) > .zone-label { margin: 0 !important; }
-  /* メモリーと「あなたのターン」「TURN」を1行に */
+  #ai-iku-slot, #pl-iku-slot { margin-top: 2px !important; }
+  /* メモリーと「あなたのターン」「TURN」「ターン終了」「⚙」を1行に */
   #battle-screen .memory-wrap { display: flex; align-items: center; gap: 8px; padding: 2px 10px; }
   #battle-screen .memory-row { flex: 1; margin: 0; }
   #battle-screen .memory-info { display: contents; }
@@ -885,33 +894,49 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen .fullscreen-btn { padding: 3px 8px; font-size: 10px; }
   #battle-screen .fullscreen-btn .fs-label { display: none; }
   #battle-screen .turn-badge { transform: scale(0.75); transform-origin: right center; margin-left: -10px; }
-  #battle-screen .phase-bar { padding: 2px 8px; padding-right: 120px; }
+  #battle-screen .turn-tools { flex-basis: auto; margin-top: 0; }
+  #battle-screen .turn-tools .a-btn-end { padding: 4px 10px; font-size: 10px; }
+  .turn-settings-btn { width: 26px; height: 26px; font-size: 13px; }
+  #battle-screen .phase-bar { padding: 2px 8px; padding-right: 130px; }
   #battle-screen .phase-badge { padding: 1px 8px; font-size: 9px; }
-  #battle-screen .phase-badge .ph-step { padding-top: 0 !important; padding-bottom: 0 !important; }
-  #battle-screen div:has(> #exit-gate-btn) { padding: 2px 120px 2px 0 !important; }
-  #surrender-btn, #exit-gate-btn { padding: 1px 10px !important; }
-  #battle-screen div:has(> #exit-gate-btn) button { padding-top: 1px !important; padding-bottom: 1px !important; }
-  /* 手札: ふだんは隠して右下のボタンだけ。開くと右下に出す（HTML の position:relative より優先） */
-  #battle-screen .scroll-wrap[data-scroll-target="hand-wrap"] { display: none; }
-  /* 開いたら、縦向きと同じく自分側の一番下に横いっぱいで出す（下のフェイズ表示等の上に重ねる） */
-  #battle-screen.hand-open .scroll-wrap[data-scroll-target="hand-wrap"] {
-    display: block; position: fixed !important; left: 0; right: 0; bottom: 0; z-index: 900; width: auto; border-radius: 0; border: none;
-    background: rgba(2, 6, 8, 0.97); border-top: 1px solid var(--main-cyan);
-    box-shadow: 0 -6px 18px rgba(0, 251, 255, 0.25);
+  /* 手札: ふだんは右下に小さく重ねる（押すと広げる。HTML の position:relative より優先） */
+  #battle-screen .scroll-wrap[data-scroll-target="hand-wrap"] {
+    position: fixed !important; right: 8px; bottom: 3px; left: auto; z-index: 900;
+    width: auto; background: transparent; border: none; cursor: pointer;
   }
-  #battle-screen .hand-wrap { height: calc(var(--card-h) + 26px); border-top: none; background: transparent; padding-right: 130px; }
-  #battle-screen .h-card { width: var(--card-w); height: var(--card-h); }
-  #battle-screen.hand-dragging .scroll-wrap[data-scroll-target="hand-wrap"] { visibility: hidden; }
-  #battle-screen.hand-dragging .h-card { visibility: visible; }
-  #battle-screen.hand-dragging .h-card:not([style*="fixed"]) { visibility: hidden; }
+  #battle-screen .scroll-wrap[data-scroll-target="hand-wrap"] .scroll-arrow { display: none !important; }
+  #battle-screen .hand-wrap {
+    height: auto; padding: 0; background: transparent !important; border: none !important;
+    overflow: visible; align-items: flex-end;
+  }
+  #battle-screen:not(.hand-open) .h-card {
+    width: var(--sub-w); height: var(--sub-h); pointer-events: none;
+    margin-left: calc(var(--sub-w) * -0.72) !important; transform: none !important;
+  }
+  #battle-screen:not(.hand-open) .h-card:first-child { margin-left: 0 !important; }
+  #battle-screen:not(.hand-open) .h-card .h-cost { display: none; }
+  /* 枚数（重ねた手札の上） */
   .hand-toggle-btn {
-    display: inline-flex; align-items: center; gap: 6px;
-    position: fixed; right: 8px; bottom: 6px; z-index: 901;
-    padding: 6px 14px; border-radius: 16px; cursor: pointer;
-    background: rgba(0, 20, 30, 0.95); border: 1px solid var(--main-cyan); color: var(--main-cyan);
-    font-size: 12px; font-weight: bold; box-shadow: 0 0 12px rgba(0, 251, 255, 0.4);
+    display: block; position: fixed; right: 8px; bottom: calc(var(--sub-h) + 5px); z-index: 901;
+    pointer-events: none; padding: 0 6px; border-radius: 8px; border: 1px solid #00fbff88;
+    background: rgba(0, 20, 30, 0.9); color: #00fbff; font-size: 9px; font-weight: bold; line-height: 14px;
   }
-  /* 開いている間もボタンは右下（手札の右端の上）に残し、もう一度押すとしまう */
-  #battle-screen.hand-open .hand-toggle-btn { background: var(--main-cyan); color: #001a1a; }
-  .hand-toggle-btn b { color: inherit; }
+  #battle-screen.hand-open .hand-toggle-btn { display: none; }
+  /* 広げた手札: 盤面の下に大きめに（背景の枠は付けない） */
+  #battle-screen.hand-open .scroll-wrap[data-scroll-target="hand-wrap"] {
+    left: 0; right: 0; bottom: 4px; display: flex; justify-content: center; cursor: default; pointer-events: none;
+  }
+  #battle-screen.hand-open .hand-wrap {
+    pointer-events: auto; justify-content: safe center; max-width: 100vw; overflow-x: auto; overflow-y: hidden;
+    padding: 18px 12px 0; height: auto;
+  }
+  #battle-screen.hand-open .h-card {
+    width: calc(var(--card-w) * 1.3); height: calc(var(--card-h) * 1.3);
+    margin-left: calc(var(--card-w) * -0.3) !important;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 251, 255, 0.4);
+  }
+  #battle-screen.hand-open .h-card:first-child { margin-left: 0 !important; }
+  /* ドラッグ中: つかんだカードは場のカードの大きさ、残りの手札は小さく薄く */
+  #battle-screen.hand-dragging .h-card[style*="fixed"] { width: var(--card-w); height: var(--card-h); }
+  #battle-screen.hand-dragging .h-card:not([style*="fixed"]) { transform: scale(0.55) !important; transform-origin: center bottom; opacity: 0.45; }
 }

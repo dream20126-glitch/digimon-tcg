@@ -292,6 +292,7 @@ export function renderAll(force) {
     setTimeout(updateScrollArrows, 0);
     return;
   }
+  _placeBattleTools();
   // 「ターン終了」ボタンは自分のターンだけ押せる（相手のターンは押せない見た目にする。12/10）
   try { const _eb = document.querySelector('#battle-screen .a-btn-end'); if (_eb) _eb.disabled = !bs.isPlayerTurn || !!bs._turnPassed; } catch (_) {}
   // 対象選択中は再描画しない（UIが壊れるため）
@@ -2159,7 +2160,65 @@ export function bindBCDHover(el, open) {
     if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
   };
 }
-// スマホ横向き: 右下の「手札」ボタンで手札を開閉する（css/battle.css。縦向き・PC ではボタンも出ず、手札は常に見える）
+// ===== TURN の下の ⚙ 設定（投了・ゲートを出る・サウンド）。12/13 ユーザー指定 =====
+// 「ゲートを出る」の行（サウンドボタンも js/audio.js がこの行に入れる）を設定メニューへ移す。
+// チュートリアル中は「ゲートを出る」を指して押させる場面があるので、元の位置（盤面の下）に戻す
+function _placeBattleTools() {
+  const row = document.getElementById('exit-gate-row');
+  const menu = document.getElementById('battle-settings-menu');
+  if (!row || !menu) return;
+  const tut = !!(window._tutorialRunner && window._tutorialRunner.active);
+  if (!tut && row.parentElement !== menu) {
+    if (!row._origParent) { row._origParent = row.parentElement; row._origNext = row.nextSibling; }
+    menu.appendChild(row);
+  } else if (tut && row.parentElement === menu && row._origParent) {
+    row._origParent.insertBefore(row, row._origNext && row._origNext.parentNode === row._origParent ? row._origNext : null);
+    menu.classList.remove('open');
+  }
+  const gear = document.getElementById('turn-settings-btn');
+  if (gear) gear.style.display = tut ? 'none' : '';
+}
+window.toggleBattleSettings = function (ev) {
+  if (ev) ev.stopPropagation();
+  _placeBattleTools();
+  const menu = document.getElementById('battle-settings-menu');
+  if (menu) menu.classList.toggle('open');
+};
+if (typeof document !== 'undefined') {
+  // メニューの外を押したら閉じる（メニューの中のボタンを押したときも、その処理の後に閉じる）
+  document.addEventListener('click', (e) => {
+    const menu = document.getElementById('battle-settings-menu');
+    if (!menu || !menu.classList.contains('open')) return;
+    if (e.target && e.target.closest && (e.target.closest('#turn-settings-btn') || e.target.closest('#dtcg-audio-panel'))) return;
+    if (menu.contains(e.target) && e.target.closest('#dtcg-audio-btn')) return; // サウンドは設定の画面を開くだけ
+    menu.classList.remove('open');
+  });
+}
+
+// ===== スマホ横向きの手札（12/13 ユーザー指定）=====
+// ふだんは右下に小さく重ねて置き（セキュリティのような重ね方）、押すと盤面の下に大きく広げる。広げた手札の外を押すとしまう
+const _landscapeMQ = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)') : null;
+function _isLandscapePhone() { return !!(_landscapeMQ && _landscapeMQ.matches); }
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    if (!_isLandscapePhone()) return;
+    const sc = document.getElementById('battle-screen');
+    const hw = e.target && e.target.closest ? e.target.closest('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]') : null;
+    if (sc && hw && !sc.classList.contains('hand-open')) { e.stopPropagation(); window.toggleLandscapeHand(true); }
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (!_isLandscapePhone()) return;
+    const sc = document.getElementById('battle-screen');
+    if (!sc || !sc.classList.contains('hand-open')) return;
+    const hw = document.getElementById('hand-wrap');
+    if (hw && hw.contains(e.target)) return;
+    // カード詳細（右上）や効果の確認画面を押したときは閉じない
+    if (e.target && e.target.closest && e.target.closest('#b-card-detail, [id^="_target-"], [id^="_hp-"], button')) return;
+    window.toggleLandscapeHand(false);
+  }, true);
+}
+
+// スマホ横向き: 手札を開閉する（css/battle.css。縦向き・PC ではボタンも出ず、手札は常に見える）
 window.toggleLandscapeHand = function (force) {
   const el = document.getElementById('battle-screen');
   if (!el) return;

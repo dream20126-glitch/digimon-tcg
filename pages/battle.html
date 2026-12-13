@@ -56,6 +56,14 @@
           <span class="fs-label">全画面表示</span>
         </button>
         <span class="turn-badge" id="turn-badge"><span class="turn-badge-label">TURN</span><b id="t-count">1</b></span>
+        <!-- TURN の下: ターン終了と設定（投了・ゲートを出る・サウンド）。12/13 ユーザー指定で一番下から移した -->
+        <div class="turn-tools" id="turn-tools">
+          <div class="action-bar" id="action-bar">
+            <button class="a-btn a-btn-end" onclick="onEndTurn()">⏭ ターン終了</button>
+          </div>
+          <button type="button" class="turn-settings-btn" id="turn-settings-btn" onclick="toggleBattleSettings(event)" title="設定（投了・ゲートを出る・サウンド）">⚙</button>
+          <div class="battle-settings-menu" id="battle-settings-menu"></div>
+        </div>
       </div>
     </div>
 
@@ -130,8 +138,8 @@
     <!-- スマホ横向きだけ出る「手札」ボタン（css/battle.css。押すと右下に手札が開く） -->
     <button type="button" class="hand-toggle-btn" id="hand-toggle-btn" onclick="toggleLandscapeHand()">🂠 手札 <b id="hand-toggle-count">0</b></button>
 
-    <!-- ゲートを出るボタン -->
-    <div style="text-align:center; padding:6px 0; background:#020202; border-top:1px solid #111;">
+    <!-- ゲートを出るボタン（チュートリアル以外は JS で ⚙ 設定メニューへ移す。battle-render.js _placeBattleTools） -->
+    <div id="exit-gate-row" style="text-align:center; padding:6px 0; background:#020202; border-top:1px solid #111;">
       <button id="surrender-btn" onclick="confirmSurrender()" style="display:none; background:none; border:1px solid #ffaa0066; color:#ffaa00bb; font-size:10px; padding:4px 16px; border-radius:6px; cursor:pointer; margin-right:10px;">🏳 投了</button>
       <button id="exit-gate-btn" onclick="confirmExitGate()" style="background:none; border:1px solid #ff444444; color:#ff444488; font-size:10px; padding:4px 16px; border-radius:6px; cursor:pointer;">ゲートを出る</button>
     </div>
@@ -181,10 +189,7 @@
       <div id="evo-effect-text" style="display:none; font-size:11px; color:#aaa; max-width:280px; text-align:center; line-height:1.8; background:rgba(0,0,0,0.5); padding:10px 14px; border-radius:8px; border:1px solid #333; white-space:pre-line; opacity:0; transition:opacity 0.3s;"></div>
     </div>
 
-    <!-- アクションバー -->
-    <div class="action-bar" id="action-bar">
-      <button class="a-btn a-btn-end" onclick="onEndTurn()" style="width:100%;">⏭ ターン終了</button>
-    </div>
+    <!-- アクションバー（ターン終了）は TURN の下（.turn-tools）へ移した -->
   </div>
 </div>
 

@@ -1649,7 +1649,7 @@ function showQueueOrderSelect(entries, callback0) {
       + '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+(effectOwner.name||'')+'</div>'
       + (_inhFrom ? '<div style="color:#ffaa00;font-size:10px;font-weight:bold;margin:-2px 0 6px;">🧬 継承：「'+(_inhFrom.name||'')+'」の効果</div>' : '')
       + (fromEvo ? '<div style="color:#ffaa00;font-size:10px;font-weight:bold;margin:-2px 0 6px;">◇「'+(carrier.name||'')+'」の進化元'+(_evoSourcePosText(carrier, effectOwner) ? '・'+_evoSourcePosText(carrier, effectOwner) : '')+' ◇</div>' : '')
-      + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;clear:both;">'+effText+'</div>';
+      + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;clear:both;white-space:pre-line;">'+effText+'</div>';
     div.onclick = () => {
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       callback(idx);
@@ -6131,7 +6131,8 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     // 12/13: 右上パネルでも画像を左に小さく出す（デッキオープンの詳細と同じ形）
     const imgSrc = card ? (card.imgSrc || getCardImageUrl(card) || card.imageUrl || '') : '';
     const _pc = (card.playCost != null) ? card.playCost : (card.cost != null ? card.cost : null);
-    let _statsHtml = 'Lv.'+(card.level||'?')+' ／ DP:'+(card.dp||'?')+' ／ 登場コスト:'+(_pc != null ? _pc : '—');
+    const _hasStat = (v) => v != null && !['', '?', 'なし', '-', '—', 'ー'].includes(String(v).trim());
+    let _statsHtml = [_hasStat(card.level) ? 'Lv.'+card.level : '', _hasStat(card.dp) ? 'DP:'+card.dp : '', _hasStat(_pc) ? (card.type === 'オプション' ? '使用コスト:' : '登場コスト:')+_pc : ''].filter(Boolean).join(' ／ ');
     // 特徴（特徴指定の進化・効果の対象確認でよく参照するため）
     const _feat = String(card.feature || '').trim();
     if (_feat && _feat !== 'なし' && _feat !== '-') {
@@ -6154,12 +6155,12 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
       + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-bottom:8px;">'+(card.name||'不明')+' ('+String(card.cardNo||'').replace(/_P\d+$/, '')+')</div>'
       + '<div style="font-size:12px;color:'+borderColor+';margin-bottom:10px;line-height:1.5;">'+_statsHtml+'</div>';
     if (card.effect && card.effect !== 'なし') {
-      mainHtml += '<div style="font-size:11px;color:#ddd;line-height:1.7;margin-bottom:10px;text-align:left;background:#111;padding:10px;border-radius:6px;border:1px solid #333;clear:both;">'
+      mainHtml += '<div style="font-size:11px;color:#ddd;line-height:1.7;margin-bottom:10px;text-align:left;background:#111;padding:10px;border-radius:6px;border:1px solid #333;clear:both;white-space:pre-line;">'
         + '<div style="color:'+borderColor+';font-size:10px;margin-bottom:4px;font-weight:bold;">効果</div>' + card.effect + '</div>';
     }
     // 進化元効果（タイプにより表示ラベルが変わる）
     if (card.evoSourceEffect && card.evoSourceEffect !== 'なし') {
-      mainHtml += '<div style="font-size:11px;color:#aaa;line-height:1.7;margin-bottom:10px;text-align:left;background:#0a0a0a;padding:10px;border-radius:6px;border:1px solid #222;clear:both;">'
+      mainHtml += '<div style="font-size:11px;color:#aaa;line-height:1.7;margin-bottom:10px;text-align:left;background:#0a0a0a;padding:10px;border-radius:6px;border:1px solid #222;clear:both;white-space:pre-line;">'
         + '<div style="color:#ffaa00;font-size:10px;margin-bottom:4px;font-weight:bold;">' + evoSourceEffectLabel(card) + '</div>' + card.evoSourceEffect + '</div>';
     }
     // 2) 重ねられている進化元（上から順）。縦長にならないよう、本体の詳細とは別の画面にして
@@ -6364,8 +6365,10 @@ function _showCardConfirmDialog(card, onConfirm) {
   conf.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:71000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;animation:fadeIn 0.15s ease;';
   const src = card.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(card) : '') || card.imageUrl || '';
   const colorBadge = card.color ? `<span style="background:rgba(255,204,0,0.2);color:#ffcc00;border:1px solid #ffcc0066;border-radius:3px;padding:1px 6px;font-size:10px;margin-right:4px;">${card.color}</span>` : '';
-  const lvText = card.level ? `Lv.${card.level}` : '';
-  const dpText = card.dp ? `DP ${card.dp}` : '';
+  // レベル・DP が無い（テイマー・オプション等で「なし」「?」）なら出さない（12/13）
+  const _hasStat = (v) => v != null && !['', '?', 'なし', '-', '—', 'ー'].includes(String(v).trim());
+  const lvText = _hasStat(card.level) ? `Lv.${card.level}` : '';
+  const dpText = _hasStat(card.dp) ? `DP ${card.dp}` : '';
   const typeText = card.type || '';
   const stats = [lvText, typeText, dpText].filter(Boolean).join(' / ');
   const effHtml = card.effect && card.effect !== 'なし'
@@ -6389,7 +6392,7 @@ function _showCardConfirmDialog(card, onConfirm) {
     <div style="color:#888;font-size:10px;font-family:monospace;margin-bottom:4px;">${String(card.cardNo || '').replace(/_P\d+$/, '')}</div>
     <div style="margin-bottom:6px;">${colorBadge}<span style="color:#aaa;font-size:11px;">${stats}</span></div>
     ${linkHtml}
-    <div style="color:#ddd;font-size:11px;background:#111;padding:8px;border-radius:6px;line-height:1.5;clear:both;">${effHtml}${evoHtml}</div>
+    <div style="color:#ddd;font-size:11px;background:#111;padding:8px;border-radius:6px;line-height:1.5;clear:both;white-space:pre-line;">${effHtml}${evoHtml}</div>
   `;
   cardBox.appendChild(body);
   conf.appendChild(cardBox);
@@ -9083,7 +9086,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     const part = (label, t) => (t && t !== 'なし') ? '<div style="text-align:left;margin-top:8px;clear:both;"><div style="color:#ffaa00;font-size:10px;font-weight:bold;">' + label + '</div><div style="color:#ddd;font-size:11px;line-height:1.6;white-space:pre-wrap;">' + esc(t) + '</div></div>' : '';
     body.innerHTML = (src ? '<img src="' + src + '" style="float:left;width:72px;border-radius:6px;margin:0 12px 6px 0;border:1px solid #00fbff66;">' : '')
       + '<div style="color:#fff;font-weight:bold;font-size:14px;">' + esc(card.name) + (card.cardNo ? ' <span style="color:#888;font-size:11px;">(' + esc(String(card.cardNo).replace(/_P\d+$/, '')) + ')</span>' : '') + '</div>'
-      + '<div style="color:#aaa;font-size:11px;">' + esc([card.type, card.color, card.level ? 'Lv.' + card.level : '', card.dp ? 'DP ' + card.dp : ''].filter(Boolean).join(' / ')) + '</div>'
+      + '<div style="color:#aaa;font-size:11px;">' + esc([card.type, card.color, (card.level && !['?', 'なし', '-'].includes(String(card.level).trim())) ? 'Lv.' + card.level : '', (card.dp && !['?', 'なし', '-'].includes(String(card.dp).trim())) ? 'DP ' + card.dp : ''].filter(Boolean).join(' / ')) + '</div>'
       + (card.feature ? '<div style="color:#ffcc66;font-size:11px;">' + esc(card.feature) + '</div>' : '')
       + (card.linkCost != null ? '<div style="color:#4ad8ff;font-size:11px;">リンクコスト：' + esc(card.linkCond && card.linkCond !== 'なし' ? card.linkCond + 'を持つデジモンに' : '') + card.linkCost + (card.linkDp ? '（リンク時DP+' + card.linkDp + '）' : '') + '</div>' : '')
       + part('効果', eff) + part(evoSourceEffectLabel(card), evo) + part('セキュリティ効果', sec);
@@ -18552,7 +18555,7 @@ function showReactionOrderSelect(reactions, triggerKey, callback0) {
     card.innerHTML =
       (imgSrc ? '<img src="'+imgSrc+'" style="float:left;width:64px;border-radius:5px;margin:0 8px 4px 0;border:1px solid #00fbff;">' : '')
       + '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+sourceCard.name+'</div>'
-      + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;clear:both;">'+effText+'</div>';
+      + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;clear:both;white-space:pre-line;">'+effText+'</div>';
     card.onclick = () => {
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       callback(idx);

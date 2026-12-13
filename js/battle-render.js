@@ -1767,20 +1767,19 @@ function applyBackImages() {
 // オプション: 使用コスト〇
 export function formatCardStats(card) {
   if (!card) return '';
+  // レベル・DP が無い（「なし」「?」）カードは出さない（12/13）
+  const _hasStat = (v) => v != null && !['', '?', 'なし', '-', '—', 'ー'].includes(String(v).trim());
+  const _lvDp = () => [_hasStat(card.level) ? 'Lv.' + card.level : '', _hasStat(card.dp) ? 'DP:' + card.dp : ''].filter(Boolean);
   const playCost = (card.playCost != null) ? card.playCost : (card.cost != null ? card.cost : null);
   const costStr = (playCost != null ? playCost : '—');
   if (card.type === 'テイマー') return '登場コスト:' + costStr;
   if (card.type === 'オプション') return '使用コスト:' + costStr;
   if (card.type === 'デュアル') {
     const evoStr = (card.evolveCost != null ? card.evolveCost : '—');
-    return 'Lv.' + (card.level || '?')
-         + ' ／ DP:' + (card.dp || '?')
-         + ' ／ 使用コスト:' + costStr
+    return _lvDp().concat(['使用コスト:' + costStr]).join(' ／ ')
          + ' ／ 進化コスト:' + evoStr;
   }
-  return 'Lv.' + (card.level || '?')
-       + ' ／ DP:' + (card.dp || '?')
-       + ' ／ 登場コスト:' + costStr;
+  return _lvDp().concat(['登場コスト:' + costStr]).join(' ／ ');
 }
 
 // 特徴行: "特徴：XXX/YYY"（特徴が無いカードは null）

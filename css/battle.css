@@ -1251,3 +1251,14 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-name { text-align: left; }
 
 /* 自分のデジモン: 縦方向の指の動きをブラウザのスクロール・引っ張って更新に取られないように（上へスライドでアタック。12/13） */
 #pl-battle-row .b-slot { touch-action: pan-x; }
+/* トラッシュ: 四角の枠をやめて、ゴミ箱のマークだけを大きめに（12/13 ユーザー指定） */
+html #battle-screen [onclick^="showTrash"], html #battle-screen.side-p2 [onclick^="showTrash"] {
+  background: transparent !important; border: none !important; box-shadow: none !important;
+}
+html #battle-screen #pl-trash-count::before, html #battle-screen #ai-trash-count::before {
+  font-size: clamp(22px, calc(var(--sub-w, 40px) * 0.62), 44px) !important;
+  filter: drop-shadow(0 0 4px rgba(0, 251, 255, 0.55));
+}
+html #battle-screen #ai-trash-count::before { filter: drop-shadow(0 0 4px rgba(255, 0, 251, 0.6)); }
+html #battle-screen [onclick^="showTrash"]:hover #pl-trash-count::before,
+html #battle-screen [onclick^="showTrash"]:hover #ai-trash-count::before { filter: drop-shadow(0 0 8px #fff); }

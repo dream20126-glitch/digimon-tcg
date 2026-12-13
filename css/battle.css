@@ -1181,3 +1181,18 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-panel { max-width: min(460px,
       radial-gradient(circle, transparent 78%, rgba(0, 251, 255, 0.07) 78.5%, transparent 80.5%);
   }
 }
+/* スマホ横向き: 演出（ターン開始・終了・ドロー・登場・進化・孵化・オプション・消滅）を画面に合わせて小さめに（12/13） */
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #your-turn-text { font-size: clamp(1rem, 7vh, 1.6rem) !important; letter-spacing: 2px !important; padding: 0 !important; text-indent: 2px; }
+  #your-turn-sub { font-size: 0.75rem !important; letter-spacing: 1px !important; text-indent: 1px; }
+  #your-turn-overlay .turn-line-top { top: calc(50% - 38px); }
+  #your-turn-overlay .turn-line-bottom { top: calc(50% + 38px); }
+  #phase-announce-text { font-size: clamp(0.9rem, 6vh, 1.3rem) !important; }
+  #evolve-overlay, #draw-overlay, #hatch-overlay, #option-overlay, #destroy-overlay, #cost-effect-overlay { gap: 6px !important; }
+  #evo-card-img, #hatch-card-img, #option-card-img, #destroy-card-img { width: calc(30vh * 0.714) !important; height: 30vh !important; }
+  #draw-card-img { width: calc(26vh * 0.714) !important; height: 26vh !important; }
+  #evo-label { font-size: 0.7rem !important; }
+  #evo-card-name, #draw-card-name, #hatch-card-name, #option-card-name, #destroy-card-name, #ce-name { font-size: 0.95rem !important; }
+  #evo-cost-text, #ce-cost { font-size: 1.4rem !important; }
+  #evo-effect-text, #ce-effect { font-size: 10px !important; padding: 6px 10px !important; max-width: 60vw !important; line-height: 1.5 !important; }
+}

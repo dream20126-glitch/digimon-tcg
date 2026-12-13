@@ -1645,7 +1645,7 @@ function showQueueOrderSelect(entries, callback0) {
     }
     if (!_opt) _allOptional = false;
     div.innerHTML =
-      (imgSrc ? '<img src="'+imgSrc+'" style="width:120px;border-radius:6px;margin-bottom:8px;border:1px solid #00fbff;">' : '')
+      (imgSrc ? '<img src="'+imgSrc+'" style="float:left;width:64px;border-radius:5px;margin:0 8px 4px 0;border:1px solid #00fbff;">' : '')
       + '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+(effectOwner.name||'')+'</div>'
       + (_inhFrom ? '<div style="color:#ffaa00;font-size:10px;font-weight:bold;margin:-2px 0 6px;">🧬 継承：「'+(_inhFrom.name||'')+'」の効果</div>' : '')
       + (fromEvo ? '<div style="color:#ffaa00;font-size:10px;font-weight:bold;margin:-2px 0 6px;">◇「'+(carrier.name||'')+'」の進化元'+(_evoSourcePosText(carrier, effectOwner) ? '・'+_evoSourcePosText(carrier, effectOwner) : '')+' ◇</div>' : '')
@@ -6119,7 +6119,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     const overlay = document.createElement('div');
     overlay.id = '_target-confirm-overlay';
     overlay.style.cssText = _tcPanel
-      ? 'position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:65000;display:flex;align-items:flex-start;justify-content:flex-end;padding:8px;box-sizing:border-box;'
+      ? 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:65000;display:flex;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;'
       : 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:65000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
 
     const box = document.createElement('div');
@@ -18550,7 +18550,7 @@ function showReactionOrderSelect(reactions, triggerKey, callback0) {
       : (sourceCard.effect || '');
     const effText = _withKeywordRuleText(extractTriggerSectionText(_fullEffText, triggerKey, recipe), recipe);
     card.innerHTML =
-      (imgSrc ? '<img src="'+imgSrc+'" style="width:120px;border-radius:6px;margin-bottom:8px;border:1px solid #00fbff;">' : '')
+      (imgSrc ? '<img src="'+imgSrc+'" style="float:left;width:64px;border-radius:5px;margin:0 8px 4px 0;border:1px solid #00fbff;">' : '')
       + '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+sourceCard.name+'</div>'
       + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;">'+effText+'</div>';
     card.onclick = () => {

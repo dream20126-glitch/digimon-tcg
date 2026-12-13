@@ -2233,6 +2233,25 @@ if (typeof document !== 'undefined') {
   });
 }
 
+// ===== 相手のターン中でも盤面のカードをタップして詳細を開けるように（12/13）=====
+// 相手（AI）が動いている間は盤面が何度も描き直され、指を置いてから離すまでの間にカードの要素が作り直されると
+// ブラウザが click を出さない（相手の育成エリア・バトルエリアの詳細が開かなかった）。
+// 押した要素が消えていたら、離した位置にあるカードの click を代わりに呼ぶ
+if (typeof document !== 'undefined') {
+  let _tapStart = null;
+  document.addEventListener('pointerdown', (e) => {
+    _tapStart = (e.target && e.target.closest && e.target.closest('#battle-screen')) ? { x: e.clientX, y: e.clientY, t: Date.now(), target: e.target } : null;
+  }, true);
+  document.addEventListener('pointerup', (e) => {
+    const st = _tapStart; _tapStart = null;
+    if (!st || !st.target || document.contains(st.target)) return; // 要素が残っていれば通常の click に任せる
+    if (Math.abs(e.clientX - st.x) > 10 || Math.abs(e.clientY - st.y) > 10 || Date.now() - st.t > 700) return;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const slot = under && under.closest && under.closest('#ai-battle-row .b-slot, #pl-battle-row .b-slot, #ai-iku-slot, #pl-iku-slot, #ai-tamer-row > *, #pl-tamer-row > *');
+    if (slot && typeof slot.onclick === 'function') { try { slot.onclick(new MouseEvent('click')); } catch (_) {} }
+  }, true);
+}
+
 // ===== スマホ横向きの手札（12/13 ユーザー指定）=====
 // ふだんは右下に小さく重ねて置き（セキュリティのような重ね方）、押すと盤面の下に大きく広げる。広げた手札の外を押すとしまう
 const _landscapeMQ = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)') : null;

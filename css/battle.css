@@ -981,3 +981,65 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen .b-slot .s-name,
   #battle-screen .tamer-slot .s-name { display: none !important; }
 }
+
+/* =========================================================
+   12/13 4回目: 盤面のカードをなるべく大きく（スマホ横向き）
+   - カードの高さを画面の高さから決める（800x360 で 45px → 118px）
+   - テイマーはバトルエリアと同じ行の右側、相手の名前は上端に重ねる、セキュリティの数字と重ねたセキュリティを小さく
+   - 自分のデッキ（大きめ）とトラッシュ（小さめ）は TURN END の下に縦並び
+   - 自分の名前は一番下の行の真ん中に、相手の名前と同じ形で（スマホ・PC 共通）
+   ========================================================= */
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #battle-screen {
+    --card-h: clamp(36px, calc(50vh - 62px), 150px);
+    --card-w: calc(var(--card-h) * 0.72);
+    --sub-h: clamp(30px, 10vh, 64px);
+    --sub-w: calc(var(--sub-h) * 0.72);
+  }
+  /* テイマーはバトルエリアと同じ行の右側 */
+  #battle-screen .battle-zone div:has(> div > #pl-tamer-row),
+  #battle-screen .battle-zone div:has(> div > #ai-tamer-row) { display: flex; align-items: flex-start; gap: 6px; }
+  #battle-screen .battle-zone div:has(> div > #pl-tamer-row) > .scroll-wrap,
+  #battle-screen .battle-zone div:has(> div > #ai-tamer-row) > .scroll-wrap { flex: 1; min-width: 0; }
+  #battle-screen .battle-zone div:has(> #ai-tamer-row),
+  #battle-screen .battle-zone div:has(> #pl-tamer-row) {
+    margin-top: 0 !important; padding: 2px !important; border-top: none !important; flex-shrink: 0;
+    min-width: calc(var(--sub-w) + 4px); min-height: calc(var(--sub-h) + 4px); align-self: stretch;
+  }
+  #battle-screen .player-zone div:has(> #pl-tamer-row) { margin-top: 20px !important;
+  }
+  #ai-tamer-row, #pl-tamer-row { flex-wrap: nowrap !important; min-height: 0 !important; }
+  /* 相手の名前は上端に重ねる（行を取らない） */
+  #battle-screen .ai-zone { padding-top: 22px; }
+  #opponent-name-label { position: absolute; top: 0; left: 50%; transform: translateX(-50%); margin: 0 !important; z-index: 5; }
+  .ai-tool-btns { top: 2px; }
+  .ai-tool-btns button { font-size: 10px !important; padding: 2px 8px !important; }
+  /* セキュリティの枚数を小さく（その分 育成エリアを大きく） */
+  #battle-screen #pl-sec-count, #battle-screen #ai-sec-count { width: 22px !important; height: 19px !important; font-size: 10px !important; }
+  #battle-screen .iku-slot { width: calc(var(--sub-w) * 1.15); height: calc(var(--sub-h) * 1.15); }
+  #pl-sec-area, #ai-sec-area { zoom: 0.85; }
+  #battle-screen .zone-label:has(> #pl-sec-count), #battle-screen .zone-label:has(> #ai-sec-count) { line-height: 0; }
+  /* 自分のデッキ（大きめ・スリーブが見える）とトラッシュ（小さめ）は TURN END の下に縦並び */
+  #battle-screen .player-zone > div:first-of-type { align-items: flex-start !important; }
+  #battle-screen .player-zone div:has(> div > #pl-deck-img) { flex-direction: column !important; align-items: center !important; padding-top: 18px; }
+  #pl-deck-img, #ai-deck-img { width: calc(var(--card-w) * 0.55) !important; height: calc(var(--card-h) * 0.55) !important; }
+  #battle-screen [onclick^="showTrash"] { width: calc(var(--sub-w) * 0.8) !important; height: calc(var(--sub-h) * 0.8) !important; }
+  /* 広げた手札は場のカードより少し小さく（盤面が大きくなったので） */
+  #battle-screen.hand-open .h-card { width: calc(var(--card-w) * 0.85); height: calc(var(--card-h) * 0.85); margin-left: calc(var(--card-w) * -0.2) !important; }
+  /* 相手のデッキとトラッシュは左の列の下に横並び */
+  #battle-screen .ai-zone > div:has(> div > #ai-deck-img) { align-items: stretch !important; }
+  #battle-screen .ai-zone div:has(> #ai-deck-img) { flex-direction: row !important; align-items: flex-end !important; justify-content: flex-start; }
+}
+/* 自分の名前: 一番下の行の真ん中に「見習いテイマー」と同じ形で */
+#battle-screen .phase-bar { position: relative; }
+#battle-screen .phase-bar .my-name-ribbon {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  padding: 3px 28px 4px; font-size: 10px; letter-spacing: 0.12em; border-radius: 0;
+  color: #fff; text-shadow: 0 0 6px rgba(0, 251, 255, 0.9);
+  background: linear-gradient(0deg, rgba(0, 251, 255, 0.75), rgba(0, 110, 118, 0.85));
+  clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%); max-width: 40vw;
+}
+@media (max-width: 640px) {
+  /* 縦向きスマホは一番下の行が2段になるので、名前は盤面の下端に重ねる（行を取らない） */
+  #battle-screen .phase-bar .my-name-ribbon { bottom: 100%; }
+}

@@ -4648,13 +4648,16 @@ const _edWithChooser = (opts: string[] | undefined, c: string) => [...(opts || [
 const EFF_DISCARD_ZONES = [
   { code: 'hand', label: '手札' }, { code: 'evo_source', label: '進化元' }, { code: 'tamer', label: 'テイマーの下' },
   { code: 'deck', label: 'デッキ' }, { code: 'security', label: 'セキュリティ' },
-  // 「相手は自身の手札/セキュリティを選んで1枚破棄する」: 手札とセキュリティを合わせた中から選ぶ（target <誰の>_hand_or_security:N。⚠ エンジン未対応）
-  { code: 'hand_security', label: '手札かセキュリティ' },
   { code: '__other', label: 'その他（今までの選び方）' },
 ];
 const EFF_DISCARD_WHO_OF_ZONE: Record<string, string[]> = {
-  hand: ['own', 'opp', 'both'], hand_security: ['own', 'opp'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], deck: ['own', 'both'], security: ['own', 'opp'],
+  hand: ['own', 'opp', 'both'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], deck: ['own', 'both'], security: ['own', 'opp'],
 };
+// 「どこから」を複数選んだとき（state.zone は 'hand+security' のように + でつなぐ）。保存は target <誰の>_hand_or_security:N
+// （場所は下の並び順で _or_ でつなぐ。「相手は自身の手札/セキュリティを選んで1枚破棄する」）。⚠ エンジン未対応
+const EFF_DISCARD_MULTI_ORDER = ['hand', 'deck', 'security', 'evo_source', 'tamer'];
+const _edZoneList = (z: string) => (z ? z.split('+').filter(Boolean) : []);
+const _edWhoOf = (z: string): string[] => (z.includes('+') ? ['own', 'opp', 'both'] : (EFF_DISCARD_WHO_OF_ZONE[z] || []));
 const EFF_DISCARD_WHO_LABEL: Record<string, string> = { self: 'このカード', own: '自分', opp: '相手', both: 'お互い' };
 const EFF_DISCARD_POS_ZONES = new Set(['evo_source', 'tamer', 'security']);
 const EFF_DISCARD_FACE_ZONES = new Set(['evo_source', 'tamer']);
@@ -4702,10 +4705,11 @@ export function parseEffectDiscard(e: EffDiscardLike): EffDiscardState | null {
   if ((e.fromZones || []).length > 0 && !/^evo_discard/.test(a)) return null;
   if (a === 'discard') {
     if (!base && !evo && !stk) return mk({});
-    let m = base.match(/^(own|opponent|opp)_hand_or_security$/);
+    let m = base.match(/^(own|opponent|opp|both)_([a-z_]+_or_[a-z_]+)$/);
     if (m && !evo && !stk) {
+      const zs = m[2].split('_or_');
       const c = _edSufCount(suf, e.value);
-      return c ? mk({ zone: 'hand_security', who: _ED_SIDE[m[1]], ...c }) : null;
+      return c && zs.length >= 2 && zs.every((z) => EFF_DISCARD_MULTI_ORDER.includes(z)) ? mk({ zone: zs.join('+'), who: _ED_SIDE[m[1]], ...c }) : null;
     }
     m = base.match(/^(own|opponent|opp|both)_(hand|deck)$/);
     if (m && !evo && !stk) {
@@ -4803,9 +4807,9 @@ export function composeEffectDiscard(e: EffDiscardLike, s: EffDiscardState): Rec
   const tfBase = tfNoFace.filter((p) => p.base !== 'cond_target_evo_source' && p.base !== 'cond_target_stack');
   const side = (w: string) => (w === 'opp' ? 'opponent' : w || 'own');
   const common = { action: 'discard', value: undefined, valueMode: undefined, fromZones: [] as string[] };
+  if (s.zone.includes('+')) return { ...common, target: (s.who === 'both' ? 'both' : side(s.who)) + '_' + _edZoneList(s.zone).join('_or_') + ':1', targetFilter: tfBase };
   switch (s.zone) {
     case 'hand': return { ...common, target: side(s.who) + '_hand:1', targetFilter: tfBase };
-    case 'hand_security': return { ...common, target: (s.who === 'opp' ? 'opponent' : 'own') + '_hand_or_security:1', targetFilter: tfBase };
     case 'deck': return { ...common, target: (s.who === 'both' ? 'both' : 'own') + '_deck:1', targetFilter: tfBase };
     case 'security': return { ...common, target: (s.who === 'opp' ? 'opp' : 'own') + '_security:1', targetFilter: [...tfBase, { base: 'cond_target_stack', value: 'top' }] };
     case 'evo_source': return { ...common, value: 1, target: s.who === 'self' ? 'self' : side(s.who) + ':1', targetFilter: withFace([...tfBase, { base: 'cond_target_evo_source', value: 'top' }]) };
@@ -4822,26 +4826,51 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
     </div>
   );
   if (part === 'left') {
-    const allowed = EFF_DISCARD_WHO_OF_ZONE[state.zone] || [];
+    const allowed = _edWhoOf(state.zone);
     const setZone = (z: string) => {
-      const who = z === '__other' ? '' : (allowed.includes(state.who) && (EFF_DISCARD_WHO_OF_ZONE[z] || []).includes(state.who) ? state.who : (EFF_DISCARD_WHO_OF_ZONE[z] || [])[0] || '');
+      const who = z === '__other' ? '' : (allowed.includes(state.who) && _edWhoOf(z).includes(state.who) ? state.who : _edWhoOf(z)[0] || '');
       onChange({ ...state, zone: z, who, holders: EFF_DISCARD_HOLDER_ZONES.has(z) && who !== 'self' ? 'one' : '', pos: '', face: '', n: 1, mode: '' });
     };
     return (
       <div>
-        {row('どこから:', <ButtonGroup options={EFF_DISCARD_ZONES} value={state.zone} onChange={(v) => { if (v && v !== state.zone) setZone(v); }} accentColor="#b76e00" />)}
-        {state.zone && row('誰の:', <ButtonGroup options={allowed.map((c) => ({ code: c, label: EFF_DISCARD_WHO_LABEL[c] }))} value={state.who}
-          onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v, holders: EFF_DISCARD_HOLDER_ZONES.has(state.zone) && v !== 'self' ? 'one' : '' }); }} accentColor="#b76e00" />)}
+        {/* どこから・誰の は複数押せる（どこから: 複数＝合わせた中から選ぶ／誰の: 自分＋相手＝お互い） */}
+        {row('どこから:', (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <MultiButtonGroup options={EFF_DISCARD_ZONES.filter((z) => z.code !== '__other')} values={state.zone === '__other' ? [] : _edZoneList(state.zone)}
+              onToggle={(code, on) => {
+                const cur = state.zone === '__other' ? [] : _edZoneList(state.zone);
+                const next = EFF_DISCARD_MULTI_ORDER.filter((z) => (z === code ? on : cur.includes(z)));
+                const nz = next.join('+');
+                if (nz !== state.zone) setZone(nz);
+              }} accentColor="#b76e00" />
+            <ButtonGroup options={EFF_DISCARD_ZONES.filter((z) => z.code === '__other')} value={state.zone === '__other' ? '__other' : ''} onChange={(v) => { if (v && v !== state.zone) setZone(v); }} accentColor="#b76e00" />
+          </span>
+        ))}
+        {state.zone && state.zone !== '__other' && row('誰の:', (() => {
+          const opts = allowed.filter((c) => c !== 'both');
+          const vals = state.who === 'both' ? ['own', 'opp'] : state.who ? [state.who] : [];
+          return (
+            <MultiButtonGroup options={opts.map((c) => ({ code: c, label: EFF_DISCARD_WHO_LABEL[c] }))} values={vals}
+              onToggle={(code, on) => {
+                let next = on ? (code === 'self' ? ['self'] : [...vals.filter((v) => v !== 'self'), code]) : vals.filter((v) => v !== code);
+                // 自分＋相手＝お互い（その場所でお互いを選べるときだけ。選べなければ押したほうに切り替える）
+                if (next.length >= 2 && !allowed.includes('both')) next = [code];
+                const w = next.length >= 2 ? 'both' : (next[0] || '');
+                if (w && w !== state.who) onChange({ ...state, who: w, holders: EFF_DISCARD_HOLDER_ZONES.has(state.zone) && w !== 'self' ? 'one' : '' });
+              }} accentColor="#b76e00" />
+          );
+        })())}
         {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
         {(state.who === 'opp' || state.who === 'both') && state.zone !== '__other' && row('選ぶ人:', (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'owner', label: state.who === 'both' ? 'それぞれの持ち主' : '相手（自身で選ぶ）' }, { code: 'self', label: '効果を発揮した側' }]}
               value={state.chooser || ''} onChange={(v) => { if (v !== (state.chooser || '')) onChange({ ...state, chooser: v }); }} accentColor="#b76e00" />
             {state.chooser === 'self' && state.zone === 'hand' && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（手札は持ち主が選ぶ）</span>}
-            {state.chooser === 'owner' && state.zone !== 'hand' && state.zone !== 'hand_security' && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（発揮した側が選ぶ）</span>}
+            {state.chooser === 'owner' && state.zone !== 'hand' && !state.zone.includes('+') && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（発揮した側が選ぶ）</span>}
           </span>
         ))}
-        {state.zone === 'hand_security' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 手札とセキュリティを合わせて選ぶ破棄はまだ動きません</div>}
+        {state.zone.includes('+') && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 複数の場所を合わせて選ぶ破棄はまだ動きません</div>}
+        {state.who === 'both' && !state.zone.includes('+') && state.zone !== 'hand' && state.zone !== 'deck' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: お互い</div>}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
           <ButtonGroup options={[{ code: 'one', label: '1体' }, { code: 'all', label: '全て（それぞれから）' }, { code: 'pool', label: '体を決めずに合わせて選ぶ' }]}
             value={state.holders} onChange={(v) => { if (v && v !== state.holders) onChange({ ...state, holders: v }); }} accentColor="#b76e00" />

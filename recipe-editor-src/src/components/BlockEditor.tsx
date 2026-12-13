@@ -8696,16 +8696,19 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     onClick={() => {
                       if (isDiscardActive) { changeEffectAction(''); return; } // もう1回押すと解除
                       { const _bd = bundleAlts.find((x) => x.a.action === 'discard'); if (_bd) { removeAltAction(_bd.i); return; } }
+                      // 効果1が「できない」（デッキに戻らない等）なら、破棄も「できない」（重ねられているカードは破棄されない＝cant_discard）として
+                      // 複数選択に足す（12/13 BT27-090: 本当に破棄する bundle で保存されていた）
+                      if (!isEditingAlt && DOABLE_TO_CANT_LIVE['discard'] && (selectedSet.length > 0 && !!CANT_TO_DOABLE_LIVE[block.action || ''])) { toggleCantAction('discard'); return; }
                       if (addSeparateEffect('discard', '')) return;
                       updateEffect({ action: 'discard', target: '', value: '', valueMode: undefined, fromZones: [],
                         targetFilter: effectTargetFilter.filter((p) => !['cond_target_evo_source', 'cond_target_stack', 'cond_face_down', 'cond_face_up'].includes(p.base)) });
                     }}
                     style={{
                       padding: '3px 9px', borderRadius: 5,
-                      border: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? '2px solid #b76e00' : '1px solid #bbb',
-                      background: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? '#b76e00' : '#f5f5f5',
-                      color: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? '#fff' : '#333',
-                      fontWeight: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? 'bold' : 'normal',
+                      border: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard') || (selectedSet.includes('discard') && !!CANT_TO_DOABLE_LIVE[block.action || ''])) ? '2px solid #b76e00' : '1px solid #bbb',
+                      background: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard') || (selectedSet.includes('discard') && !!CANT_TO_DOABLE_LIVE[block.action || ''])) ? '#b76e00' : '#f5f5f5',
+                      color: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard') || (selectedSet.includes('discard') && !!CANT_TO_DOABLE_LIVE[block.action || ''])) ? '#fff' : '#333',
+                      fontWeight: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard') || (selectedSet.includes('discard') && !!CANT_TO_DOABLE_LIVE[block.action || ''])) ? 'bold' : 'normal',
                       cursor: 'pointer', fontSize: 11,
                     }}
                   >

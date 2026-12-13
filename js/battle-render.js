@@ -609,6 +609,7 @@ function setupFieldLinkDrag(el, slotIdx, card) {
       const dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.hypot(dx, dy) < 14) return;
       if (-dx > 20 && -dx > Math.abs(dy)) { active = false; return; } // 左スワイプ＝アクションメニュー
+      if (dy < -12 && -dy > Math.abs(dx)) { active = false; return; } // 上へ＝アタック（12/13）
       startDrag(t.clientX, t.clientY);
     }
     if (e.cancelable) e.preventDefault();
@@ -625,6 +626,7 @@ function setupFieldLinkDrag(el, slotIdx, card) {
       if (!dragging) {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
         if (Date.now() - t0 > 380) { active = false; return; } // 長押しメニューが開く
+        { const dx = ev.clientX - sx, dy = ev.clientY - sy; if (!(window._tutorialRunner && window._tutorialRunner.active) && dy < -8 && -dy > Math.abs(dx)) { active = false; return; } } // 上へ＝アタック（12/13）
         startDrag(ev.clientX, ev.clientY);
         // 長押しメニューを開かせない
         el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
@@ -648,7 +650,92 @@ function setupFieldLinkDrag(el, slotIdx, card) {
 let _longpressSlotIdx = null;
 let _wasAlreadySuspended = false;
 
+// 12/13 ユーザー指定のアタックの操作（チュートリアル中は従来の「左スワイプ／長押し→メニュー」）:
+//   スマホ: 長押し→上へスライドでレストして矢印で対象を選ぶ。離した所が対象でなければアタックしない。長押しして離すと効果のメニュー
+//   PC: 上へドラッグでレストして矢印で対象を選ぶ。長押しで効果のメニュー
+//   アタックできないデジモンは、スライド・ドラッグしても矢印を出さない
+function _canAttackNow(c) {
+  if (!c || bs.phase !== 'main' || !bs.isPlayerTurn) return false;
+  if (window._isAttackInProgress && window._isAttackInProgress()) return false;
+  if (!(c.type === 'デジモン' || c.type === 'デュアル')) return false;
+  const rush = !!((c._permEffects && c._permEffects.rush) || (c.buffs && c.buffs.some(b => b.type === 'keyword_rush')));
+  if (c.summonedThisTurn && !rush) return false;
+  return !(c.cantAttack || c.cantRest || c.suspended);
+}
+function _setupAttackGesture(el, slotIdx) {
+  const LP_MS = 350;
+  let sx = 0, sy = 0, lpTimer = null, armed = false, started = false, moved = false, menuShown = false;
+  const cur = () => bs.player.battleArea[slotIdx];
+  const isUp = (dx, dy) => dy < -12 && -dy > Math.abs(dx);
+  const openMenu = () => {
+    const c = cur(); if (!c || bs.phase !== 'main' || !bs.isPlayerTurn) return;
+    if (window._isAttackInProgress && window._isAttackInProgress()) return;
+    menuShown = true;
+    _wasAlreadySuspended = c.suspended;
+    _longpressSlotIdx = slotIdx;
+    showLongpressMenu(c, slotIdx, el, { noAttack: true });
+  };
+  // 矢印を出す（カードを横向き＝レストに見せる。実際のレストはアタックを宣言したとき）
+  const beginAttack = () => {
+    const c = cur();
+    if (!_canAttackNow(c)) return false;
+    started = true;
+    el.style.transition = 'transform 0.15s ease';
+    el.style.transform = 'rotate(90deg) scale(0.92)';
+    startAttackModeUI(slotIdx, { drag: true, onDragCancel: () => { el.style.transform = ''; } });
+    return true;
+  };
+  const reset = () => { clearTimeout(lpTimer); lpTimer = null; armed = false; moved = false; el.style.boxShadow = ''; };
+  // タッチ
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; started = false; menuShown = false; reset();
+    if (bs.phase !== 'main' || !bs.isPlayerTurn) return;
+    lpTimer = setTimeout(() => {
+      lpTimer = null; armed = true;
+      el.style.boxShadow = '0 0 14px #00fbff';
+      try { navigator.vibrate && navigator.vibrate(15); } catch (_) {}
+    }, LP_MS);
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const t = e.touches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
+    if (started) { if (e.cancelable) e.preventDefault(); return; }
+    // 上へスライドしたらすぐアタック（長押しは要らない。12/13 ユーザー指定）
+    if (isUp(dx, dy) && _canAttackNow(cur())) { if (e.cancelable) e.preventDefault(); reset(); beginAttack(); return; }
+    if (!armed) { if (Math.hypot(dx, dy) > 10) reset(); return; } // 長押しの前に横へ動かした＝スクロール等
+    if (e.cancelable) e.preventDefault();
+    if (Math.hypot(dx, dy) > 12) moved = true;
+    if (isUp(dx, dy)) { el.style.boxShadow = ''; if (!beginAttack()) armed = false; }
+  }, { passive: false });
+  el.addEventListener('touchend', (e) => {
+    const wasArmed = armed && !started && !moved;
+    reset();
+    // 長押しして離した: メニューを出す（続けて来る click で詳細やメニューの外押しにならないよう止める）
+    if (wasArmed) { if (e.cancelable) e.preventDefault(); openMenu(); }
+  });
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('dragstart', (e) => e.preventDefault());
+  // マウス
+  el.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    sx = e.clientX; sy = e.clientY; started = false; menuShown = false;
+    if (bs.phase !== 'main' || !bs.isPlayerTurn) return;
+    lpTimer = setTimeout(() => { lpTimer = null; if (!started) openMenu(); }, 400);
+    const onMove = (ev) => {
+      if (started || menuShown) return;
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (Math.hypot(dx, dy) > 8) { clearTimeout(lpTimer); lpTimer = null; }
+      if (isUp(dx, dy)) { done(); beginAttack(); }
+      else if (Math.hypot(dx, dy) > 30) done();
+    };
+    const done = () => { clearTimeout(lpTimer); lpTimer = null; document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', done); };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', done);
+  });
+}
+
 function setupLongpress(el, slotIdx, card) {
+  if (!(window._tutorialRunner && window._tutorialRunner.active)) { _setupAttackGesture(el, slotIdx); return; }
   let lpt = null, touchStartX = 0, touchStartY = 0, swiped = false;
 
   function triggerMenu() {
@@ -675,7 +762,8 @@ function setupLongpress(el, slotIdx, card) {
   });
 }
 
-function showLongpressMenu(card, slotIdx, el) {
+function showLongpressMenu(card, slotIdx, el, mopts) {
+  const _noAtk = !!(mopts && mopts.noAttack);
   const menu = document.getElementById('longpress-action-menu');
   const btns = document.getElementById('longpress-action-buttons');
   const backdrop = document.getElementById('longpress-backdrop');
@@ -689,7 +777,7 @@ function showLongpressMenu(card, slotIdx, el) {
     || (card.buffs && card.buffs.some(b => b.type === 'keyword_rush'))
   );
   const notSick = !card.summonedThisTurn || hasRushFlag;
-  if (canAtk && notSick) {
+  if (canAtk && notSick && !_noAtk) {
     if (card.cantAttack || card.cantRest) {
       html += '<button class="lp-action-btn lp-atk-btn" disabled style="opacity:0.3;cursor:not-allowed;">⚔ アタック不可</button>';
     } else if (_wasAlreadySuspended) {
@@ -922,6 +1010,7 @@ function startAttackModeUI(slotIdx, opts) {
       }
     }
     if (!resolved) {
+      if (typeof opts.onDragCancel === 'function') { try { opts.onDragCancel(); } catch (_) {} }
       if (_fromEffect) { renderAll(); if (opts.onCancel) opts.onCancel(); return; }
       renderAll();
     }
@@ -938,6 +1027,25 @@ function startAttackModeUI(slotIdx, opts) {
     resolveTarget(e.clientX, e.clientY);
   }
 
+  // 指・マウスを押したまま始めたアタック（_setupAttackGesture）: 指のイベントは押した要素に届き続けるので document で受ける。
+  // 離した所で決める（クリックでは決めない）
+  if (opts.drag) {
+    const dMove = (e) => onMove(e);
+    const dEnd = (e) => {
+      document.removeEventListener('touchmove', dMove, { passive: false });
+      document.removeEventListener('touchend', dEnd, true);
+      document.removeEventListener('mousemove', dMove, true);
+      document.removeEventListener('mouseup', dEnd, true);
+      const t = e.changedTouches ? e.changedTouches[0] : e;
+      cleanup();
+      resolveTarget(t.clientX, t.clientY);
+    };
+    document.addEventListener('touchmove', dMove, { passive: false });
+    document.addEventListener('touchend', dEnd, true);
+    document.addEventListener('mousemove', dMove, true);
+    document.addEventListener('mouseup', dEnd, true);
+    return;
+  }
   const _attach = () => {
     inputLayer.addEventListener('mousemove', onMove);
     inputLayer.addEventListener('touchmove', onMove, { passive: false });

@@ -8394,16 +8394,16 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {/* レストせず: 即時アタックを実行せず、対象に「アタックしてもレストしない」
                           永続フラグだけを付与する（旧attack_without_restアクションの後継）。
-                          チェック時は即時アタック用の「アタック対象」欄が無意味になるため隠す */}
+                          今はチェックしてもアタックする（エンジンは印を付けてから通常どおりアタック）ので、下の欄は常に出す */}
                       <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', fontWeight: 'normal' }}>
                         <input
                           type="checkbox"
                           checked={effectOptions.includes('without_rest')}
-                          onChange={(e) => updateEffect({ options: e.target.checked ? ['without_rest'] : [] })}
+                          onChange={(e) => updateEffect({ options: swapOpts(effectOptions, ['without_rest'], e.target.checked ? 'without_rest' : '') })}
                         />
-                        レストせず（レストせずアタックできるようにするだけで、即時アタックはしない）
+                        レストせず（アタックしてもレストしない。アタック対象などはそのまま選べる）
                       </label>
-                      {!effectOptions.includes('without_rest') && (
+                      {true && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, fontWeight: 'normal' }}>
                           <input
                             type="checkbox"
@@ -8413,7 +8413,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           アクティブ状態の相手のデジモンにもアタックできる（options: allow_active）
                         </label>
                       )}
-                      {!effectOptions.includes('without_rest') && (
+                      {true && (
                         <div style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 4, padding: 6 }}>
                           <ConditionsHybridEditor
                             conditions={(isEditingAlt ? editingAlt!.attackTargetFilter : block.attackTargetFilter) || []}
@@ -8428,7 +8428,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           />
                         </div>
                       )}
-                      {!effectOptions.includes('without_rest') && (
+                      {true && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ fontSize: 11, color: '#666' }}>アタック対象:</span>
                           <ButtonGroup

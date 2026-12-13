@@ -1085,3 +1085,10 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   html:has(#battle-screen.active), body:has(#battle-screen.active) { overflow: hidden !important; height: 100%; }
   #battle-screen.active { min-height: 0 !important; height: 100vh; height: 100dvh; overflow: hidden; }
 }
+/* スマホ横向き: メモリーゲージを少し大きく（12/13）。横幅は行に収まる分まで */
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #battle-screen .m-cell, html.is-fullscreen #battle-screen .m-cell {
+    width: min(26px, calc((100vw - 330px) / 21)) !important; height: 24px !important; font-size: 11px !important;
+  }
+  #battle-screen .m-cell.m-zero { font-size: 12px !important; }
+}

@@ -10142,7 +10142,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     </div>
                   )}
                 </div>
-                {(_edState ? !!_edState.zone : (!eHideCount || showEffectPosition || showEffectFace || eStackSubCond || (eCurTgt.l2 === 'security' && !effectHasDeckPositionFlag))) && (
+                {(_edState ? !!_edState.zone : (!eHideCount || showEffectPosition || showEffectFace || eStackSubCond || eCurTgt.l2 === 'security')) && (
                   <div className="field" style={{ background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
                     {_edState ? <><EffectDiscardPicker state={_edState} onChange={setEdState} part="right" />{effectBlindJsx}</> : (<>
                     {!eHideCount && (
@@ -10161,9 +10161,10 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         showEffectPositionはeffectIsDiscardActive判定によりsecurity_trash系では
                         falseになるためここでの表示と重複しない）。それ以外のアクションでは
                         targetFilterのcond_target_stackへ保存する（⚠エンジン未対応・要実装）。
-                        「デッキに戻す」等hasDeckPosition持ちのアクションはアクション欄側で
-                        独自の位置/裏表を持つため、ここでは除外する（二重表示防止） */}
-                    {eCurTgt.l2 === 'security' && !effectIsPlaceActive && !effectHasDeckPositionFlag && (() => {
+                        「デッキに戻す」等hasDeckPosition持ちのアクションも表示する（戻し先の上/下はアクション欄。12/13） */}
+                    {/* 「デッキに戻す」等（hasDeckPosition）も、どのセキュリティを戻すか（上/下/選んで/上か下）はここで選ぶ。
+                        戻し先（デッキの上/下）はアクション欄の「📍 アクションにかかる位置」なので、見出しを「セキュリティの位置」に変える */}
+                    {eCurTgt.l2 === 'security' && !effectIsPlaceActive && (() => {
                       const eIsSecurityTrash = (getActionVariant(effectAction || '')?.base || effectAction) === 'security_trash';
                       const eSecStackCond = effectTargetFilter.find((c) => c.base === 'cond_target_stack');
                       const currentPos = eIsSecurityTrash
@@ -10190,11 +10191,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       return (
                         <>
                           <div style={{ marginTop: 6 }}>
-                            <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 位置</div>
+                            <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>{effectHasDeckPositionFlag ? '📍 セキュリティの位置（どのカードを）' : '📍 位置'}</div>
                             <ButtonGroup
                               options={eIsSecurityTrash
                                 ? [{ code: '', label: '指定なし' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]
-                                : [{ code: '', label: '指定なし' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }, { code: 'select', label: '選んで' }]}
+                                : [{ code: '', label: '指定なし' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }, { code: 'select', label: '選んで' }, { code: 'both', label: '上か下' }]}
                               value={currentPos}
                               onChange={setPos}
                               accentColor="#b76e00"
@@ -10631,9 +10632,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       以前は📥場所パネル側でtarget:'own_security'を初期値にしていたが、この対象欄と
                       書き込みが競合し位置選択後に場所/位置の表示が消える不具合があったため、
                       位置はこちらの対象欄に一本化した（誰の・どの位置のセキュリティかをここで完結できる）。
-                      「デッキに戻す」等hasDeckPosition持ちのアクションはアクション欄側で独自の
-                      位置/裏表を持つため、ここでは除外する（二重表示防止） */}
-                  {curTgt.l2 === 'security' && !effectIsPlaceActive && !effectHasDeckPositionFlag && (() => {
+                      「デッキに戻す」等hasDeckPosition持ちのアクションも表示する（戻し先の上/下はアクション欄。12/13） */}
+                  {/* 「デッキに戻す」等（hasDeckPosition）も、どのセキュリティを戻すかはここで選ぶ（戻し先の上/下はアクション欄） */}
+                  {curTgt.l2 === 'security' && !effectIsPlaceActive && (() => {
                     const isSecurityTrash = (getActionVariant(block.action || '')?.base || block.action) === 'security_trash';
                     const secStackCond = targetFilter.find((c) => c.base === 'cond_target_stack');
                     const currentPos = isSecurityTrash
@@ -10662,11 +10663,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     return (
                       <>
                         <div style={{ marginTop: 4 }}>
-                          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 位置</div>
+                          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>{effectHasDeckPositionFlag ? '📍 セキュリティの位置（どのカードを）' : '📍 位置'}</div>
                           <ButtonGroup
                             options={isSecurityTrash
                               ? [{ code: '', label: '指定なし' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]
-                              : [{ code: '', label: '指定なし' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }, { code: 'select', label: '選んで' }]}
+                              : [{ code: '', label: '指定なし' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }, { code: 'select', label: '選んで' }, { code: 'both', label: '上か下' }]}
                             value={currentPos}
                             onChange={setPos}
                             accentColor="#b76e00"

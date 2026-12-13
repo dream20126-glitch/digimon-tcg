@@ -609,7 +609,7 @@ function setupFieldLinkDrag(el, slotIdx, card) {
       const dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.hypot(dx, dy) < 14) return;
       if (-dx > 20 && -dx > Math.abs(dy)) { active = false; return; } // 左スワイプ＝アクションメニュー
-      if (dy < -12 && -dy > Math.abs(dx)) { active = false; return; } // 上へ＝アタック（12/13）
+      if (dy < -12 && -dy > Math.abs(dx) * 0.4) { active = false; return; } // 上へ＝アタック（12/13）
       startDrag(t.clientX, t.clientY);
     }
     if (e.cancelable) e.preventDefault();
@@ -626,7 +626,7 @@ function setupFieldLinkDrag(el, slotIdx, card) {
       if (!dragging) {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
         if (Date.now() - t0 > 380) { active = false; return; } // 長押しメニューが開く
-        { const dx = ev.clientX - sx, dy = ev.clientY - sy; if (!(window._tutorialRunner && window._tutorialRunner.active) && dy < -8 && -dy > Math.abs(dx)) { active = false; return; } } // 上へ＝アタック（12/13）
+        { const dx = ev.clientX - sx, dy = ev.clientY - sy; if (!(window._tutorialRunner && window._tutorialRunner.active) && dy < -8 && -dy > Math.abs(dx) * 0.4) { active = false; return; } } // 上へ＝アタック（12/13）
         startDrag(ev.clientX, ev.clientY);
         // 長押しメニューを開かせない
         el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
@@ -666,7 +666,8 @@ function _setupAttackGesture(el, slotIdx) {
   const LP_MS = 350;
   let sx = 0, sy = 0, lpTimer = null, armed = false, started = false, moved = false, menuShown = false;
   const cur = () => bs.player.battleArea[slotIdx];
-  const isUp = (dx, dy) => dy < -12 && -dy > Math.abs(dx);
+  // 上・右斜め上・左斜め上（真横から約22度より上）。セキュリティを狙って斜めにスライドしても反応する（12/13）
+  const isUp = (dx, dy) => dy < -12 && -dy > Math.abs(dx) * 0.4;
   const openMenu = () => {
     const c = cur(); if (!c || bs.phase !== 'main' || !bs.isPlayerTurn) return;
     if (window._isAttackInProgress && window._isAttackInProgress()) return;
@@ -2337,7 +2338,7 @@ function _placeBattleTools() {
   // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
   { const sc = document.getElementById('battle-screen'); if (sc) sc.classList.toggle('pc-hand', !tut && _isPcHand()); }
   // 設定メニューの一番下に版（スマホで新しい版が読み込まれているかの確認用）
-  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/13-2（上スライドでアタック）'; m.appendChild(v); } }
+  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/13-3（上・斜め上スライドでアタック）'; m.appendChild(v); } }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }

@@ -983,54 +983,80 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 }
 
 /* =========================================================
-   12/13 4回目: 盤面のカードをなるべく大きく（スマホ横向き）
-   - カードの高さを画面の高さから決める（800x360 で 45px → 118px）
-   - テイマーはバトルエリアと同じ行の右側、相手の名前は上端に重ねる、セキュリティの数字と重ねたセキュリティを小さく
-   - 自分のデッキ（大きめ）とトラッシュ（小さめ）は TURN END の下に縦並び
-   - 自分の名前は一番下の行の真ん中に、相手の名前と同じ形で（スマホ・PC 共通）
+   12/13 5回目: スマホ横向きの盤面（スクロールしない・ターンプレイヤー側を大きく）
+   - 画面の高さを「相手の盤面・メモリー・自分の盤面・一番下の行」で分け、スクロールしない
+   - ターンプレイヤー側の盤面を大きく（ターンが替わると入れ替わる。.turn-ai は battle-render.js が付ける）
+   - カードの大きさはその盤面の高さから決める（container query の cqh）。テイマーエリアは下の段のまま
+   - デッキ・トラッシュは PC と同じくらいの大きさ。自分は TURN END の下に縦並び、相手は左下に横並び
+   - らせん（楕円のリング）と紋章はメモリーの行を中心に置く
    ========================================================= */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
-  #battle-screen {
-    --card-h: clamp(36px, calc(50vh - 62px), 150px);
-    --card-w: calc(var(--card-h) * 0.72);
-    --sub-h: clamp(30px, 10vh, 64px);
+  #battle-screen .battle-wrap {
+    display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
+  }
+  #battle-screen .battle-wrap > * { flex: none; }
+  #battle-screen .battle-zone { min-height: 0; container-type: size; transition: flex-grow 0.45s ease; }
+  #battle-screen .ai-zone { flex: 1 1 0 !important; padding-top: 22px; }
+  #battle-screen .player-zone { flex: 1.3 1 0 !important; }
+  #battle-screen.turn-ai .ai-zone { flex-grow: 1.3 !important; }
+  #battle-screen.turn-ai .player-zone { flex-grow: 1 !important; }
+  /* 盤面の高さからカードの大きさを決める（バトルエリア＋下のテイマー段が収まる大きさ） */
+  #battle-screen .battle-zone {
+    --sub-h: clamp(24px, 24cqh, 56px);
     --sub-w: calc(var(--sub-h) * 0.72);
+    --card-h: clamp(34px, calc(100cqh - var(--sub-h) - 26px), 110px);
+    --card-w: calc(var(--card-h) * 0.72);
   }
-  /* テイマーはバトルエリアと同じ行の右側 */
-  #battle-screen .battle-zone div:has(> div > #pl-tamer-row),
-  #battle-screen .battle-zone div:has(> div > #ai-tamer-row) { display: flex; align-items: flex-start; gap: 6px; }
-  #battle-screen .battle-zone div:has(> div > #pl-tamer-row) > .scroll-wrap,
-  #battle-screen .battle-zone div:has(> div > #ai-tamer-row) > .scroll-wrap { flex: 1; min-width: 0; }
+  #battle-screen .ai-zone { --card-h: clamp(34px, calc(100cqh - var(--sub-h) - 26px), 110px); }
+  #battle-screen .scroll-wrap[data-scroll-target$="battle-row"] { padding: 2px 6px; }
   #battle-screen .battle-zone div:has(> #ai-tamer-row),
-  #battle-screen .battle-zone div:has(> #pl-tamer-row) {
-    margin-top: 0 !important; padding: 2px !important; border-top: none !important; flex-shrink: 0;
-    min-width: calc(var(--sub-w) + 4px); min-height: calc(var(--sub-h) + 4px); align-self: stretch;
-  }
-  #battle-screen .player-zone div:has(> #pl-tamer-row) { margin-top: 20px !important;
-  }
-  #ai-tamer-row, #pl-tamer-row { flex-wrap: nowrap !important; min-height: 0 !important; }
-  /* 相手の名前は上端に重ねる（行を取らない） */
-  #battle-screen .ai-zone { padding-top: 22px; }
+  #battle-screen .battle-zone div:has(> #pl-tamer-row) { margin-top: 2px !important; padding-top: 1px !important; border-top: none !important; }
+  #ai-tamer-row, #pl-tamer-row { min-height: var(--sub-h) !important; flex-wrap: nowrap !important; }
+  /* 相手の名前は上端に重ねる（行を取らない）。AIのボタンは小さく */
   #opponent-name-label { position: absolute; top: 0; left: 50%; transform: translateX(-50%); margin: 0 !important; z-index: 5; }
   .ai-tool-btns { top: 2px; }
   .ai-tool-btns button { font-size: 10px !important; padding: 2px 8px !important; }
-  /* セキュリティの枚数を小さく（その分 育成エリアを大きく） */
+  /* セキュリティ: 数字を小さく。重ねたセキュリティと育成エリアは盤面の高さに合わせる */
   #battle-screen #pl-sec-count, #battle-screen #ai-sec-count { width: 22px !important; height: 19px !important; font-size: 10px !important; }
-  #battle-screen .iku-slot { width: calc(var(--sub-w) * 1.15); height: calc(var(--sub-h) * 1.15); }
-  #pl-sec-area, #ai-sec-area { zoom: 0.85; }
   #battle-screen .zone-label:has(> #pl-sec-count), #battle-screen .zone-label:has(> #ai-sec-count) { line-height: 0; }
-  /* 自分のデッキ（大きめ・スリーブが見える）とトラッシュ（小さめ）は TURN END の下に縦並び */
-  #battle-screen .player-zone > div:first-of-type { align-items: flex-start !important; }
-  #battle-screen .player-zone div:has(> div > #pl-deck-img) { flex-direction: column !important; align-items: center !important; padding-top: 18px; }
-  #pl-deck-img, #ai-deck-img { width: calc(var(--card-w) * 0.55) !important; height: calc(var(--card-h) * 0.55) !important; }
-  #battle-screen [onclick^="showTrash"] { width: calc(var(--sub-w) * 0.8) !important; height: calc(var(--sub-h) * 0.8) !important; }
-  /* 広げた手札は場のカードより少し小さく（盤面が大きくなったので） */
-  #battle-screen.hand-open .h-card { width: calc(var(--card-w) * 0.85); height: calc(var(--card-h) * 0.85); margin-left: calc(var(--card-w) * -0.2) !important; }
-  /* 相手のデッキとトラッシュは左の列の下に横並び */
-  #battle-screen .ai-zone > div:has(> div > #ai-deck-img) { align-items: stretch !important; }
-  #battle-screen .ai-zone div:has(> #ai-deck-img) { flex-direction: row !important; align-items: flex-end !important; justify-content: flex-start; }
+  #pl-sec-area, #ai-sec-area { zoom: 0.8; }
+  #battle-screen .iku-slot { height: clamp(24px, calc(100cqh - 82px), 64px); width: calc(clamp(24px, calc(100cqh - 82px), 64px) * 0.72); }
+  /* デッキ・トラッシュ（PC と同じくらい） */
+  #pl-deck-img, #ai-deck-img { width: 40px !important; height: 56px !important; }
+  #battle-screen [onclick^="showTrash"] { width: 28px !important; height: 38px !important; position: relative; }
+  #battle-screen .player-zone > div:first-of-type,
+  #battle-screen .ai-zone > div:first-of-type { align-items: stretch !important; height: 100%; }
+  #battle-screen .player-zone div:has(> div > #pl-deck-img) { flex-direction: column !important; align-items: center !important; justify-content: flex-start; padding-top: 18px; }
+  #battle-screen .ai-zone div:has(> #ai-deck-img) { flex-direction: row !important; align-items: flex-end !important; justify-content: flex-end; }
+  /* 育成フェイズの「何もしない」ボタンは画面の真ん中に */
+  #breed-action-bar {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 950;
+    background: transparent !important; border: none !important; padding: 0 !important; width: auto;
+  }
+  #breed-action-bar .a-btn { width: auto !important; padding: 8px 22px; box-shadow: 0 0 18px rgba(0, 251, 255, 0.6); }
+  /* らせん（楕円のリング）と紋章: メモリーの行を中心に */
+  #battle-screen .battle-wrap::before, #battle-screen .battle-wrap::after { display: none; }
+  #battle-screen .memory-wrap::before {
+    content: ''; position: absolute; left: -14%; right: -14%; top: 50%; height: 64vh; transform: translateY(-50%);
+    border-radius: 50%; border: 1.5px solid transparent;
+    background: linear-gradient(180deg, rgba(255, 0, 251, 0.7), rgba(0, 251, 255, 0.7)) border-box;
+    -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
+    filter: drop-shadow(0 0 6px rgba(0, 251, 255, 0.5)); pointer-events: none; z-index: -1;
+  }
+  #battle-screen .memory-wrap::after {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 60vh; height: 60vh; transform: translate(-50%, -50%);
+    border-radius: 50%; pointer-events: none; z-index: -1;
+    background:
+      radial-gradient(circle, transparent 38%, rgba(0, 251, 255, 0.12) 38.5%, transparent 40%),
+      radial-gradient(circle, transparent 58%, rgba(255, 0, 251, 0.09) 58.5%, transparent 60.5%),
+      radial-gradient(circle, transparent 78%, rgba(0, 251, 255, 0.07) 78.5%, transparent 80.5%);
+  }
+  #battle-screen .phase-bar { padding-right: 90px; }
+  /* 広げた手札は場のカードくらい（自分の盤面のカードの大きさ） */
+  #battle-screen.hand-open .h-card { width: 66px; height: 92px; margin-left: -14px !important; }
 }
-/* 自分の名前: 一番下の行の真ん中に「見習いテイマー」と同じ形で */
+/* 自分の名前: 一番下の行の真ん中に「見習いテイマー」と同じ形で（スマホ・PC 共通） */
 #battle-screen .phase-bar { position: relative; }
 #battle-screen .phase-bar .my-name-ribbon {
   position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);

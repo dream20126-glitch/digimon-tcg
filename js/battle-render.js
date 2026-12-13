@@ -293,6 +293,8 @@ export function renderAll(force) {
     return;
   }
   _placeBattleTools();
+  // ターンプレイヤー側の盤面を大きく（スマホ横向き。css/battle.css の .turn-ai）
+  try { const _sc = document.getElementById('battle-screen'); if (_sc) _sc.classList.toggle('turn-ai', !bs.isPlayerTurn); } catch (_) {}
   // 「ターン終了」ボタンは自分のターンだけ押せる（相手のターンは押せない見た目にする。12/10）
   try { const _eb = document.querySelector('#battle-screen .a-btn-end'); if (_eb) _eb.disabled = !bs.isPlayerTurn || !!bs._turnPassed; } catch (_) {}
   // 対象選択中は再描画しない（UIが壊れるため）

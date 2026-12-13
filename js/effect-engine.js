@@ -6113,15 +6113,22 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     document.removeEventListener('click', onSelect, true);
     document.removeEventListener('touchend', onSelect, true);
 
+    // 12/13 ユーザー指定: カード詳細と同じく画像なし・効果だけを画面右上に出し、「決定」「戻る」で答える（盤面は見えるまま）。
+    // チュートリアル中は従来の全画面（はい/いいえ）のまま（説明文・スポットライトがこの形に依存している）
+    const _tcPanel = !(typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active);
     const overlay = document.createElement('div');
     overlay.id = '_target-confirm-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:65000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+    overlay.style.cssText = _tcPanel
+      ? 'position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:65000;display:flex;align-items:flex-start;justify-content:flex-end;padding:8px;box-sizing:border-box;'
+      : 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:65000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
 
     const box = document.createElement('div');
-    box.style.cssText = 'background:#0a0a0a;border:1px solid '+borderColor+';border-radius:12px;padding:20px;max-width:320px;width:100%;text-align:center;';
+    box.style.cssText = _tcPanel
+      ? 'background:rgba(10,10,10,0.96);border:1px solid '+borderColor+';border-radius:10px;padding:12px;width:min(340px, calc(100vw - 16px));box-sizing:border-box;max-height:calc(100vh - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;box-shadow:0 0 18px rgba(0,0,0,0.6);'
+      : 'background:#0a0a0a;border:1px solid '+borderColor+';border-radius:12px;padding:20px;max-width:320px;width:100%;text-align:center;';
 
-    // カード画像
-    const imgSrc = card ? (card.imgSrc || getCardImageUrl(card) || card.imageUrl || '') : '';
+    // カード画像（右上パネルでは出さない）
+    const imgSrc = (card && !_tcPanel) ? (card.imgSrc || getCardImageUrl(card) || card.imageUrl || '') : '';
     const _pc = (card.playCost != null) ? card.playCost : (card.cost != null ? card.cost : null);
     let _statsHtml = 'Lv.'+(card.level||'?')+' ／ DP:'+(card.dp||'?')+' ／ 登場コスト:'+(_pc != null ? _pc : '—');
     // 特徴（特徴指定の進化・効果の対象確認でよく参照するため）
@@ -6160,7 +6167,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
       + '<div style="text-align:left;max-height:55vh;overflow-y:auto;">' + _stack.map((s, i) => {
         // 裏向きのカードは持ち主（自分）の画面でだけ中身を見られる（相手のデジモンなら伏せる）
         if (s._faceDown && (targetSide === 'ai' || (_isBoth && (idx < 100 || (idx >= 200 && idx < 300))))) return '<div style="padding:8px 0;border-top:1px solid #222;color:#888;font-size:12px;">' + (i + 1) + '. 裏向きのカード</div>';
-        const _sImg = s.imgSrc || getCardImageUrl(s) || s.imageUrl || '';
+        const _sImg = _tcPanel ? '' : (s.imgSrc || getCardImageUrl(s) || s.imageUrl || '');
         const _sEff = (s.evoSourceEffect && s.evoSourceEffect !== 'なし') ? s.evoSourceEffect : '（進化元効果なし）';
         return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #222;">'
           + (_sImg ? '<img src="' + _sImg + '" style="width:56px;border-radius:4px;flex:none;">' : '')
@@ -6169,7 +6176,12 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
           + '<div style="color:#aaa;">' + _esc(_sEff) + '</div></div></div>';
       }).join('') + '</div>';
     // 確認ボタン（どちらの画面からでも選べる）
-    const confirmHtml = '<div style="color:'+borderColor+';font-size:14px;font-weight:bold;margin:16px 0 12px;">このカードでいいですか？</div>'
+    const confirmHtml = _tcPanel
+      ? '<div style="display:flex;gap:10px;justify-content:center;margin-top:12px;">'
+        + '<button id="_target-yes" data-tc="yes" style="background:'+borderColor+';color:#000;border:none;padding:10px 28px;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;">決定</button>'
+        + '<button id="_target-no" data-tc="no" style="background:#333;color:#fff;border:1px solid #666;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer;">戻る</button>'
+        + '</div>'
+      : '<div style="color:'+borderColor+';font-size:14px;font-weight:bold;margin:16px 0 12px;">このカードでいいですか？</div>'
       + '<div style="display:flex;gap:10px;justify-content:center;">'
       + '<button id="_target-yes" data-tc="yes" style="background:'+borderColor+';color:#000;border:none;padding:10px 28px;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;">はい</button>'
       + '<button id="_target-no" data-tc="no" style="background:#333;color:#fff;border:1px solid #666;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer;">いいえ</button>'
@@ -6177,7 +6189,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     const smallBtn = (act, label) => '<button data-tc="' + act + '" style="background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">' + label + '</button>';
     const render = (view) => {
       if (view === 'evo') {
-        box.innerHTML = evoHtml + '<div style="margin-top:12px;">' + smallBtn('back', '← 戻る') + '</div>' + confirmHtml;
+        box.innerHTML = evoHtml + '<div style="margin-top:12px;">' + smallBtn('back', _tcPanel ? '← 本体の効果に戻る' : '← 戻る') + '</div>' + confirmHtml;
       } else {
         box.innerHTML = mainHtml + (_stack.length > 0 ? '<div style="margin-top:4px;">' + smallBtn('evo', '進化元を確認する（' + _stack.length + '枚）') + '</div>' : '') + confirmHtml;
       }

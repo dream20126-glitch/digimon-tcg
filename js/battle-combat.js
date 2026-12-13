@@ -5762,10 +5762,16 @@ function showBlockerConfirm(card, onYes, onNo) {
   const borderColor = '#00fbff';
   const overlay = document.createElement('div');
   overlay.id = '_blocker-confirm-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:65000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+  // 12/13: 対象選択の確認（showTargetConfirm）と同じく、画像なし・効果だけを右上に出し「決定」「戻る」で答える。チュートリアル中は従来の形
+  const _tcPanel = !(window._tutorialRunner && window._tutorialRunner.active);
+  overlay.style.cssText = _tcPanel
+    ? 'position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:65000;display:flex;align-items:flex-start;justify-content:flex-end;padding:8px;box-sizing:border-box;'
+    : 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:65000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
   const box = document.createElement('div');
-  box.style.cssText = 'background:#0a0a0a;border:1px solid ' + borderColor + ';border-radius:12px;padding:20px;max-width:320px;width:100%;text-align:center;';
-  const imgSrc = card ? (card.imgSrc || cardImg(card) || card.imageUrl || '') : '';
+  box.style.cssText = _tcPanel
+    ? 'background:rgba(10,10,10,0.96);border:1px solid ' + borderColor + ';border-radius:10px;padding:12px;width:min(340px, calc(100vw - 16px));box-sizing:border-box;max-height:calc(100vh - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;box-shadow:0 0 18px rgba(0,0,0,0.6);'
+    : 'background:#0a0a0a;border:1px solid ' + borderColor + ';border-radius:12px;padding:20px;max-width:320px;width:100%;text-align:center;';
+  const imgSrc = (card && !_tcPanel) ? (card.imgSrc || cardImg(card) || card.imageUrl || '') : '';
   const _pc = (card.playCost != null) ? card.playCost : (card.cost != null ? card.cost : null);
   let _statsHtml = 'Lv.' + (card.level || '?') + ' ／ DP:' + (card.dp || '?') + ' ／ 登場コスト:' + (_pc != null ? _pc : '—');
   const _feat = String(card.feature || '').trim();
@@ -5787,10 +5793,10 @@ function showBlockerConfirm(card, onYes, onNo) {
     box.innerHTML += '<div style="font-size:11px;color:#aaa;line-height:1.7;margin-bottom:10px;text-align:left;background:#0a0a0a;padding:10px;border-radius:6px;border:1px solid #222;">'
       + '<div style="color:#ffaa00;font-size:10px;margin-bottom:4px;font-weight:bold;">' + _evoSourceEffectLabel(card) + '</div>' + card.evoSourceEffect + '</div>';
   }
-  box.innerHTML += '<div style="color:' + borderColor + ';font-size:14px;font-weight:bold;margin:16px 0 12px;">🛡 このデジモンでブロックしますか？</div>'
+  box.innerHTML += '<div style="color:' + borderColor + ';font-size:14px;font-weight:bold;margin:16px 0 12px;text-align:center;">🛡 このデジモンでブロックしますか？</div>'
     + '<div style="display:flex;gap:10px;justify-content:center;">'
-    + '<button id="_blocker-yes" style="background:' + borderColor + ';color:#000;border:none;padding:10px 28px;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;">はい</button>'
-    + '<button id="_blocker-no" style="background:#333;color:#fff;border:1px solid #666;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer;">いいえ</button>'
+    + '<button id="_blocker-yes" style="background:' + borderColor + ';color:#000;border:none;padding:10px 28px;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;">' + (_tcPanel ? '決定' : 'はい') + '</button>'
+    + '<button id="_blocker-no" style="background:#333;color:#fff;border:1px solid #666;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer;">' + (_tcPanel ? '戻る' : 'いいえ') + '</button>'
     + '</div>';
   overlay.appendChild(box);
   document.body.appendChild(overlay);

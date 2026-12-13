@@ -273,6 +273,7 @@ function renderMulliganPreview(animate) {
     </div>`;
     // タップでカード詳細
     div.onclick = ((idx) => () => { if (window.showBCD) window.showBCD(idx, 'mulliganHand'); })(i);
+    if (window.bindBCDHover) window.bindBCDHover(div, ((idx) => () => window.showBCD && window.showBCD(idx, 'mulliganHand'))(i));
     div.style.cursor = 'pointer';
     if (animate) { div.style.animation = `mulliganDeal 0.4s ease ${i * 0.15}s forwards`; setTimeout(() => { try { window._sfx && window._sfx('draw'); } catch (_) {} }, i * 150); } // 配る「シュッ」（js/audio.js）
     else { div.style.opacity = '1'; const inner = div.querySelector('.mulligan-card-inner'); if (inner) inner.style.transform = 'rotateY(180deg)'; }

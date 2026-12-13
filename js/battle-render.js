@@ -356,7 +356,7 @@ function renderSecurity() {
           const inner = !faceUp ? backHtml
             : (fSrc ? `<img src="${fSrc}" title="${c.name || ''}（表向き）" style="width:100%;height:100%;object-fit:cover;border-radius:2px;outline:1px solid #ffaa00;">`
               : `<div style="font-size:6px;color:#ffaa00;line-height:1.1;overflow:hidden;height:100%;">${c.name || ''}</div>`);
-          const click = faceUp ? ` onclick="event.stopPropagation();showFaceUpSecurity('${side}',${i})"` : '';
+          const click = faceUp ? ` onclick="event.stopPropagation();showFaceUpSecurity('${side}',${i})" onmouseenter="window._bcdHoverOpen&&_bcdHoverOpen(()=>showFaceUpSecurity('${side}',${i}))" onmouseleave="window._bcdHoverLeave&&_bcdHoverLeave()"` : '';
           return `<div class="sec-card ${side === 'ai' ? 'ai-sec' : 'pl-sec'}" style="position:absolute;top:${i * 10}px;left:0;width:36px;height:28px;${faceUp ? 'cursor:pointer;' : ''}"${click}>${inner}</div>`;
         }).join('') + '</div>';
     } else {
@@ -500,6 +500,8 @@ function renderBattleRows() {
           const idx = i;
           return () => window.showBCD && window.showBCD(idx, isPlayer ? 'plBattle' : 'aiBattle');
         })();
+        // PC: カーソルを合わせると右上に効果
+        bindBCDHover(sl, ((idx) => () => showBCD(idx, isPlayer ? 'plBattle' : 'aiBattle'))(i));
 
         // プレイヤーのデジモン → 長押し/スワイプでアクションメニュー
         if (isPlayer && (card.type === 'デジモン' || card.type === 'デュアル')) {
@@ -1143,6 +1145,7 @@ function renderTamerRows() {
       }
 
       sl.onclick = () => window.showBCD && window.showBCD(card, isPlayer ? 'plTamer' : 'aiTamer');
+      bindBCDHover(sl, () => showBCD(card, isPlayer ? 'plTamer' : 'aiTamer'));
 
       // プレイヤーテイマー → 長押し/スワイプで効果発動メニュー
       // （効果でバトルエリアに置かれたオプション（place_in_battle_area）は【メイン】を再使用できないので出さない）
@@ -1255,9 +1258,11 @@ function renderIkusei() {
       if (isPlayer) {
         // プレイヤー側: ドラッグで移動（移動可否はdoIkuMove内判定）+ 長押しでカード詳細
         attachIkuDrag(iku);
+        bindBCDHover(iku, () => showBCD(null, 'plIkusei'));
       } else {
         // AI側: タップでカード詳細
         iku.onclick = () => { if (window.showBCD) window.showBCD(null, 'aiIkusei'); };
+        bindBCDHover(iku, () => showBCD(null, 'aiIkusei'));
       }
     } else {
       if (isPlayer) iku._ikuDragAttached = false;
@@ -1455,6 +1460,7 @@ export function renderHand() {
       renderHand();
       if (window.showBCD) window.showBCD(idx, 'hand');
     })(c, i);
+    bindBCDHover(el, ((idx) => () => showBCD(idx, 'hand'))(i));
 
     el.draggable = false;
     el.addEventListener('dragstart', e => e.preventDefault());
@@ -1799,6 +1805,8 @@ export function showBCD(idxOrCard, source) {
   if (!bcd) return;
   // 相手のデッキオープンの観戦画面（z-index 65000）の上に出す（相手が手札に加えたカードの詳細を開いたとき、後ろに隠れていた）
   bcd.style.zIndex = source === 'remoteReveal' ? '67000' : '50000';
+  // 右上パネル（画像なし・効果だけ）で出す。チュートリアル中は従来の全画面
+  const _bcdPanelMode = !(window._tutorialRunner && window._tutorialRunner.active);
 
   document.getElementById('bcd-img').src = cardImg(card);
   // パラレル（〇〇_P1）の「_P1」は見分け用なので、見せるカードNoは通常のカードと同じにする
@@ -1883,7 +1891,7 @@ export function showBCD(idxOrCard, source) {
   const _hasMainEff = !!(card.effect && card.effect !== 'なし');
   if (!window._bcdOpen) window._bcdOpen = { effect: true, evo: false };
   const _tutOpen = !!(window._tutorialRunner && window._tutorialRunner.active);
-  const _secOpen = (key) => _tutOpen || (key === 'evo' && !_hasMainEff) || !!window._bcdOpen[key];
+  const _secOpen = (key) => _tutOpen || _bcdPanelMode || (key === 'evo' && !_hasMainEff) || !!window._bcdOpen[key];
   const _collapsible = (key, label, color, body) => {
     const open = _secOpen(key);
     return '<div class="bcd-sec-head" data-key="' + key + '" style="display:flex;align-items:center;gap:6px;color:' + color + ';font-size:10px;font-weight:bold;cursor:pointer;user-select:none;' + (open ? 'margin-bottom:4px;' : '') + '">'
@@ -1951,7 +1959,7 @@ export function showBCD(idxOrCard, source) {
   const _fdTag = '<span style="color:#888;font-size:10px;font-weight:normal;">（裏向き・自分だけ確認できます）</span>';
   if (source !== 'trash' && card.stack && card.stack.length > 0) {
     const _n = card.stack.length;
-    if (_tutOn || !_evoView) {
+    if (_tutOn || _bcdPanelMode || !_evoView) {
       let stackHtml = '<div id="bcd-evo-source-stack">';
       card.stack.forEach((s, i) => {
         const idForDom = card.stack.length - 1 - i; // 一番下=0, 直前=N-1
@@ -2003,7 +2011,7 @@ export function showBCD(idxOrCard, source) {
     _linkViewHtml = '<div style="color:#00fbff;font-weight:bold;font-size:14px;margin-bottom:4px;">「' + _esc(card.name) + '」のリンクカード</div>'
       + '<div style="color:#888;font-size:11px;margin-bottom:10px;">' + _linked.length + '枚</div>'
       + '<div id="bcd-linked-list" style="text-align:left;">' + _linked.map((l, i) => {
-        const lImg = cardImg(l);
+        const lImg = _bcdPanelMode ? '' : cardImg(l);
         const lEff = String(l.evoSourceEffect || '').trim();
         const hasEff = lEff && lEff !== 'なし';
         return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #222;">'
@@ -2074,6 +2082,7 @@ export function showBCD(idxOrCard, source) {
   }
 
   document.body.appendChild(bcd);
+  _applyBCDLayout(bcd, _bcdPanelMode);
   bcd.style.display = 'flex';
   // 縦に長い内容でも上から見られるように、開くたびに一番上へ
   bcd.scrollTop = 0;
@@ -2085,6 +2094,93 @@ export function showBCD(idxOrCard, source) {
     // 割り込みトリガー（on_card_detail_open ブロックを発火）
     try { window._tutorialRunner.checkInterrupt('on_card_detail_open'); } catch (e) {}
   }
+}
+
+// ===== カード詳細の「右上パネル」表示（12/13 ユーザー指定） =====
+// 画像なしで効果だけを画面右上に出す。PC（マウス）はカードにカーソルを合わせると出て、外すと消える。
+// スマホはカードをタップすると出て、詳細以外の場所をタップすると閉じる（盤面の操作はそのまま効く）。
+// チュートリアル中は従来の全画面の詳細（スポットライト・「閉じる」待ちがこの形に依存している）
+let _bcdModalCss = null;     // 全画面表示のときの style（チュートリアル用に戻す）
+let _bcdModalBoxCss = null;
+let _bcdHideTimer = null;
+function _bcdIsHoverDevice() {
+  try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); } catch (_) { return false; }
+}
+function _applyBCDLayout(bcd, panel) {
+  const box = bcd.firstElementChild;
+  if (_bcdModalCss === null) { _bcdModalCss = bcd.style.cssText; _bcdModalBoxCss = box ? box.style.cssText : ''; }
+  const img = document.getElementById('bcd-img');
+  const closeBtn = document.getElementById('bcd-close-btn');
+  const z = bcd.style.zIndex || '50000';
+  if (!panel) {
+    bcd.style.cssText = _bcdModalCss;
+    bcd.style.zIndex = z;
+    bcd.style.display = 'none';
+    if (box) box.style.cssText = _bcdModalBoxCss;
+    if (img) img.style.display = '';
+    if (closeBtn) closeBtn.style.display = '';
+    bcd.dataset.panel = '';
+    return;
+  }
+  bcd.style.cssText = 'display:none; position:fixed; top:8px; right:8px; left:auto; bottom:auto; z-index:' + z + ';'
+    + ' width:min(340px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow-y:auto; -webkit-overflow-scrolling:touch;'
+    + ' background:transparent; padding:0; align-items:flex-start; justify-content:flex-end;';
+  if (box) box.style.cssText = 'background:rgba(10,10,10,0.96); border:1px solid var(--main-cyan); border-radius:10px; padding:12px;'
+    + ' width:100%; box-sizing:border-box; text-align:left; box-shadow:0 0 18px rgba(0,251,255,0.35);';
+  if (img) img.style.display = 'none';
+  if (closeBtn) closeBtn.style.display = 'none';
+  bcd.dataset.panel = '1';
+  // PC: パネルの上にカーソルがある間は消さない（進化元等を読む・押すため）
+  bcd.onmouseenter = () => { if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; } };
+  bcd.onmouseleave = () => _bcdScheduleHide();
+}
+function _bcdScheduleHide() {
+  if (_bcdHideTimer) clearTimeout(_bcdHideTimer);
+  _bcdHideTimer = setTimeout(() => {
+    _bcdHideTimer = null;
+    const bcd = document.getElementById('b-card-detail');
+    if (bcd && bcd.dataset.panel === '1' && bcd.style.display !== 'none') closeBCD();
+  }, 250);
+}
+// PC: カードにカーソルを合わせたら open() で詳細を出す（スマホでは何もしない。タップは各カードの onclick）。
+// 再描画で同じ要素に何度も付けても重ならないよう onmouseenter/onmouseleave に入れる
+export function bindBCDHover(el, open) {
+  if (!el || !_bcdIsHoverDevice()) return;
+  el.onmouseenter = () => {
+    if (window._tutorialRunner && window._tutorialRunner.active) return;
+    if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
+    try { open(); } catch (e) { console.error('[bcd hover]', e); }
+  };
+  el.onmouseleave = () => {
+    const bcd = document.getElementById('b-card-detail');
+    if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
+  };
+}
+// HTML の文字列で作るカード（セキュリティ・トラッシュ）用
+window.bindBCDHover = (el, open) => bindBCDHover(el, open);
+window._bcdHoverOpen = function (open) {
+  if (!_bcdIsHoverDevice() || (window._tutorialRunner && window._tutorialRunner.active)) return;
+  if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
+  try { open(); } catch (e) { console.error('[bcd hover]', e); }
+};
+window._bcdHoverLeave = function () {
+  const bcd = document.getElementById('b-card-detail');
+  if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
+};
+window._bcdHoverTrash = function (side, idx) {
+  const isPlayer = (side === 'player' || side === 'pl');
+  const card = (isPlayer ? bs.player.trash : bs.ai.trash)[idx];
+  if (card) window._bcdHoverOpen(() => showBCD(card, 'trash'));
+};
+// スマホ等: 詳細（右上パネル）以外の場所を押したら閉じる。押した先の操作（カードを選ぶ等）はそのまま効く。
+// 別のカードを押したときは、そのカードの onclick でまた開く
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => {
+    const bcd = document.getElementById('b-card-detail');
+    if (!bcd || bcd.dataset.panel !== '1' || bcd.style.display === 'none') return;
+    if (bcd.contains(e.target)) return;
+    closeBCD();
+  }, true);
 }
 
 export function closeBCD() {
@@ -2121,7 +2217,7 @@ export function showTrash(side) {
       const zoneBtn = (canZoneMain && canUseZoneMainEffect(c, 'player', bs, 'trash'))
         ? `<button class="menu-btn" style="font-size:8px;padding:2px 4px;margin-top:3px;width:100%;" onclick="event.stopPropagation();useTrashZoneEffect(${i})">⚡ 効果を使う</button>`
         : '';
-      return `<div id="trash-card-${i}" data-card-no="${c.cardNo || ''}" data-card-name="${c.name || ''}" style="text-align:center;cursor:pointer;padding:3px;border:2px solid transparent;border-radius:6px;transition:all 0.2s;" onclick="selectTrashCard('${side}',${i})" onmouseover="this.style.transform='translateY(-3px)';this.style.boxShadow='0 4px 12px rgba(0,251,255,0.3)'" onmouseout="this.style.transform='';this.style.boxShadow=''">
+      return `<div id="trash-card-${i}" data-card-no="${c.cardNo || ''}" data-card-name="${c.name || ''}" style="text-align:center;cursor:pointer;padding:3px;border:2px solid transparent;border-radius:6px;transition:all 0.2s;" onclick="selectTrashCard('${side}',${i})" onmouseenter="window._bcdHoverTrash&&_bcdHoverTrash('${side}',${i})" onmouseleave="window._bcdHoverLeave&&_bcdHoverLeave()" onmouseover="this.style.transform='translateY(-3px)';this.style.boxShadow='0 4px 12px rgba(0,251,255,0.3)'" onmouseout="this.style.transform='';this.style.boxShadow=''">
         ${src ? `<img src="${src}" style="width:100%;border-radius:4px;">` : `<div style="height:60px;background:#111;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:7px;color:#aaa;">${c.name}</div>`}
         <div style="font-size:7px;color:#888;margin-top:2px;">${c.name}</div>
         ${zoneBtn}

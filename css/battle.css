@@ -960,3 +960,5 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 /* デッキの上の📚見出しも消す（12/13 ユーザー指定） */
 #battle-screen .zone-label:has(+ #ai-deck-img),
 #battle-screen .zone-label:has(+ div > #pl-deck-img) { display: none !important; }
+/* 相手の「手札・タマ・トラッシュ」の枚数は左上に（12/13 ユーザー指定） */
+#battle-screen .opp-info-row { left: 8px; right: auto; justify-content: flex-start; }

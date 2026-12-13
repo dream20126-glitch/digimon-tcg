@@ -952,3 +952,6 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 #pl-trash-count, #ai-trash-count { font-size: 0 !important; }
 #pl-trash-count::before, #ai-trash-count::before { content: '🗑'; font-size: 18px; filter: saturate(0.6); }
 #battle-screen .zone-label:has(+ [onclick^="showTrash"]) { display: none !important; }
+/* デッキの上の📚見出しも消す（12/13 ユーザー指定） */
+#battle-screen .zone-label:has(+ #ai-deck-img),
+#battle-screen .zone-label:has(+ div > #pl-deck-img) { display: none !important; }

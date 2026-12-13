@@ -1218,5 +1218,5 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-name { text-align: left; }
 @media (min-width: 641px) and (min-height: 541px) {
   #battle-screen .battle-zone { --card-h: clamp(56px, calc((100cqh - var(--sub-h) - 50px) / 2), 150px); }
   #battle-screen .ai-zone { --card-h: clamp(56px, calc((100cqh - var(--sub-h) - 64px) / 2), 150px); }
-  #battle-screen #pl-battle-row, #battle-screen #ai-battle-row { flex-wrap: wrap !important; align-content: center; justify-content: center; row-gap: 4px; overflow: visible !important; }
+  #battle-screen #pl-battle-row, #battle-screen #ai-battle-row { flex-wrap: wrap !important; align-content: center; justify-content: center; row-gap: 4px; overflow: visible !important; min-height: calc(var(--card-h) * 2 + 4px); }
 }

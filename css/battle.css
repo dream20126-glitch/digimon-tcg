@@ -1107,3 +1107,14 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen.active { position: fixed !important; inset: 0; height: auto !important; min-height: 0 !important; }
   #battle-screen.active .battle-wrap { height: 100% !important; max-height: 100%; }
 }
+/* 効果を発動するかの確認: 画像は出さず効果だけ（スマホ・PC 共通。チュートリアル中は従来どおり）。画面に収める。12/13 */
+body:not(.tutorial-spotlight-mode) #effect-confirm-img { display: none !important; }
+#effect-confirm-overlay { padding: 8px !important; }
+#effect-confirm-panel { max-height: calc(100% - 16px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+@media (max-height: 540px) {
+  #effect-confirm-panel { padding: 12px 14px !important; max-width: min(420px, 92vw) !important; }
+  #effect-confirm-name { font-size: 13px !important; margin-bottom: 4px !important; }
+  #effect-confirm-text { font-size: 11px !important; line-height: 1.55 !important; margin-bottom: 8px !important; padding: 8px !important; }
+  #effect-confirm-question { font-size: 12px !important; margin-bottom: 8px !important; }
+  #effect-confirm-yes, #effect-confirm-no { padding: 8px !important; }
+}

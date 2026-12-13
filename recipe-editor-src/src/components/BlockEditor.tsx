@@ -5348,7 +5348,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
       const autoCant = !!a && a.target === 'same_target' && !a.thenBreak && !!CANT_TO_DOABLE_LIVE[a.action || ''];
       if (!a || a.thenBreak || !(a.bundle || autoCant)) break;
       // 効果1が対象を取らない（ドロー等）のに対象が要る効果（破棄等）は、効果1にまとめず効果2のタブに出す（対象を選べるように）
-      if (bundleNeedsOwnTarget(block.action, a.action)) break;
+      // ただし効果1にまとめた破棄（bundle）は、効果1の中に破棄の選び方を出すのでタブにしない（「1ドローし、手札1枚を破棄」）
+      if (bundleNeedsOwnTarget(block.action, a.action) && !(a.bundle && a.action === 'discard')) break;
       k++;
     }
     return k;
@@ -8104,10 +8105,12 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           // （「1ドローし、手札1枚を破棄する」でドローを先に選んだら破棄が上書きしていた）。対象は足した効果で選ぶ
           function addSeparateEffect(action: string, target: string): boolean {
             if (isEditingAlt || !block.action || block.action === action || bundleBlocked) return false;
-            const na: AltAction = { action, value: '', target, conditions: [], options: [], fromZones: [] };
+            // 破棄: 他のボタンと同じように効果1にまとめ（bundle）、破棄の選び方は効果1の中に出す
+            const _inline = action === 'discard';
+            const na: AltAction = { action, value: '', target, conditions: [], options: [], fromZones: [], ...(_inline ? { bundle: true } : {}) };
             const next = [...altActions.slice(0, leadBundleCount), na, ...altActions.slice(leadBundleCount)];
             onChange({ ...block, altActions: next, altActionsOp: 'and' });
-            setEditingEffect(leadBundleCount + 1);
+            if (!_inline) setEditingEffect(leadBundleCount + 1);
             return true;
           }
           // 処理したら true（false なら従来の単一選択/できないの処理に任せる）
@@ -8641,16 +8644,17 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     type="button"
                     onClick={() => {
                       if (isDiscardActive) { changeEffectAction(''); return; } // もう1回押すと解除
+                      { const _bd = bundleAlts.find((x) => x.a.action === 'discard'); if (_bd) { removeAltAction(_bd.i); return; } }
                       if (addSeparateEffect('discard', '')) return;
                       updateEffect({ action: 'discard', target: '', value: '', valueMode: undefined, fromZones: [],
                         targetFilter: effectTargetFilter.filter((p) => !['cond_target_evo_source', 'cond_target_stack', 'cond_face_down', 'cond_face_up'].includes(p.base)) });
                     }}
                     style={{
                       padding: '3px 9px', borderRadius: 5,
-                      border: isDiscardActive ? '2px solid #b76e00' : '1px solid #bbb',
-                      background: isDiscardActive ? '#b76e00' : '#f5f5f5',
-                      color: isDiscardActive ? '#fff' : '#333',
-                      fontWeight: isDiscardActive ? 'bold' : 'normal',
+                      border: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? '2px solid #b76e00' : '1px solid #bbb',
+                      background: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? '#b76e00' : '#f5f5f5',
+                      color: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? '#fff' : '#333',
+                      fontWeight: (isDiscardActive || bundleAlts.some((x) => x.a.action === 'discard')) ? 'bold' : 'normal',
                       cursor: 'pointer', fontSize: 11,
                     }}
                   >
@@ -9074,9 +9078,28 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     // 値を参照で決める・条件を付けるため。12/13 ユーザー指摘）
                     return !!ac && !CANT_TO_DOABLE_LIVE[ac] && ac !== 'cant_attack_block' && ac !== 'immune_effects';
                   });
-                  if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && settingsFollowers.length === 0) return null;
+                  // 効果1にまとめた破棄: 破棄の選び方（どこから・誰の・枚数）をここに出す
+                  const discardRows = isEditingAlt ? [] : bundleAlts.filter((x) => x.a.action === 'discard');
+                  if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && settingsFollowers.length === 0 && discardRows.length === 0) return null;
                   return (
                     <div style={{ marginTop: 6 }}>
+                      {discardRows.map((x) => {
+                        const src: EffDiscardLike = { action: 'discard', target: x.a.target || '', value: x.a.value, valueMode: x.a.valueMode, targetFilter: x.a.targetFilter || [], fromZones: x.a.fromZones || [] };
+                        const st = parseEffectDiscard(src);
+                        const set = (ns: EffDiscardState) => updateAltAction(x.i, composeEffectDiscard(src, ns));
+                        return (
+                          <div key={'bd' + x.i} style={{ border: '1px solid #e0b070', background: '#fffaf0', borderRadius: 6, padding: 6, marginBottom: 6 }}>
+                            <div style={{ fontSize: 11, fontWeight: 'bold', color: '#b76e00', marginBottom: 4 }}>🗑 破棄（{labelOf(block.action || '')}の後に行う）</div>
+                            {st ? (<>
+                              <EffectDiscardPicker state={st} onChange={set} part="left"
+                                types={discardTypesOf(x.a.targetFilter || [])} onTypesChange={(t) => updateAltAction(x.i, { targetFilter: withDiscardTypes(x.a.targetFilter || [], t) })} />
+                              <div style={{ marginTop: 4 }}><EffectDiscardPicker state={st} onChange={set} part="right" /></div>
+                            </>) : (
+                              <span style={{ fontSize: 11, color: '#946200' }}>この破棄はここでは編集できない書き方です</span>
+                            )}
+                          </div>
+                        );
+                      })}
                       {chipCodes.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 }}>
                           {chipCodes.map((c) => (

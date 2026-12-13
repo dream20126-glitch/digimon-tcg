@@ -949,8 +949,13 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 
 /* トラッシュの箱は枚数ではなくゴミ箱マークだけ（枚数は「トラッシュ:N」の表示にある。12/13 ユーザー指定）。
    枚数の要素（#pl-trash-count / #ai-trash-count）は JS が書き込むので残して文字だけ隠す。箱の上の小さな🗑見出しも消す */
-#pl-trash-count, #ai-trash-count { font-size: 0 !important; }
-#pl-trash-count::before, #ai-trash-count::before { content: '🗑'; font-size: 18px; filter: saturate(0.6); }
+/* css/theme-battle.css（後から読む）の font-size:13px !important に勝つよう #battle-screen を付ける */
+#battle-screen #pl-trash-count, #battle-screen #ai-trash-count,
+#battle-screen.side-p2 #pl-trash-count, #battle-screen.side-p2 #ai-trash-count { font-size: 0 !important; line-height: 1; }
+#battle-screen #pl-trash-count::before, #battle-screen #ai-trash-count::before { content: '🗑'; font-size: 18px; filter: saturate(0.6); }
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #battle-screen #pl-trash-count::before, #battle-screen #ai-trash-count::before { font-size: 14px; }
+}
 #battle-screen .zone-label:has(+ [onclick^="showTrash"]) { display: none !important; }
 /* デッキの上の📚見出しも消す（12/13 ユーザー指定） */
 #battle-screen .zone-label:has(+ #ai-deck-img),

@@ -115,6 +115,9 @@ export interface EffectBlock {
   // アクションの値の数え方（対象数と同じ）: 'all'=全て / 'exact'=完全一致 / 'up_to'=〜まで / 'until'=〜になるまで。
   // 未指定=指定なし。JSONでは step.value_mode（旧 value_up_to:true は 'up_to' として読む）。⚠ エンジン未実装
   valueMode?: 'all' | 'exact' | 'up_to' | 'until';
+  // 見ないで選ぶ（「相手の手札を見ないで〜」）: 対象のカードを選ぶのは効果を発動した側で、中身を見ずに選ぶ。
+  // JSON: step.blind_pick:true。⚠ エンジン未実装
+  blindPick?: boolean;
   // 対象に「このデジモン」も加える（「このデジモン/テイマー」＝このデジモンか自分のテイマー。P-153）。
   // target は残りの候補（own_tamer:1 等）。JSONでは step.or_self:true。⚠ エンジン未実装
   orSelf?: boolean;
@@ -538,6 +541,8 @@ export interface AltAction {
   displayText?: string;
   // アクションの値の数え方（EffectBlock.valueMode と同じ）。JSONでは value_mode。⚠ エンジン未実装
   valueMode?: 'all' | 'exact' | 'up_to' | 'until';
+  // 見ないで選ぶ（EffectBlock.blindPick と同じ）。JSONでは blind_pick
+  blindPick?: boolean;
   // 対象に「このデジモン」も加える（EffectBlock.orSelf と同じ）。JSONでは or_self
   orSelf?: boolean;
   // トークンを登場させる体数（EffectBlock.tokenCount と同じ）。JSONでは token_count
@@ -907,6 +912,9 @@ export interface CostStep {
   // 進化元の対象が自分/相手/他のとき、デジモンかテイマー（テイマーの下）か。JSON: evo_source_card_type（未指定=区別しない）
   // 値の数え方（EffectBlock.valueMode と同じ。「2枚までを〜することで」＝'up_to'）。JSON: cost[].value_mode
   valueMode?: 'all' | 'exact' | 'up_to' | 'until';
+  // 見ないで選ぶ（「相手の手札が7枚になるように見ないでデッキの下に戻すことで」BT27-035）。
+  // 選ぶのは効果を発動した側。JSON: cost[].blind_pick:true（⚠ エンジン未実装）
+  blindPick?: boolean;
   evoSourceCardType?: 'digimon' | 'tamer';
   // 進化元の対象が「このデジモン」以外のとき: どのカードの進化元か（「自分の『ラグナモン』の進化元」等）。JSON: evo_holder_filter
   evoHolderFilter?: ConditionPair[];

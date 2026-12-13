@@ -356,6 +356,7 @@ function buildCostArray(costs: CostStep[] | undefined): any[] | undefined {
     if (c.ignoreEvolveCondition) cs.ignore_evolve_condition = true;
     // 値の数え方（「2枚までを〜することで」＝up_to）
     if (c.valueMode) cs.value_mode = c.valueMode;
+    if (c.blindPick) cs.blind_pick = true;
     // コスト対象の取得元エリア (1件→string / 2件以上→array + from_op)
     if (Array.isArray(c.fromZones) && c.fromZones.length > 0) {
       const cz = c.fromZones.filter((z) => !!z);
@@ -482,6 +483,7 @@ function parseCostArray(rawCost: any): CostStep[] {
       evoSourceOwner: c?.evo_source_owner === 'self' || c?.evo_source_owner === 'other' ? c.evo_source_owner : undefined,
       evoSourceCardType: c?.evo_source_card_type === 'digimon' || c?.evo_source_card_type === 'tamer' ? c.evo_source_card_type : undefined,
       valueMode: parseValueMode(c),
+      blindPick: c?.blind_pick === true ? true : undefined,
       ...evoHolderFieldsOf(c),
       linkedOwner: c?.linked_owner === 'self' || c?.linked_owner === 'other' ? c.linked_owner : undefined,
       options: Array.isArray(c?.options) ? c.options.slice() : undefined,
@@ -608,6 +610,7 @@ function altActionToStepObject(a: AltAction, keywordDict?: DictEntry[]): any {
   if (Array.isArray(a.options) && a.options.length > 0) out.options = a.options.slice();
   // 効果2以降の効果発動ポップアップの表示テキスト（効果1とは別に、その効果に進むときに出す）
   if (a.valueMode) out.value_mode = a.valueMode;
+  if (a.blindPick) out.blind_pick = true;
   if (a.orSelf) out.or_self = true;
   if (a.tokenCount && a.tokenCount > 1) out.token_count = a.tokenCount;
   if (a.evolveInto === 'self_card') out.evolve_into = 'self_card';
@@ -2099,6 +2102,7 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
   else if (b.counter) step.counter = true;
   if (b.perCostCard) step.per_cost_card = true;
   if (b.valueMode) step.value_mode = b.valueMode;
+  if (b.blindPick) step.blind_pick = true;
   if (b.orSelf) step.or_self = true;
   if (b.tokenCount && b.tokenCount > 1) step.token_count = b.tokenCount;
   if (b.evolveInto === 'self_card') step.evolve_into = 'self_card';
@@ -2745,6 +2749,7 @@ function stepObjectToAltActionBase(step: any): AltAction {
     displayText: step?.display_text ? String(step.display_text) : undefined,
     displaySame: step?.display_same ? true : undefined,
     valueMode: parseValueMode(step),
+    blindPick: step?.blind_pick === true ? true : undefined,
     orSelf: step?.or_self === true ? true : undefined,
     tokenCount: Number(step?.token_count) > 1 ? Number(step.token_count) : undefined,
     evolveInto: step?.evolve_into === 'self_card' ? 'self_card' as const : undefined,
@@ -3079,6 +3084,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
     per_cost_card: true,
     value_up_to: true,
     value_mode: true,
+    blind_pick: true,
     or_self: true,
     token_count: true,
     evolve_into: true,
@@ -3232,6 +3238,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
     counter: step?.counter === true ? true : step?.also_counter === true ? 'also' : undefined,
     perCostCard: step?.per_cost_card === true ? true : undefined,
     valueMode: parseValueMode(step),
+    blindPick: step?.blind_pick === true ? true : undefined,
     orSelf: step?.or_self === true ? true : undefined,
     tokenCount: Number(step?.token_count) > 1 ? Number(step.token_count) : undefined,
     evolveInto: step?.evolve_into === 'self_card' ? 'self_card' as const : undefined,
@@ -3413,6 +3420,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
             displayText: a?.display_text ? String(a.display_text) : undefined,
             displaySame: a?.display_same ? true : undefined,
             valueMode: parseValueMode(a),
+            blindPick: a?.blind_pick === true ? true : undefined,
             orSelf: a?.or_self === true ? true : undefined,
             tokenCount: Number(a?.token_count) > 1 ? Number(a.token_count) : undefined,
             evolveInto: a?.evolve_into === 'self_card' ? 'self_card' as const : undefined,

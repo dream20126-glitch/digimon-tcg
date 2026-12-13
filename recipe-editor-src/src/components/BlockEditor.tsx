@@ -103,6 +103,28 @@ function TargetCountField({ suffix, onChange, accentColor = '#b76e00' }: { suffi
   );
 }
 
+// 「見ないで」（相手の手札が7枚になるように見ないでデッキの下に戻す BT27-035）: 選ぶのは効果を発動した側で、中身を見ずに選ぶ。
+// 相手（か両方）の手札が対象のときに出す。JSON は blind_pick:true（効果・コスト共通）
+function blindPickApplies(target: string | undefined, fromZones: string[] | undefined, fromZoneOwner: 'self' | 'opponent' | undefined): boolean {
+  const base = splitStackSuffix((target || '').split(':')[0]).base;
+  const t = TARGET_SEL_CODE_TO_L1L2[base];
+  if (t && t.l2 === 'hand' && (t.l1 === 'opp' || t.l1 === 'both')) return true;
+  return (fromZones || []).includes('hand') && fromZoneOwner !== 'self';
+}
+function BlindPickField({ value, onChange, accentColor = '#b76e00' }: { value: boolean; onChange: (v: boolean) => void; accentColor?: string }) {
+  return (
+    <div style={{ marginTop: 4 }}>
+      <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👁 選び方</div>
+      <ButtonGroup
+        options={[{ code: 'blind', label: '見ないで（効果を発動した側が選ぶ）' }]}
+        value={value ? 'blind' : ''}
+        onChange={() => onChange(!value)} // もう1回押すと解除
+        accentColor={accentColor}
+      />
+    </div>
+  );
+}
+
 // 進化元（重ねられているカード）の対象: 指定なし/自分/相手/他/このデジモン。対象の選び方と同じく、
 // 自分/相手/他のときは「デジモン/テイマー」も選べる。保存は既存の項目の組合せ:
 //   自分 = evoSourceOwner なし + fromZoneOwner:'self' / 相手 = 'other' + 'opponent' /
@@ -2158,6 +2180,9 @@ function CostListEditor({
                       onChange={(v) => updateCost(i, { ...c, target: joinStackSuffix(cTgtBase, cTgtStackPos) + v })}
                     />
                   </div>
+                )}
+                {(c.blindPick || blindPickApplies(c.target, c.fromZones, c.fromZoneOwner)) && (
+                  <BlindPickField value={!!c.blindPick} onChange={(v) => updateCost(i, { ...c, blindPick: v || undefined })} />
                 )}
               </div>
           </>
@@ -5484,6 +5509,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const _edSrc: EffDiscardLike = { action: effectAction, target: effectTarget, value: effectValue, valueMode: isEditingAlt ? editingAlt!.valueMode : block.valueMode, targetFilter: effectTargetFilter, fromZones: effectFromZones };
   const _edState = (!isSpecialEvolveTrigger && effectExtraTargets.length === 0 && !(effectTargetFilterChain && effectTargetFilterChain.length > 0)) ? parseEffectDiscard(_edSrc) : null;
   const setEdState = (s: EffDiscardState) => updateEffect(composeEffectDiscard(_edSrc, s));
+  // 👁 見ないで（効果を発動した側が選ぶ）: 相手（か両方）の手札が対象のとき。🎯対象数の下に出す
+  const effectBlindPick = !!(isEditingAlt ? editingAlt!.blindPick : block.blindPick);
+  const effectBlindJsx = (effectBlindPick || blindPickApplies(effectTarget, effectFromZones, effectFromZoneOwner))
+    ? <BlindPickField value={effectBlindPick} onChange={(v) => updateEffect({ blindPick: v || undefined })} />
+    : null;
   // ルール（デッキオープン等）は編集中の効果のものを出す（効果2以降のデッキオープンでもルールを付けられる。LM-020）
   const effRuleSteps: MiniStep[] = isEditingAlt ? (editingAlt!.rules || []) : ruleSteps;
   const effActionAllowsRules = isEditingAlt
@@ -10114,7 +10144,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                 </div>
                 {(_edState ? !!_edState.zone : (!eHideCount || showEffectPosition || showEffectFace || eStackSubCond || (eCurTgt.l2 === 'security' && !effectHasDeckPositionFlag))) && (
                   <div className="field" style={{ background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
-                    {_edState ? <EffectDiscardPicker state={_edState} onChange={setEdState} part="right" /> : (<>
+                    {_edState ? <><EffectDiscardPicker state={_edState} onChange={setEdState} part="right" />{effectBlindJsx}</> : (<>
                     {!eHideCount && (
                       <>
                         <label style={{ fontWeight: 'bold', color: '#b76e00' }}>🎯 対象数</label>
@@ -10124,6 +10154,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         />
                       </>
                     )}
+                    {effectBlindJsx}
                     {/* 対象＝自分/相手→セキュリティのときは常に「位置」「裏表」を表示する
                         （効果1側の同機構と同じ）。action:'security_trash'系のときはsuffix
                         （_top/_bottom/_select/_all）に位置をエンコードする（エンジン実装済み・
@@ -10576,7 +10607,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               </div>
               {showSecondColumn && (
                 <div className="field" style={{ background: '#fff8e6', padding: 6, borderRadius: 4, border: '1px solid #ffd591' }}>
-                  {_edState ? <EffectDiscardPicker state={_edState} onChange={setEdState} part="right" /> : (<>
+                  {_edState ? <><EffectDiscardPicker state={_edState} onChange={setEdState} part="right" />{effectBlindJsx}</> : (<>
                   {!hideCount && (
                     <>
                       <label style={{ fontWeight: 'bold', color: '#b76e00' }}>
@@ -10591,6 +10622,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       />
                     </>
                   )}
+                  {effectBlindJsx}
                   {/* 対象＝自分/相手→セキュリティのときは常に「位置」「裏表」を表示する。
                       アクションが「セキュリティを破棄」のときは従来通りアクションのsuffix
                       （_top/_bottom/_select/_all）に位置をエンコードする（エンジン実装済み）。

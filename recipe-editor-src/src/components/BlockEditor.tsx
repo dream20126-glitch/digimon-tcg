@@ -9129,6 +9129,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     // 値を参照で決める・条件を付けるため。12/13 ユーザー指摘）
                     return !!ac && !CANT_TO_DOABLE_LIVE[ac] && ac !== 'cant_attack_block' && ac !== 'immune_effects';
                   });
+                  // 「できない」を複数選んでいるとき（効果1にまとめた「できない」）: 2つめ以降も⚙で開いて、対象等を個別に変えられるようにする
+                  // （「手札・デッキに戻らず、重ねられているカードは破棄されない」の破棄だけ対象が違う。12/13 ユーザー指摘）
+                  const cantGear = (!isEditingAlt && isCantMulti) ? altActions.map((a, i) => ({ a, i })).filter((x) => i_lt(x.i) && !!CANT_TO_DOABLE_LIVE[x.a.action || '']) : [];
+                  function i_lt(i: number) { return i < Math.max(leadBundleCount, selectedSet.length - 1); }
+                  if (cantGear.length > 0) settingsFollowers.push(...cantGear.filter((x) => !settingsFollowers.some((y) => y.i === x.i)));
                   // 効果1にまとめた破棄: 破棄の選び方（どこから・誰の・枚数）をここに出す
                   const discardRows = isEditingAlt ? [] : bundleAlts.filter((x) => x.a.action === 'discard');
                   if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && settingsFollowers.length === 0 && discardRows.length === 0) return null;
@@ -9183,8 +9188,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                           <span style={{ color: '#558b2f', fontWeight: 'bold' }}>まとめたアクション:</span>
                           {settingsFollowers.map((x) => (
                             <span key={x.i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', background: '#f1f8e9', border: '1px solid #aed581', borderRadius: 12 }}>
-                              {labelOf(x.a.action || '')}
-                              <button type="button" title="このアクション固有の設定（原因・キーワード等）を開く" onClick={() => setEditingEffect(x.i + 1)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, fontSize: 12 }}>⚙</button>
+                              {CANT_TO_DOABLE_LIVE[x.a.action || ''] ? labelOf(CANT_TO_DOABLE_LIVE[x.a.action || '']) + '（できない）' : labelOf(x.a.action || '')}
+                              <button type="button" title="このアクション固有の設定（対象・原因・キーワード等）を開く" onClick={() => setEditingEffect(x.i + 1)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, fontSize: 12 }}>⚙</button>
                               <button type="button" title="外す" onClick={() => removeAltAction(x.i)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#c62828', fontWeight: 'bold', padding: 0, fontSize: 13, lineHeight: 1 }}>×</button>
                             </span>
                           ))}

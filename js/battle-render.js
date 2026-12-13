@@ -30,6 +30,11 @@ window._setConfirmImg = function (card) {
   const src = card ? cardImg(card) : '';
   el.innerHTML = src ? '<img src="' + src + '" style="width:100%;height:100%;object-fit:cover;">' : '';
   el.style.display = src ? '' : 'none';
+  // 画像の右（名前の下）に Lv・DP・コスト（12/13: 画像は左上・その右に名前と数値・効果は下）
+  let st = document.getElementById('effect-confirm-stats');
+  const nm = document.getElementById('effect-confirm-name');
+  if (!st && nm && nm.parentNode) { st = document.createElement('div'); st.id = 'effect-confirm-stats'; st.style.cssText = 'font-size:11px;color:#9cdfe6;margin:-4px 0 8px;text-align:left;'; nm.parentNode.insertBefore(st, nm.nextSibling); }
+  if (st) { st.textContent = card ? formatCardStats(card) : ''; st.style.display = card ? '' : 'none'; }
 };
 export function cardImg(card) {
   return card.imgSrc || getCardImageUrl(card) || '';

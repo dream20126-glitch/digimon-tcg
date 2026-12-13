@@ -9058,7 +9058,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   // 値や「できない」だけでは済まない固有の設定（キーワード等）を持つもの（BT25-104: デジモンとしても扱う＋キーワード付与）
                   const settingsFollowers = isEditingAlt ? altFollowers : bundleAlts.filter((x) => {
                     const ac = x.a.action || '';
-                    return !!ac && !BUNDLE_NEEDS_VALUE.has(ac) && !BUNDLE_VALUE_ONLY.has(ac) && !CANT_TO_DOABLE_LIVE[ac] && ac !== 'cant_attack_block' && ac !== 'immune_effects';
+                    // 値だけのアクション（DP−・ドロー等）も⚙で開けるようにする（「チェスモン1体ごとに、DP-3000」のように
+                    // 値を参照で決める・条件を付けるため。12/13 ユーザー指摘）
+                    return !!ac && !CANT_TO_DOABLE_LIVE[ac] && ac !== 'cant_attack_block' && ac !== 'immune_effects';
                   });
                   if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && settingsFollowers.length === 0) return null;
                   return (

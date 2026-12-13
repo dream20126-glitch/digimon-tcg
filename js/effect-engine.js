@@ -6124,11 +6124,12 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
 
     const box = document.createElement('div');
     box.style.cssText = _tcPanel
-      ? 'background:rgba(10,10,10,0.96);border:1px solid '+borderColor+';border-radius:10px;padding:8px 8px 0;width:min(270px, calc(100vw - 16px));box-sizing:border-box;max-height:calc((100vh - 16px) / 0.82);overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;box-shadow:0 0 18px rgba(0,0,0,0.6);zoom:0.82;'
+      ? 'background:rgba(10,10,10,0.96);border:1px solid '+borderColor+';border-radius:10px;padding:8px 8px 0;width:min(400px, calc((100vw - 16px) / 0.82));box-sizing:border-box;max-height:calc((100vh - 16px) / 0.82);overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;box-shadow:0 0 18px rgba(0,0,0,0.6);zoom:0.82;'
       : 'background:#0a0a0a;border:1px solid '+borderColor+';border-radius:12px;padding:20px;max-width:320px;width:100%;text-align:center;';
 
     // カード画像（右上パネルでは出さない）
-    const imgSrc = (card && !_tcPanel) ? (card.imgSrc || getCardImageUrl(card) || card.imageUrl || '') : '';
+    // 12/13: 右上パネルでも画像を左に小さく出す（デッキオープンの詳細と同じ形）
+    const imgSrc = card ? (card.imgSrc || getCardImageUrl(card) || card.imageUrl || '') : '';
     const _pc = (card.playCost != null) ? card.playCost : (card.cost != null ? card.cost : null);
     let _statsHtml = 'Lv.'+(card.level||'?')+' ／ DP:'+(card.dp||'?')+' ／ 登場コスト:'+(_pc != null ? _pc : '—');
     // 特徴（特徴指定の進化・効果の対象確認でよく参照するため）
@@ -6147,16 +6148,18 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
     }
     const _esc = (t) => String(t == null ? '' : t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
     // 1) 本体の詳細（画像・ステータス・効果・進化元効果）
-    let mainHtml = (imgSrc ? '<img src="'+imgSrc+'" style="width:160px;border-radius:8px;margin-bottom:12px;border:1px solid '+borderColor+';">' : '')
+    let mainHtml = (imgSrc ? (_tcPanel
+        ? '<img src="'+imgSrc+'" style="float:left;width:72px;border-radius:6px;margin:0 10px 6px 0;border:1px solid '+borderColor+';">'
+        : '<img src="'+imgSrc+'" style="width:160px;border-radius:8px;margin-bottom:12px;border:1px solid '+borderColor+';">') : '')
       + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-bottom:8px;">'+(card.name||'不明')+' ('+String(card.cardNo||'').replace(/_P\d+$/, '')+')</div>'
       + '<div style="font-size:12px;color:'+borderColor+';margin-bottom:10px;line-height:1.5;">'+_statsHtml+'</div>';
     if (card.effect && card.effect !== 'なし') {
-      mainHtml += '<div style="font-size:11px;color:#ddd;line-height:1.7;margin-bottom:10px;text-align:left;background:#111;padding:10px;border-radius:6px;border:1px solid #333;">'
+      mainHtml += '<div style="font-size:11px;color:#ddd;line-height:1.7;margin-bottom:10px;text-align:left;background:#111;padding:10px;border-radius:6px;border:1px solid #333;overflow:hidden;">'
         + '<div style="color:'+borderColor+';font-size:10px;margin-bottom:4px;font-weight:bold;">効果</div>' + card.effect + '</div>';
     }
     // 進化元効果（タイプにより表示ラベルが変わる）
     if (card.evoSourceEffect && card.evoSourceEffect !== 'なし') {
-      mainHtml += '<div style="font-size:11px;color:#aaa;line-height:1.7;margin-bottom:10px;text-align:left;background:#0a0a0a;padding:10px;border-radius:6px;border:1px solid #222;">'
+      mainHtml += '<div style="font-size:11px;color:#aaa;line-height:1.7;margin-bottom:10px;text-align:left;background:#0a0a0a;padding:10px;border-radius:6px;border:1px solid #222;overflow:hidden;">'
         + '<div style="color:#ffaa00;font-size:10px;margin-bottom:4px;font-weight:bold;">' + evoSourceEffectLabel(card) + '</div>' + card.evoSourceEffect + '</div>';
     }
     // 2) 重ねられている進化元（上から順）。縦長にならないよう、本体の詳細とは別の画面にして

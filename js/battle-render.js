@@ -1488,6 +1488,7 @@ export function renderHand() {
         if (!isDragging && (Math.abs(t.clientX - startX) > 10 || Math.abs(t.clientY - startY) > 10)) {
           isDragging = true;
           highlightDropZones(true, card);
+          { const _bsc = document.getElementById('battle-screen'); if (_bsc) _bsc.classList.add('hand-dragging'); } // スマホ横向き: 手札の枠を隠して盤面を見せる
           cardEl.style.position = 'fixed'; cardEl.style.zIndex = '99999';
           cardEl.style.pointerEvents = 'none'; cardEl.style.transform = 'scale(1.1)'; cardEl.style.transition = 'none';
         }
@@ -1495,6 +1496,7 @@ export function renderHand() {
         if (ev.preventDefault) ev.preventDefault();
       }
       function onEnd(ev) {
+        { const _bsc = document.getElementById('battle-screen'); if (_bsc) _bsc.classList.remove('hand-dragging'); }
         const wasDrag = isDragging;
         const t = ev.changedTouches ? ev.changedTouches[0] : ev;
         cardEl.style.position = ''; cardEl.style.zIndex = ''; cardEl.style.left = ''; cardEl.style.top = '';
@@ -1667,6 +1669,7 @@ function updateCounts() {
   set('pl-deck-count', bs.player.deck.length);
   set('ai-deck-count', bs.ai.deck.length);
   set('pl-hand-count', bs.player.hand.length);
+  set('hand-toggle-count', bs.player.hand.length);
   set('pl-tama-count', bs.player.tamaDeck.length);
   set('pl-trash-count', bs.player.trash.length);
   set('pl-trash-count2', bs.player.trash.length);
@@ -2156,6 +2159,17 @@ export function bindBCDHover(el, open) {
     if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
   };
 }
+// スマホ横向き: 右下の「手札」ボタンで手札を開閉する（css/battle.css。縦向き・PC ではボタンも出ず、手札は常に見える）
+window.toggleLandscapeHand = function (force) {
+  const el = document.getElementById('battle-screen');
+  if (!el) return;
+  const open = (typeof force === 'boolean') ? force : !el.classList.contains('hand-open');
+  el.classList.toggle('hand-open', open);
+  if (open && typeof window.updateScrollArrows === 'function') { try { window.updateScrollArrows(); } catch (_) {} }
+};
+// 効果で手札から選ぶときは開いておく（横向きでないときは見た目は変わらない）
+window._landscapeHandOpen = function (open) { window.toggleLandscapeHand(open !== false); };
+
 // HTML の文字列で作るカード（セキュリティ・トラッシュ）用
 window.bindBCDHover = (el, open) => bindBCDHover(el, open);
 window._bcdHoverOpen = function (open) {

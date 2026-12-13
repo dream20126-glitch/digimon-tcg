@@ -127,6 +127,8 @@
       <button class="scroll-arrow scroll-arrow-left" onclick="scrollHand(-1)" aria-label="手札を左へ">◀</button>
       <button class="scroll-arrow scroll-arrow-right" onclick="scrollHand(1)" aria-label="手札を右へ">▶</button>
     </div>
+    <!-- スマホ横向きだけ出る「手札」ボタン（css/battle.css。押すと右下に手札が開く） -->
+    <button type="button" class="hand-toggle-btn" id="hand-toggle-btn" onclick="toggleLandscapeHand()">🂠 手札 <b id="hand-toggle-count">0</b></button>
 
     <!-- ゲートを出るボタン -->
     <div style="text-align:center; padding:6px 0; background:#020202; border-top:1px solid #111;">

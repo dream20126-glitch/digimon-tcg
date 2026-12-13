@@ -6423,6 +6423,8 @@ function _handInPlacePick(candidates, opts) {
   if (!b || !b.player || !Array.isArray(b.player.hand) || !hw) return false;
   if (!Array.isArray(candidates) || candidates.length === 0) return false;
   if (!candidates.every(c => c && b.player.hand.includes(c))) return false;
+  // スマホ横向きでは手札が右下のボタンにしまわれているので開く（battle-render.js toggleLandscapeHand）
+  if (typeof window._landscapeHandOpen === 'function') { try { window._landscapeHandOpen(true); } catch (_) {} }
   const host = hw.closest('.scroll-wrap') || hw;
   const r0 = host.getBoundingClientRect();
   if (!hw.offsetParent || r0.height < 20 || r0.width < 50) return false;
@@ -6696,6 +6698,8 @@ function _boardInPlacePick(candidates, opts) {
   const bRowEl = document.getElementById('pl-battle-row');
   const tRowEl = document.getElementById('pl-tamer-row');
   if (!b || !b.player || !hw || !bRowEl) return false;
+  // スマホ横向き: 手札の候補もあるので手札を開く
+  if (typeof window._landscapeHandOpen === 'function' && Array.isArray(candidates) && candidates.some(c => c && (b.player.hand || []).includes(c))) { try { window._landscapeHandOpen(true); } catch (_) {} }
   if (!Array.isArray(candidates) || candidates.length === 0) return false;
   const P = b.player;
   const zoneOf = (c) => (P.hand || []).includes(c) ? 'hand' : (P.battleArea || []).includes(c) ? 'battle' : (P.tamerArea || []).includes(c) ? 'tamer' : null;

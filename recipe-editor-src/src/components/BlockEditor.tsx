@@ -4640,14 +4640,20 @@ function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: C
 // 左＝どこから・誰の・どのデジモン（＋対象の条件）、右＝位置・裏表・枚数 に置く。
 // 保存の形は今までどおり（discard＋own_hand:N / discard＋opponent:1＋対象の条件「進化元」＋値 / discard＋opp_security:1＋「重ねられているカード」位置 等）。
 // 誰の・どこからが変わらなければ、触った項目だけ書き換える。読み取れない書き方は今までの選び方を出す
-type EffDiscardState = { zone: string; who: string; holders: string; pos: string; face: string; n: number; mode: string; legacy: boolean; poolBySuffix: boolean };
-type EffDiscardLike = { action?: string; target?: string; value?: any; valueMode?: string; targetFilter?: ConditionPair[]; fromZones?: string[] };
+// chooser: 選ぶ人（''＝指定なし／'owner'＝持ち主（「相手は自身の手札を選んで」）／'self'＝効果を発揮した側）→ options の chooser_owner / chooser_self
+type EffDiscardState = { zone: string; who: string; holders: string; pos: string; face: string; n: number; mode: string; legacy: boolean; poolBySuffix: boolean; chooser?: string };
+type EffDiscardLike = { action?: string; target?: string; value?: any; valueMode?: string; targetFilter?: ConditionPair[]; fromZones?: string[]; options?: string[] };
+const _edChooserOf = (opts?: string[]) => ((opts || []).includes('chooser_owner') ? 'owner' : (opts || []).includes('chooser_self') ? 'self' : '');
+const _edWithChooser = (opts: string[] | undefined, c: string) => [...(opts || []).filter((o) => o !== 'chooser_owner' && o !== 'chooser_self'), ...(c ? ['chooser_' + c] : [])];
 const EFF_DISCARD_ZONES = [
   { code: 'hand', label: '手札' }, { code: 'evo_source', label: '進化元' }, { code: 'tamer', label: 'テイマーの下' },
-  { code: 'deck', label: 'デッキ' }, { code: 'security', label: 'セキュリティ' }, { code: '__other', label: 'その他（今までの選び方）' },
+  { code: 'deck', label: 'デッキ' }, { code: 'security', label: 'セキュリティ' },
+  // 「相手は自身の手札/セキュリティを選んで1枚破棄する」: 手札とセキュリティを合わせた中から選ぶ（target <誰の>_hand_or_security:N。⚠ エンジン未対応）
+  { code: 'hand_security', label: '手札かセキュリティ' },
+  { code: '__other', label: 'その他（今までの選び方）' },
 ];
 const EFF_DISCARD_WHO_OF_ZONE: Record<string, string[]> = {
-  hand: ['own', 'opp', 'both'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], deck: ['own', 'both'], security: ['own', 'opp'],
+  hand: ['own', 'opp', 'both'], hand_security: ['own', 'opp'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], deck: ['own', 'both'], security: ['own', 'opp'],
 };
 const EFF_DISCARD_WHO_LABEL: Record<string, string> = { self: 'このカード', own: '自分', opp: '相手', both: 'お互い' };
 const EFF_DISCARD_POS_ZONES = new Set(['evo_source', 'tamer', 'security']);
@@ -4681,7 +4687,7 @@ export function parseEffectDiscard(e: EffDiscardLike): EffDiscardState | null {
   const face = _edFaceOf(tf);
   const v = parseInt(String(e.value ?? ''), 10);
   const hasV = !isNaN(v);
-  const mk = (o: Partial<EffDiscardState>): EffDiscardState => ({ zone: '', who: '', holders: '', pos: '', face: '', n: 1, mode: '', legacy: false, poolBySuffix: false, ...o });
+  const mk = (o: Partial<EffDiscardState>): EffDiscardState => ({ zone: '', who: '', holders: '', pos: '', face: '', n: 1, mode: '', legacy: false, poolBySuffix: false, chooser: _edChooserOf(e.options), ...o });
   // 進化元・テイマーの下: どのデジモン（:1＝1体 / :all＝全て / なし＝合わせて選ぶ）と枚数（値）
   const holderOf = (): { holders: string; n: number; poolBySuffix: boolean } | null => {
     if (suf === '1') return { holders: 'one', n: hasV ? v : 1, poolBySuffix: false };
@@ -4696,7 +4702,12 @@ export function parseEffectDiscard(e: EffDiscardLike): EffDiscardState | null {
   if ((e.fromZones || []).length > 0 && !/^evo_discard/.test(a)) return null;
   if (a === 'discard') {
     if (!base && !evo && !stk) return mk({});
-    let m = base.match(/^(own|opponent|opp|both)_(hand|deck)$/);
+    let m = base.match(/^(own|opponent|opp)_hand_or_security$/);
+    if (m && !evo && !stk) {
+      const c = _edSufCount(suf, e.value);
+      return c ? mk({ zone: 'hand_security', who: _ED_SIDE[m[1]], ...c }) : null;
+    }
+    m = base.match(/^(own|opponent|opp|both)_(hand|deck)$/);
     if (m && !evo && !stk) {
       const c = _edSufCount(suf, e.value);
       return c ? mk({ zone: m[2], who: _ED_SIDE[m[1]], ...c }) : null;
@@ -4748,6 +4759,7 @@ export function composeEffectDiscard(e: EffDiscardLike, s: EffDiscardState): Rec
   const prev = parseEffectDiscard(e);
   if (prev && prev.zone && prev.zone === s.zone && prev.who === s.who) {
     const patch: Record<string, any> = {};
+    if ((s.chooser || '') !== (prev.chooser || '')) patch.options = _edWithChooser(e.options, s.chooser || '');
     let nextTf: ConditionPair[] | null = null;
     const a = String(e.action || '');
     const { base, suf } = _edSplit(e.target);
@@ -4793,6 +4805,7 @@ export function composeEffectDiscard(e: EffDiscardLike, s: EffDiscardState): Rec
   const common = { action: 'discard', value: undefined, valueMode: undefined, fromZones: [] as string[] };
   switch (s.zone) {
     case 'hand': return { ...common, target: side(s.who) + '_hand:1', targetFilter: tfBase };
+    case 'hand_security': return { ...common, target: (s.who === 'opp' ? 'opponent' : 'own') + '_hand_or_security:1', targetFilter: tfBase };
     case 'deck': return { ...common, target: (s.who === 'both' ? 'both' : 'own') + '_deck:1', targetFilter: tfBase };
     case 'security': return { ...common, target: (s.who === 'opp' ? 'opp' : 'own') + '_security:1', targetFilter: [...tfBase, { base: 'cond_target_stack', value: 'top' }] };
     case 'evo_source': return { ...common, value: 1, target: s.who === 'self' ? 'self' : side(s.who) + ':1', targetFilter: withFace([...tfBase, { base: 'cond_target_evo_source', value: 'top' }]) };
@@ -4820,6 +4833,15 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
         {state.zone && row('誰の:', <ButtonGroup options={allowed.map((c) => ({ code: c, label: EFF_DISCARD_WHO_LABEL[c] }))} value={state.who}
           onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v, holders: EFF_DISCARD_HOLDER_ZONES.has(state.zone) && v !== 'self' ? 'one' : '' }); }} accentColor="#b76e00" />)}
         {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
+        {(state.who === 'opp' || state.who === 'both') && state.zone !== '__other' && row('選ぶ人:', (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'owner', label: state.who === 'both' ? 'それぞれの持ち主' : '相手（自身で選ぶ）' }, { code: 'self', label: '効果を発揮した側' }]}
+              value={state.chooser || ''} onChange={(v) => { if (v !== (state.chooser || '')) onChange({ ...state, chooser: v }); }} accentColor="#b76e00" />
+            {state.chooser === 'self' && state.zone === 'hand' && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（手札は持ち主が選ぶ）</span>}
+            {state.chooser === 'owner' && state.zone !== 'hand' && state.zone !== 'hand_security' && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（発揮した側が選ぶ）</span>}
+          </span>
+        ))}
+        {state.zone === 'hand_security' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 手札とセキュリティを合わせて選ぶ破棄はまだ動きません</div>}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
           <ButtonGroup options={[{ code: 'one', label: '1体' }, { code: 'all', label: '全て（それぞれから）' }, { code: 'pool', label: '体を決めずに合わせて選ぶ' }]}
             value={state.holders} onChange={(v) => { if (v && v !== state.holders) onChange({ ...state, holders: v }); }} accentColor="#b76e00" />
@@ -5507,7 +5529,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
     else onChange({ ...block, ...patch });
   }
   // 効果の「破棄」: 読み取れる書き方なら🎯対象の枠を「どこから・誰の・位置・裏表・枚数」に置き換える（EffectDiscardPicker）
-  const _edSrc: EffDiscardLike = { action: effectAction, target: effectTarget, value: effectValue, valueMode: isEditingAlt ? editingAlt!.valueMode : block.valueMode, targetFilter: effectTargetFilter, fromZones: effectFromZones };
+  const _edSrc: EffDiscardLike = { action: effectAction, target: effectTarget, value: effectValue, valueMode: isEditingAlt ? editingAlt!.valueMode : block.valueMode, targetFilter: effectTargetFilter, fromZones: effectFromZones, options: effectOptions };
   const _edState = (!isSpecialEvolveTrigger && effectExtraTargets.length === 0 && !(effectTargetFilterChain && effectTargetFilterChain.length > 0)) ? parseEffectDiscard(_edSrc) : null;
   const setEdState = (s: EffDiscardState) => updateEffect(composeEffectDiscard(_edSrc, s));
   // 👁 見ないで（効果を発動した側が選ぶ）: 相手（か両方）の手札が対象のとき。🎯対象数の下に出す
@@ -9084,7 +9106,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   return (
                     <div style={{ marginTop: 6 }}>
                       {discardRows.map((x) => {
-                        const src: EffDiscardLike = { action: 'discard', target: x.a.target || '', value: x.a.value, valueMode: x.a.valueMode, targetFilter: x.a.targetFilter || [], fromZones: x.a.fromZones || [] };
+                        const src: EffDiscardLike = { action: 'discard', target: x.a.target || '', value: x.a.value, valueMode: x.a.valueMode, targetFilter: x.a.targetFilter || [], fromZones: x.a.fromZones || [], options: x.a.options || [] };
                         const st = parseEffectDiscard(src);
                         const set = (ns: EffDiscardState) => updateAltAction(x.i, composeEffectDiscard(src, ns));
                         return (

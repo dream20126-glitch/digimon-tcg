@@ -1125,3 +1125,16 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-panel { max-width: min(460px,
   #effect-confirm-question { font-size: 12px !important; margin-bottom: 8px !important; }
   #effect-confirm-yes, #effect-confirm-no { padding: 8px !important; }
 }
+/* PC・タブレット: メモリーの行をスマホ横向きと同じ並びに（12/13）
+   「あなたのターン」・メモリーゲージ・全画面・⚙（投了・ゲートを出る・サウンド）・TURN を1行に、TURN END は TURN の真下 */
+@media (min-width: 641px) and (min-height: 541px) {
+  #battle-screen .memory-wrap { display: flex; align-items: center; gap: 10px; position: relative; }
+  #battle-screen .memory-row { flex: 1; margin: 0; min-width: 0; }
+  #battle-screen .memory-info { display: contents; }
+  #battle-screen .m-turn-label { order: -1; white-space: nowrap; }
+  #battle-screen .mi-sep { display: none; }
+  #battle-screen .m-cell, html.is-fullscreen #battle-screen .m-cell { width: min(30px, calc((100vw - 520px) / 21)) !important; }
+  #battle-screen .turn-tools { position: absolute; top: calc(100% + 2px); right: 16px; flex-basis: auto; margin: 0; z-index: 60; }
+  /* TURN END の下にデッキが来るので少し下げる */
+  #battle-screen .player-zone div:has(> div > #pl-deck-img) { padding-top: 22px; }
+}

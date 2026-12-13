@@ -8100,6 +8100,16 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
             const next = [...altActions.slice(0, leadBundleCount), na, ...altActions.slice(leadBundleCount)];
             onChange({ ...block, altActions: next, altActionsOp: 'and' });
           }
+          // 破棄・〇〇に置く: 効果1に別のアクションがあれば置き換えず、その後に続く効果（AND）として足してタブを開く
+          // （「1ドローし、手札1枚を破棄する」でドローを先に選んだら破棄が上書きしていた）。対象は足した効果で選ぶ
+          function addSeparateEffect(action: string, target: string): boolean {
+            if (isEditingAlt || !block.action || block.action === action || bundleBlocked) return false;
+            const na: AltAction = { action, value: '', target, conditions: [], options: [], fromZones: [] };
+            const next = [...altActions.slice(0, leadBundleCount), na, ...altActions.slice(leadBundleCount)];
+            onChange({ ...block, altActions: next, altActionsOp: 'and' });
+            setEditingEffect(leadBundleCount + 1);
+            return true;
+          }
           // 処理したら true（false なら従来の単一選択/できないの処理に任せる）
           function toggleMultiAction(code: string): boolean {
             if (isEditingAlt) {
@@ -8631,6 +8641,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     type="button"
                     onClick={() => {
                       if (isDiscardActive) { changeEffectAction(''); return; } // もう1回押すと解除
+                      if (addSeparateEffect('discard', '')) return;
                       updateEffect({ action: 'discard', target: '', value: '', valueMode: undefined, fromZones: [],
                         targetFilter: effectTargetFilter.filter((p) => !['cond_target_evo_source', 'cond_target_stack', 'cond_face_down', 'cond_face_up'].includes(p.base)) });
                     }}
@@ -8652,6 +8663,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     onClick={() => {
                       if (isPlaceActive) { changeEffectAction(''); return; } // もう1回押すと解除
                       const z = PLACE_ZONE_MAP.find((zz) => zz.code === 'security')!;
+                      if (addSeparateEffect(z.action, z.target || '')) return;
                       updateEffect({ action: z.action, target: z.target || '', value: '' });
                     }}
                     style={{

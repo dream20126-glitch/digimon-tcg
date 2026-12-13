@@ -1101,3 +1101,9 @@ body.tutorial-spotlight-mode #effect-confirm-no {
     color: #00fbff; font-size: 12px; font-weight: bold; box-shadow: 0 0 10px rgba(0, 251, 255, 0.5);
   }
 }
+/* スマホ横向き: 画面の高さは 100vh/100dvh に頼らず、対戦画面を画面いっぱいに固定してその高さで分ける
+   （実機の全画面で 100dvh が見えている高さより大きくなり、一番下の行（自分の名前・フェイズ）が画面の外に出ていた。12/13） */
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #battle-screen.active { position: fixed !important; inset: 0; height: auto !important; min-height: 0 !important; }
+  #battle-screen.active .battle-wrap { height: 100% !important; max-height: 100%; }
+}

@@ -1613,7 +1613,7 @@ function showQueueOrderSelect(entries, callback0) {
     // 継承した効果もキャリア（継承しているデジモン）自身の効果として、キャリアの画像・名前で表示する
     const effectOwner = (entry.block && entry.block._recipeCard) || carrier;
     const div = document.createElement('div');
-    div.style.cssText = 'background:#0a0a0a;border:2px solid #00fbff;border-radius:10px;padding:10px;width:200px;cursor:pointer;text-align:center;transition:transform 0.15s ease, box-shadow 0.15s ease;';
+    div.style.cssText = 'background:#0a0a0a;border:2px solid #00fbff;border-radius:10px;padding:10px;width:min(320px, 44vw);box-sizing:border-box;cursor:pointer;text-align:center;transition:transform 0.15s ease, box-shadow 0.15s ease;';
     div.onmouseenter = () => { div.style.transform = 'translateY(-3px) scale(1.03)'; div.style.boxShadow = '0 0 18px #00fbff'; };
     div.onmouseleave = () => { div.style.transform = ''; div.style.boxShadow = ''; };
     // 画像・名前は「効果を持つカード本体」を表示（進化元効果なら進化元カード）
@@ -1644,12 +1644,14 @@ function showQueueOrderSelect(entries, callback0) {
       if (_ea && _ea.optional) _opt = true;
     }
     if (!_opt) _allOptional = false;
+    // 12/13: 上にカード名・左に画像・右に効果（長い効果は効果だけスクロール）
     div.innerHTML =
-      (imgSrc ? '<img src="'+imgSrc+'" style="float:left;width:64px;border-radius:5px;margin:0 8px 4px 0;border:1px solid #00fbff;">' : '')
-      + '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+(effectOwner.name||'')+'</div>'
+      '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+(effectOwner.name||'')+'</div>'
       + (_inhFrom ? '<div style="color:#ffaa00;font-size:10px;font-weight:bold;margin:-2px 0 6px;">🧬 継承：「'+(_inhFrom.name||'')+'」の効果</div>' : '')
       + (fromEvo ? '<div style="color:#ffaa00;font-size:10px;font-weight:bold;margin:-2px 0 6px;">◇「'+(carrier.name||'')+'」の進化元'+(_evoSourcePosText(carrier, effectOwner) ? '・'+_evoSourcePosText(carrier, effectOwner) : '')+' ◇</div>' : '')
-      + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;clear:both;white-space:pre-line;">'+effText+'</div>';
+      + '<div style="display:flex;gap:8px;align-items:flex-start;">'
+      + (imgSrc ? '<img src="'+imgSrc+'" style="flex:none;width:64px;border-radius:5px;border:1px solid #00fbff;">' : '')
+      + '<div style="flex:1;min-width:0;color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:90px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;white-space:pre-line;">'+effText+'</div></div>';
     div.onclick = () => {
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       callback(idx);
@@ -18544,7 +18546,7 @@ function showReactionOrderSelect(reactions, triggerKey, callback0) {
   reactions.forEach((reaction, idx) => {
     const { sourceCard, recipe } = reaction;
     const card = document.createElement('div');
-    card.style.cssText = 'background:#0a0a0a;border:2px solid #00fbff;border-radius:10px;padding:10px;width:200px;cursor:pointer;text-align:center;transition:transform 0.15s ease, box-shadow 0.15s ease;';
+    card.style.cssText = 'background:#0a0a0a;border:2px solid #00fbff;border-radius:10px;padding:10px;width:min(320px, 44vw);box-sizing:border-box;cursor:pointer;text-align:center;transition:transform 0.15s ease, box-shadow 0.15s ease;';
     card.onmouseenter = () => { card.style.transform = 'translateY(-3px) scale(1.03)'; card.style.boxShadow = '0 0 18px #00fbff'; };
     card.onmouseleave = () => { card.style.transform = ''; card.style.boxShadow = ''; };
     const imgSrc = sourceCard.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(sourceCard) : '') || sourceCard.imageUrl || '';
@@ -18553,9 +18555,10 @@ function showReactionOrderSelect(reactions, triggerKey, callback0) {
       : (sourceCard.effect || '');
     const effText = _withKeywordRuleText(extractTriggerSectionText(_fullEffText, triggerKey, recipe), recipe);
     card.innerHTML =
-      (imgSrc ? '<img src="'+imgSrc+'" style="float:left;width:64px;border-radius:5px;margin:0 8px 4px 0;border:1px solid #00fbff;">' : '')
-      + '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+sourceCard.name+'</div>'
-      + '<div style="color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:80px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;clear:both;white-space:pre-line;">'+effText+'</div>';
+      '<div style="color:#fff;font-size:12px;font-weight:bold;margin-bottom:6px;">'+sourceCard.name+'</div>'
+      + '<div style="display:flex;gap:8px;align-items:flex-start;">'
+      + (imgSrc ? '<img src="'+imgSrc+'" style="flex:none;width:64px;border-radius:5px;border:1px solid #00fbff;">' : '')
+      + '<div style="flex:1;min-width:0;color:#aaf;font-size:10px;line-height:1.5;text-align:left;max-height:90px;overflow-y:auto;background:#111;padding:6px;border-radius:4px;white-space:pre-line;">'+effText+'</div></div>';
     card.onclick = () => {
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       callback(idx);

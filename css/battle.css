@@ -836,12 +836,14 @@ body.tutorial-spotlight-mode #effect-confirm-no {
    TURN の下: ターン終了と ⚙ 設定（投了・ゲートを出る・サウンド）。12/13 ユーザー指定（スマホ・PC 共通）
    ========================================================= */
 .memory-info { flex-wrap: wrap; }
+/* TURN のすぐ下に小さく「TURN END」（12/13 2回目の指定）。⚙ は全画面ボタンの横 */
 .turn-tools {
-  flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 6px;
-  margin-top: 4px; position: relative;
+  flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center;
+  margin-top: 2px; position: relative;
 }
 #battle-screen .turn-tools .action-bar { padding: 0; background: none !important; border: none !important; overflow: visible; }
-#battle-screen .turn-tools .a-btn-end { width: auto; padding: 6px 16px; font-size: 11px; }
+#battle-screen .turn-tools .a-btn-end { width: auto; padding: 3px 12px; font-size: 10px; letter-spacing: 1px; }
+.turn-settings-wrap { position: relative; display: inline-flex; align-items: center; }
 .turn-settings-btn {
   width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
   border: 1px solid #00fbff66; background: rgba(0, 10, 20, 0.85); color: #00fbff; font-size: 15px; line-height: 1;
@@ -895,15 +897,20 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen .fullscreen-btn { padding: 3px 8px; font-size: 10px; }
   #battle-screen .fullscreen-btn .fs-label { display: none; }
   #battle-screen .turn-badge { transform: scale(0.75); transform-origin: right center; margin-left: -10px; }
-  /* ターン終了・⚙ は TURN の下（メモリーの行の下に重ねて置く。デッキの列にかからない位置） */
+  /* TURN END は TURN の真下（メモリーの行の下に重ねて置く） */
   #battle-screen .memory-wrap { position: relative; }
   #battle-screen .turn-tools {
-    position: absolute; top: calc(100% + 3px); right: calc(var(--sub-w) + 26px);
-    flex-basis: auto; margin-top: 0; z-index: 60; gap: 5px;
+    position: absolute; top: calc(100% + 2px); right: 10px;
+    flex-basis: auto; margin-top: 0; z-index: 60;
   }
-  #battle-screen .turn-tools .a-btn-end { padding: 3px 8px; font-size: 9px; }
+  #battle-screen .turn-tools .a-btn-end { padding: 2px 10px; font-size: 9px; }
   .turn-settings-btn { width: 24px; height: 24px; font-size: 12px; }
-  #battle-screen .phase-bar { padding: 2px 8px; padding-right: 130px; }
+  #battle-screen .phase-bar { padding: 2px 8px; padding-right: calc(var(--sub-w) * 2.2 + 16px); }
+  /* デッキとトラッシュは横並びにして、自分は盤面の下端（育成エリアと同じ高さ）・相手は上端に置く */
+  #battle-screen .player-zone > div:first-of-type { align-items: stretch !important; }
+  #battle-screen .player-zone div:has(> div > #pl-deck-img) { flex-direction: row !important; align-items: flex-end !important; }
+  #battle-screen .ai-zone div:has(> #ai-deck-img) { flex-direction: row !important; align-items: flex-start !important; }
+  #battle-screen [onclick^="showTrash"] { position: relative; }
   #battle-screen .phase-badge { padding: 1px 8px; font-size: 9px; }
   /* 手札: ふだんは右下に小さく重ねる（押すと広げる。HTML の position:relative より優先） */
   #battle-screen .scroll-wrap[data-scroll-target="hand-wrap"] {
@@ -921,13 +928,7 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   }
   #battle-screen:not(.hand-open) .h-card:first-child { margin-left: 0 !important; }
   #battle-screen:not(.hand-open) .h-card .h-cost { display: none; }
-  /* 枚数（重ねた手札の上） */
-  .hand-toggle-btn {
-    display: block; position: fixed; right: 8px; bottom: calc(var(--sub-h) + 5px); z-index: 901;
-    pointer-events: none; padding: 0 6px; border-radius: 8px; border: 1px solid #00fbff88;
-    background: rgba(0, 20, 30, 0.9); color: #00fbff; font-size: 9px; font-weight: bold; line-height: 14px;
-  }
-  #battle-screen.hand-open .hand-toggle-btn { display: none; }
+  /* 手札の枚数は一番下の行に出ているので、重ねた手札の上には出さない（12/13） */
   /* 広げた手札: 盤面の下に大きめに（背景の枠は付けない） */
   #battle-screen.hand-open .scroll-wrap[data-scroll-target="hand-wrap"] {
     left: 0; right: 0; bottom: 4px; display: flex; justify-content: center; cursor: default; pointer-events: none;
@@ -962,3 +963,16 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 #battle-screen .zone-label:has(+ div > #pl-deck-img) { display: none !important; }
 /* 相手の「手札・タマ・トラッシュ」の枚数は左上に（12/13 ユーザー指定） */
 #battle-screen .opp-info-row { left: 8px; right: auto; justify-content: flex-start; }
+
+/* 相手（AI対戦）の「手札を見る」「AIの考え」は右上（枚数は左上。12/13） */
+.ai-tool-btns { position: absolute; top: 6px; right: 8px; display: flex; gap: 6px; z-index: 5; }
+.ai-tool-btns button { margin-left: 0 !important; }
+@media (max-width: 640px) {
+  .ai-tool-btns { position: static; justify-content: flex-end; margin: 0 0 4px; }
+}
+/* 自分の名前は一番下の行（自分/アクティブ/ドロー…の並び）。12/13 */
+#battle-screen .phase-bar .my-name-ribbon {
+  position: static; transform: none; left: auto; bottom: auto;
+  padding: 2px 16px; font-size: 11px; border-radius: 4px; clip-path: none; white-space: nowrap;
+  max-width: 30vw; overflow: hidden; text-overflow: ellipsis;
+}

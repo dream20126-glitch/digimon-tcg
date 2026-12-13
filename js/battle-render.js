@@ -2193,6 +2193,8 @@ function _placeBattleTools() {
     row._origParent.insertBefore(row, row._origNext && row._origNext.parentNode === row._origParent ? row._origNext : null);
     menu.classList.remove('open');
   }
+  const endBtn = document.querySelector('#battle-screen .a-btn-end');
+  if (endBtn) { const want = tut ? '⏭ ターン終了' : 'TURN END'; if (endBtn.textContent !== want) endBtn.textContent = want; }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }

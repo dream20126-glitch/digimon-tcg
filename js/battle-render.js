@@ -2327,6 +2327,8 @@ function _isPcHand() {
 }
 if (typeof document !== 'undefined') {
   let _pcHandTimer = null;
+  // 場に出した後は手札を広げたままにし、盤面のほかの場所を押したらしまう（12/13）
+  let _pcHandSticky = false;
   const inHand = (t) => !!(t && t.closest && t.closest('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]'));
   document.addEventListener('mouseover', (e) => {
     const sc = document.getElementById('battle-screen');
@@ -2334,16 +2336,22 @@ if (typeof document !== 'undefined') {
     if (inHand(e.target)) {
       if (_pcHandTimer) { clearTimeout(_pcHandTimer); _pcHandTimer = null; }
       if (!sc.classList.contains('hand-open')) sc.classList.add('hand-open');
-    } else if (sc.classList.contains('hand-open') && !sc.classList.contains('hand-dragging') && !_pcHandTimer) {
+    } else if (sc.classList.contains('hand-open') && !sc.classList.contains('hand-dragging') && !_pcHandSticky && !_pcHandTimer) {
       // 手札から出たら少し待ってしまう（端をかすめただけで閉じないように）
       _pcHandTimer = setTimeout(() => { _pcHandTimer = null; if (!sc.classList.contains('hand-dragging')) sc.classList.remove('hand-open'); }, 250);
     }
   }, true);
-  // ドラッグで場に出し終えたとき、手札の外ならしまう
-  document.addEventListener('mouseup', (e) => {
+  document.addEventListener('mouseup', () => {
     const sc = document.getElementById('battle-screen');
-    if (!sc || !sc.classList.contains('pc-hand')) return;
-    setTimeout(() => { if (!inHand(document.elementFromPoint(e.clientX, e.clientY))) sc.classList.remove('hand-open'); }, 50);
+    if (sc && sc.classList.contains('pc-hand') && sc.classList.contains('hand-dragging')) _pcHandSticky = true;
+  }, true);
+  // 確認画面・演出（盤面の外）を押したときはしまわない
+  document.addEventListener('mousedown', (e) => {
+    const sc = document.getElementById('battle-screen');
+    if (!sc || !sc.classList.contains('pc-hand') || !_pcHandSticky || inHand(e.target)) return;
+    if (!(e.target && e.target.closest && e.target.closest('#battle-screen'))) return;
+    _pcHandSticky = false;
+    sc.classList.remove('hand-open');
   }, true);
 }
 
@@ -2366,6 +2374,8 @@ if (typeof document !== 'undefined') {
     if (hw && hw.contains(e.target)) return;
     // カード詳細（右上）や効果の確認画面を押したときは閉じない
     if (e.target && e.target.closest && e.target.closest('#b-card-detail, [id^="_target-"], [id^="_hp-"], button')) return;
+    // 場に出した後の確認画面・演出など、盤面の外を押したときはしまわない（盤面のほかの場所を押したらしまう。12/13）
+    if (!(e.target && e.target.closest && e.target.closest('#battle-screen'))) return;
     window.toggleLandscapeHand(false);
   }, true);
 }

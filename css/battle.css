@@ -946,3 +946,9 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen.hand-dragging .h-card[style*="fixed"] { width: var(--card-w); height: var(--card-h); }
   #battle-screen.hand-dragging .h-card:not([style*="fixed"]) { transform: scale(0.55) !important; transform-origin: center bottom; opacity: 0.45; }
 }
+
+/* トラッシュの箱は枚数ではなくゴミ箱マークだけ（枚数は「トラッシュ:N」の表示にある。12/13 ユーザー指定）。
+   枚数の要素（#pl-trash-count / #ai-trash-count）は JS が書き込むので残して文字だけ隠す。箱の上の小さな🗑見出しも消す */
+#pl-trash-count, #ai-trash-count { font-size: 0 !important; }
+#pl-trash-count::before, #ai-trash-count::before { content: '🗑'; font-size: 18px; filter: saturate(0.6); }
+#battle-screen .zone-label:has(+ [onclick^="showTrash"]) { display: none !important; }

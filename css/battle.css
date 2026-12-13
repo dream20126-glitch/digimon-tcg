@@ -868,7 +868,7 @@ body.tutorial-spotlight-mode #effect-confirm-no {
 .hand-toggle-btn { display: none; }
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
   #battle-screen {
-    --card-h: clamp(38px, 13.5vh, 76px);
+    --card-h: clamp(36px, 12.5vh, 76px);
     --card-w: calc(var(--card-h) * 0.72);
     --sub-h: calc(var(--card-h) * 0.66);
     --sub-w: calc(var(--sub-h) * 0.72);
@@ -885,6 +885,7 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   #battle-screen .battle-zone div:has(> #ai-tamer-row),
   #battle-screen .battle-zone div:has(> #pl-tamer-row) { margin-top: 2px !important; padding-top: 1px !important; }
   #ai-iku-slot, #pl-iku-slot { margin-top: 2px !important; }
+  #pl-iku-info { display: none; } /* 育成エリアの名前（カードに出ているので高さを詰める） */
   /* メモリーと「あなたのターン」「TURN」「ターン終了」「⚙」を1行に */
   #battle-screen .memory-wrap { display: flex; align-items: center; gap: 8px; padding: 2px 10px; }
   #battle-screen .memory-row { flex: 1; margin: 0; }

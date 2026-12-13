@@ -1833,6 +1833,9 @@ export function showBCD(idxOrCard, source) {
   bcd.style.zIndex = source === 'remoteReveal' ? '67000' : '50000';
   // 右上パネル（画像なし・効果だけ）で出す。チュートリアル中は従来の全画面
   const _bcdPanelMode = !(window._tutorialRunner && window._tutorialRunner.active);
+  // 12/13: 詳細（パネル）はドロー・進化などの演出より手前に出す（相手のターンで演出のたびに隠れて消えたように見えた）。
+  // 閉じるのは詳細の外を押したときだけ
+  if (_bcdPanelMode) bcd.style.zIndex = '68000';
 
   document.getElementById('bcd-img').src = cardImg(card);
   // パラレル（〇〇_P1）の「_P1」は見分け用なので、見せるカードNoは通常のカードと同じにする
@@ -2178,6 +2181,8 @@ function _applyBCDLayout(bcd, panel) {
   bcd.onmouseenter = () => { if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; } };
   bcd.onmouseleave = () => _bcdScheduleHide();
 }
+let _bcdLastMouseMove = 0;
+if (typeof document !== 'undefined') document.addEventListener('mousemove', () => { _bcdLastMouseMove = Date.now(); }, { capture: true, passive: true });
 function _bcdScheduleHide() {
   if (_bcdHideTimer) clearTimeout(_bcdHideTimer);
   _bcdHideTimer = setTimeout(() => {
@@ -2196,6 +2201,8 @@ export function bindBCDHover(el, open) {
     try { open(); } catch (e) { console.error('[bcd hover]', e); }
   };
   el.onmouseleave = () => {
+    // カーソルを動かさないのに離れた扱いになった（演出の画面がカーソルの下に出た・盤面の描き直し）ときは閉じない（12/13）
+    if (Date.now() - _bcdLastMouseMove > 300) return;
     const bcd = document.getElementById('b-card-detail');
     if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
   };
@@ -2298,6 +2305,7 @@ window._bcdHoverOpen = function (open) {
   try { open(); } catch (e) { console.error('[bcd hover]', e); }
 };
 window._bcdHoverLeave = function () {
+  if (Date.now() - _bcdLastMouseMove > 300) return;
   const bcd = document.getElementById('b-card-detail');
   if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
 };

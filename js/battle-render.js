@@ -1836,6 +1836,7 @@ export function showBCD(idxOrCard, source) {
   // 12/13: 詳細（パネル）はドロー・進化などの演出より手前に出す（相手のターンで演出のたびに隠れて消えたように見えた）。
   // 閉じるのは詳細の外を押したときだけ
   if (_bcdPanelMode) bcd.style.zIndex = '68000';
+  window._bcdOpenedAt = Date.now();
 
   document.getElementById('bcd-img').src = cardImg(card);
   // パラレル（〇〇_P1）の「_P1」は見分け用なので、見せるカードNoは通常のカードと同じにする
@@ -2201,6 +2202,7 @@ export function bindBCDHover(el, open) {
     try { open(); } catch (e) { console.error('[bcd hover]', e); }
   };
   el.onmouseleave = () => {
+    if (!_bcdIsHoverDevice()) return;
     // カーソルを動かさないのに離れた扱いになった（演出の画面がカーソルの下に出た・盤面の描き直し）ときは閉じない（12/13）
     if (Date.now() - _bcdLastMouseMove > 300) return;
     const bcd = document.getElementById('b-card-detail');
@@ -2305,6 +2307,8 @@ window._bcdHoverOpen = function (open) {
   try { open(); } catch (e) { console.error('[bcd hover]', e); }
 };
 window._bcdHoverLeave = function () {
+  // スマホ（タップ）でもブラウザが mouseleave を出すので、マウスの端末だけで閉じる（自分のトラッシュの詳細がすぐ消えた。12/13）
+  if (!_bcdIsHoverDevice()) return;
   if (Date.now() - _bcdLastMouseMove > 300) return;
   const bcd = document.getElementById('b-card-detail');
   if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
@@ -2321,6 +2325,8 @@ if (typeof document !== 'undefined') {
     const bcd = document.getElementById('b-card-detail');
     if (!bcd || bcd.dataset.panel !== '1' || bcd.style.display === 'none') return;
     if (bcd.contains(e.target)) return;
+    // 開いた直後（同じタップの続き・二度押し）では閉じない
+    if (Date.now() - (window._bcdOpenedAt || 0) < 400) return;
     closeBCD();
   }, true);
 }

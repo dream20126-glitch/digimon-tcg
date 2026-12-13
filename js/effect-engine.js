@@ -6124,7 +6124,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
 
     const box = document.createElement('div');
     box.style.cssText = _tcPanel
-      ? 'background:rgba(10,10,10,0.96);border:1px solid '+borderColor+';border-radius:10px;padding:12px;width:min(340px, calc(100vw - 16px));box-sizing:border-box;max-height:calc(100vh - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;box-shadow:0 0 18px rgba(0,0,0,0.6);'
+      ? 'background:rgba(10,10,10,0.96);border:1px solid '+borderColor+';border-radius:10px;padding:8px 8px 0;width:min(270px, calc(100vw - 16px));box-sizing:border-box;max-height:calc((100vh - 16px) / 0.82);overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:left;box-shadow:0 0 18px rgba(0,0,0,0.6);zoom:0.82;'
       : 'background:#0a0a0a;border:1px solid '+borderColor+';border-radius:12px;padding:20px;max-width:320px;width:100%;text-align:center;';
 
     // カード画像（右上パネルでは出さない）
@@ -6177,7 +6177,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
       }).join('') + '</div>';
     // 確認ボタン（どちらの画面からでも選べる）
     const confirmHtml = _tcPanel
-      ? '<div style="display:flex;gap:10px;justify-content:center;margin-top:12px;">'
+      ? '<div style="display:flex;gap:10px;justify-content:center;margin-top:10px;position:sticky;bottom:0;padding:8px 0;background:rgba(10,10,10,0.98);border-top:1px solid #222;">'
         + '<button id="_target-yes" data-tc="yes" style="background:'+borderColor+';color:#000;border:none;padding:10px 28px;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;">決定</button>'
         + '<button id="_target-no" data-tc="no" style="background:#333;color:#fff;border:1px solid #666;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer;">戻る</button>'
         + '</div>'

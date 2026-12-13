@@ -1138,3 +1138,46 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-panel { max-width: min(460px,
   /* TURN END の下にデッキが来るので少し下げる */
   #battle-screen .player-zone div:has(> div > #pl-deck-img) { padding-top: 22px; }
 }
+/* PC・タブレット: 盤面を画面の高さいっぱいに広げる（下が空いていた。12/13）
+   相手の盤面・自分の盤面が残りの高さを分け合い、カードはその盤面の高さから決める（スマホ横向きと同じ仕組み）。
+   ターンプレイヤー側を少し大きく（.turn-ai は battle-render.js が付ける） */
+@media (min-width: 641px) and (min-height: 541px) {
+  #battle-screen .battle-wrap { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  #battle-screen .battle-wrap > * { flex: none; }
+  #battle-screen .battle-zone { min-height: 0; container-type: size; transition: flex-grow 0.45s ease; }
+  #battle-screen .ai-zone { flex: 1 1 0 !important; }
+  #battle-screen .player-zone { flex: 1.15 1 0 !important; }
+  #battle-screen.turn-ai .ai-zone { flex-grow: 1.15 !important; }
+  #battle-screen.turn-ai .player-zone { flex-grow: 1 !important; }
+  #battle-screen .battle-zone {
+    --sub-h: clamp(40px, 26cqh, 120px);
+    --sub-w: calc(var(--sub-h) * 0.72);
+    --card-h: clamp(60px, calc(100cqh - var(--sub-h) - 44px), 210px);
+    --card-w: calc(var(--card-h) * 0.72);
+  }
+  #battle-screen .ai-zone { --card-h: clamp(60px, calc(100cqh - var(--sub-h) - 58px), 210px); }
+  #battle-screen .battle-zone .b-slot { width: var(--card-w); height: var(--card-h); }
+  #battle-screen .battle-zone .tamer-slot { width: var(--sub-w); height: var(--sub-h); }
+  #ai-tamer-row, #pl-tamer-row { min-height: var(--sub-h) !important; }
+  #battle-screen .iku-slot { width: calc(var(--sub-w) * 1.1); height: calc(var(--sub-h) * 1.1); }
+  #pl-deck-img, #ai-deck-img { width: calc(var(--sub-w) * 0.85) !important; height: calc(var(--sub-h) * 0.85) !important; }
+  #battle-screen [onclick^="showTrash"] { width: calc(var(--sub-w) * 0.7) !important; height: calc(var(--sub-h) * 0.7) !important; position: relative; }
+  /* らせんと紋章はメモリーの行を中心に */
+  #battle-screen .battle-wrap::before, #battle-screen .battle-wrap::after { display: none; }
+  #battle-screen .memory-wrap::before {
+    content: ''; position: absolute; left: -14%; right: -14%; top: 50%; height: 58vh; transform: translateY(-50%);
+    border-radius: 50%; border: 1.5px solid transparent;
+    background: linear-gradient(180deg, rgba(255, 0, 251, 0.7), rgba(0, 251, 255, 0.7)) border-box;
+    -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
+    filter: drop-shadow(0 0 6px rgba(0, 251, 255, 0.5)); pointer-events: none; z-index: -1;
+  }
+  #battle-screen .memory-wrap::after {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 40vh; height: 40vh; transform: translate(-50%, -50%);
+    border-radius: 50%; pointer-events: none; z-index: -1;
+    background:
+      radial-gradient(circle, transparent 38%, rgba(0, 251, 255, 0.12) 38.5%, transparent 40%),
+      radial-gradient(circle, transparent 58%, rgba(255, 0, 251, 0.09) 58.5%, transparent 60.5%),
+      radial-gradient(circle, transparent 78%, rgba(0, 251, 255, 0.07) 78.5%, transparent 80.5%);
+  }
+}

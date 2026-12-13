@@ -2226,6 +2226,8 @@ function _placeBattleTools() {
   }
   const endBtn = document.querySelector('#battle-screen .a-btn-end');
   if (endBtn) { const want = tut ? '⏭ ターン終了' : 'TURN END'; if (endBtn.textContent !== want) endBtn.textContent = want; }
+  // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
+  { const sc = document.getElementById('battle-screen'); if (sc) sc.classList.toggle('pc-hand', !tut && _isPcHand()); }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }
@@ -2309,13 +2311,39 @@ if (typeof document !== 'undefined') {
     // 幕の中身（ボタン・カード等）を押したときは幕の操作を優先する。幕の地の部分だけ
     if (cov.els[0] !== cov.ov) return;
     e.stopPropagation(); e.preventDefault();
-    if (_isLandscapePhone()) { _showHandPeek(); return; }
+    if (_isLandscapePhone() || sc.classList.contains('pc-hand')) { _showHandPeek(); return; }
     const hc = cov.els.find(el => el.classList && el.classList.contains('h-card'));
     if (!hc) return;
     const list = Array.from(document.querySelectorAll('#hand-wrap .h-card'));
     const idx = list.indexOf(hc);
     const card = bs.player.hand[idx];
     if (card) showBCD(card, 'handPeek');
+  }, true);
+}
+
+// ===== PC の手札: カーソルを当てると広げ、外へ出すとしまう（12/13）=====
+function _isPcHand() {
+  try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 641px) and (min-height: 541px)').matches); } catch (_) { return false; }
+}
+if (typeof document !== 'undefined') {
+  let _pcHandTimer = null;
+  const inHand = (t) => !!(t && t.closest && t.closest('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]'));
+  document.addEventListener('mouseover', (e) => {
+    const sc = document.getElementById('battle-screen');
+    if (!sc || !sc.classList.contains('pc-hand')) return;
+    if (inHand(e.target)) {
+      if (_pcHandTimer) { clearTimeout(_pcHandTimer); _pcHandTimer = null; }
+      if (!sc.classList.contains('hand-open')) sc.classList.add('hand-open');
+    } else if (sc.classList.contains('hand-open') && !sc.classList.contains('hand-dragging') && !_pcHandTimer) {
+      // 手札から出たら少し待ってしまう（端をかすめただけで閉じないように）
+      _pcHandTimer = setTimeout(() => { _pcHandTimer = null; if (!sc.classList.contains('hand-dragging')) sc.classList.remove('hand-open'); }, 250);
+    }
+  }, true);
+  // ドラッグで場に出し終えたとき、手札の外ならしまう
+  document.addEventListener('mouseup', (e) => {
+    const sc = document.getElementById('battle-screen');
+    if (!sc || !sc.classList.contains('pc-hand')) return;
+    setTimeout(() => { if (!inHand(document.elementFromPoint(e.clientX, e.clientY))) sc.classList.remove('hand-open'); }, 50);
   }, true);
 }
 

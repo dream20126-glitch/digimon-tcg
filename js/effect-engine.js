@@ -6358,7 +6358,7 @@ function _showCardConfirmDialog(card, onConfirm) {
   const conf = document.createElement('div');
   conf.setAttribute('data-card-confirm', '1');
   // 各選択画面（進化元の選択 65000 等）より手前に出す
-  conf.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:71000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;animation:fadeIn 0.15s ease;';
+  conf.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.92);z-index:71000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;animation:fadeIn 0.15s ease;';
   const src = card.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(card) : '') || card.imageUrl || '';
   const colorBadge = card.color ? `<span style="background:rgba(255,204,0,0.2);color:#ffcc00;border:1px solid #ffcc0066;border-radius:3px;padding:1px 6px;font-size:10px;margin-right:4px;">${card.color}</span>` : '';
   const lvText = card.level ? `Lv.${card.level}` : '';
@@ -6375,19 +6375,23 @@ function _showCardConfirmDialog(card, onConfirm) {
   const linkHtml = card.linkCost != null
     ? `<div style="color:#4ad8ff;font-size:11px;margin-bottom:6px;">リンクコスト：${card.linkCond && card.linkCond !== 'なし' ? card.linkCond + 'を持つデジモンに' : ''}${card.linkCost}${card.linkDp ? '（リンク時DP+' + card.linkDp + '）' : ''}</div>`
     : '';
+  // 12/13: 画像は左に小さく・名前と効果は右、「決定」「キャンセル」は枠の下に固定（効果が長くてもスクロールせずに押せる）
   const cardBox = document.createElement('div');
-  cardBox.style.cssText = 'background:#0a0a0a;border:2px solid #ffcc00;border-radius:12px;padding:18px;max-width:300px;width:90%;text-align:center;box-shadow:0 0 30px rgba(255,204,0,0.45);max-height:70vh;overflow-y:auto;';
-  cardBox.innerHTML = `
-    ${src ? `<img src="${src}" style="width:200px;max-width:100%;border-radius:8px;margin-bottom:10px;">` : ''}
-    <div style="color:#fff;font-size:14px;font-weight:bold;margin-bottom:4px;">${card.name || '?'}</div>
-    <div style="color:#888;font-size:10px;font-family:monospace;margin-bottom:6px;">${String(card.cardNo || '').replace(/_P\d+$/, '')}</div>
-    <div style="margin-bottom:8px;">${colorBadge}<span style="color:#aaa;font-size:11px;">${stats}</span></div>
+  cardBox.style.cssText = 'background:#0a0a0a;border:2px solid #ffcc00;border-radius:12px;max-width:min(460px, 94vw);width:100%;box-sizing:border-box;box-shadow:0 0 30px rgba(255,204,0,0.45);max-height:calc(100% - 8px);display:flex;flex-direction:column;overflow:hidden;';
+  const body = document.createElement('div');
+  body.style.cssText = 'padding:12px;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0;text-align:left;';
+  body.innerHTML = `
+    ${src ? `<img src="${src}" style="float:left;width:72px;border-radius:6px;margin:0 12px 6px 0;border:1px solid #ffcc0066;">` : ''}
+    <div style="color:#fff;font-size:14px;font-weight:bold;margin-bottom:2px;">${card.name || '?'}</div>
+    <div style="color:#888;font-size:10px;font-family:monospace;margin-bottom:4px;">${String(card.cardNo || '').replace(/_P\d+$/, '')}</div>
+    <div style="margin-bottom:6px;">${colorBadge}<span style="color:#aaa;font-size:11px;">${stats}</span></div>
     ${linkHtml}
-    <div style="color:#ddd;font-size:11px;text-align:left;background:#111;padding:8px;border-radius:6px;line-height:1.5;">${effHtml}${evoHtml}</div>
+    <div style="color:#ddd;font-size:11px;background:#111;padding:8px;border-radius:6px;line-height:1.5;overflow:hidden;">${effHtml}${evoHtml}</div>
   `;
+  cardBox.appendChild(body);
   conf.appendChild(cardBox);
   const btnRow = document.createElement('div');
-  btnRow.style.cssText = 'display:flex;gap:10px;margin-top:14px;';
+  btnRow.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:8px 12px;border-top:1px solid #333;background:#0a0a0a;flex:none;';
   const okBtn = document.createElement('button');
   okBtn.innerText = '✓ このカードに決定';
   okBtn.style.cssText = 'background:#00ff88;color:#000;border:none;padding:10px 20px;border-radius:6px;font-size:13px;font-weight:bold;cursor:pointer;';
@@ -6398,7 +6402,7 @@ function _showCardConfirmDialog(card, onConfirm) {
   cancelBtn.onclick = () => { if (conf.parentNode) conf.parentNode.removeChild(conf); };
   btnRow.appendChild(okBtn);
   btnRow.appendChild(cancelBtn);
-  conf.appendChild(btnRow);
+  cardBox.appendChild(btnRow);
   document.body.appendChild(conf);
 }
 
@@ -9062,23 +9066,26 @@ function showDeckOpenUI(opened, step, ctx, callback) {
   // onDecide があれば「✓ 決定」でそのカードを選ぶ。無ければ（選べないカード）見るだけ
   function _showOpenCardDetail(card, onDecide) {
     const modal = document.createElement('div');
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:65500;display:flex;align-items:center;justify-content:center;padding:16px;';
+    // 12/13: 画像は左に小さく・名前と効果は右、「決定」「戻る」は枠の下に固定（効果が長くてもスクロールせずに押せる）
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:65500;display:flex;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;';
     const box = document.createElement('div');
-    box.style.cssText = 'background:#0a0a0a;border:2px solid #00fbff;border-radius:12px;padding:16px;max-width:360px;width:100%;max-height:90vh;overflow-y:auto;text-align:center;';
+    box.style.cssText = 'background:#0a0a0a;border:2px solid #00fbff;border-radius:12px;max-width:min(460px, 94vw);width:100%;box-sizing:border-box;max-height:calc(100% - 8px);display:flex;flex-direction:column;overflow:hidden;';
+    const body = document.createElement('div');
+    body.style.cssText = 'padding:12px;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0;text-align:left;';
     const src = getImg(card);
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
     const eff = String(card.effect || '').trim();
     const evo = String(card.evoSourceEffect || '').trim();
     const sec = String(card.securityEffect || '').trim();
     const part = (label, t) => (t && t !== 'なし') ? '<div style="text-align:left;margin-top:8px;"><div style="color:#ffaa00;font-size:10px;font-weight:bold;">' + label + '</div><div style="color:#ddd;font-size:11px;line-height:1.6;white-space:pre-wrap;">' + esc(t) + '</div></div>' : '';
-    box.innerHTML = (src ? '<img src="' + src + '" style="width:160px;max-width:60%;border-radius:6px;">' : '')
-      + '<div style="color:#fff;font-weight:bold;font-size:14px;margin-top:8px;">' + esc(card.name) + (card.cardNo ? ' <span style="color:#888;font-size:11px;">(' + esc(String(card.cardNo).replace(/_P\d+$/, '')) + ')</span>' : '') + '</div>'
+    body.innerHTML = (src ? '<img src="' + src + '" style="float:left;width:72px;border-radius:6px;margin:0 12px 6px 0;border:1px solid #00fbff66;">' : '')
+      + '<div style="color:#fff;font-weight:bold;font-size:14px;">' + esc(card.name) + (card.cardNo ? ' <span style="color:#888;font-size:11px;">(' + esc(String(card.cardNo).replace(/_P\d+$/, '')) + ')</span>' : '') + '</div>'
       + '<div style="color:#aaa;font-size:11px;">' + esc([card.type, card.color, card.level ? 'Lv.' + card.level : '', card.dp ? 'DP ' + card.dp : ''].filter(Boolean).join(' / ')) + '</div>'
       + (card.feature ? '<div style="color:#ffcc66;font-size:11px;">' + esc(card.feature) + '</div>' : '')
       + (card.linkCost != null ? '<div style="color:#4ad8ff;font-size:11px;">リンクコスト：' + esc(card.linkCond && card.linkCond !== 'なし' ? card.linkCond + 'を持つデジモンに' : '') + card.linkCost + (card.linkDp ? '（リンク時DP+' + card.linkDp + '）' : '') + '</div>' : '')
       + part('効果', eff) + part('進化元効果', evo) + part('セキュリティ効果', sec);
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:10px;justify-content:center;margin-top:14px;';
+    row.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:8px 12px;border-top:1px solid #333;background:#0a0a0a;flex:none;';
     const close = () => { if (modal.parentNode) modal.parentNode.removeChild(modal); };
     if (onDecide) {
       const ok = document.createElement('button');
@@ -9092,6 +9099,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     back.style.cssText = 'background:#333;color:#fff;border:1px solid #666;padding:10px 22px;border-radius:6px;font-size:13px;cursor:pointer;';
     back.onclick = close;
     row.appendChild(back);
+    box.appendChild(body);
     box.appendChild(row);
     modal.appendChild(box);
     modal.onclick = (e) => { if (e.target === modal) close(); };

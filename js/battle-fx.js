@@ -5134,6 +5134,8 @@ function _ovLighten(el) {
 function _ovAvoidHand(el) {
   try {
     if (!el || !el.isConnected || !el.classList.contains('b-ov-light')) return;
+    // ターン開始・終了は上下の線が画面の真ん中に固定なので、文字だけ上に寄せると線からずれる（12/13）
+    if (el.id === 'your-turn-overlay') return;
     if (el.style.display === 'none') return;
     const hw = document.querySelector('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]');
     if (!hw) return;

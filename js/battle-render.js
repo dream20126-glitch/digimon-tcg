@@ -2265,6 +2265,60 @@ if (typeof document !== 'undefined') {
   }, true);
 }
 
+// ===== デッキオープン・効果の確認など、幕が出ている間も手札のカード詳細を見られるように（12/13）=====
+// 幕（.b-ov-light）は手札の上を覆っているので、手札の位置を押したらその下の手札のカードの詳細を開く。
+// スマホ横向き（手札は右下に小さく重ねている）は、押すと手札の一覧を幕の手前に出し、そこから選ぶ
+function _openOverlayCover(x, y) {
+  const els = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+  const top = els[0];
+  if (!top) return null;
+  const ov = top.closest && top.closest('.b-ov-light');
+  return (ov && ov.style.display !== 'none') ? { ov, els } : null;
+}
+function _showHandPeek() {
+  let p = document.getElementById('_hand-peek');
+  if (p) { p.remove(); return; }
+  const hand = (bs && bs.player && bs.player.hand) || [];
+  if (!hand.length) return;
+  p = document.createElement('div');
+  p.id = '_hand-peek';
+  p.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:67500;display:flex;gap:6px;justify-content:center;align-items:flex-end;padding:8px;background:rgba(0,0,0,0.85);border-top:1px solid #00fbff66;overflow-x:auto;';
+  hand.forEach((c, i) => {
+    const im = document.createElement('img');
+    im.src = cardImg(c);
+    im.alt = c.name || '';
+    im.style.cssText = 'height:min(110px, 30vh);border-radius:5px;border:1px solid #00fbff;cursor:pointer;flex:none;';
+    im.onclick = (e) => { e.stopPropagation(); showBCD(c, 'handPeek'); };
+    p.appendChild(im);
+  });
+  document.body.appendChild(p);
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    if (window._tutorialRunner && window._tutorialRunner.active) return;
+    const sc = document.getElementById('battle-screen');
+    if (!sc || !sc.classList.contains('active')) return;
+    const peek = document.getElementById('_hand-peek');
+    if (peek && !peek.contains(e.target)) { const b = document.getElementById('b-card-detail'); if (!(b && b.contains(e.target))) peek.remove(); }
+    const hw = document.querySelector('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]');
+    if (!hw) return;
+    const r = hw.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    const cov = _openOverlayCover(e.clientX, e.clientY);
+    if (!cov) return;
+    // 幕の中身（ボタン・カード等）を押したときは幕の操作を優先する。幕の地の部分だけ
+    if (cov.els[0] !== cov.ov) return;
+    e.stopPropagation(); e.preventDefault();
+    if (_isLandscapePhone()) { _showHandPeek(); return; }
+    const hc = cov.els.find(el => el.classList && el.classList.contains('h-card'));
+    if (!hc) return;
+    const list = Array.from(document.querySelectorAll('#hand-wrap .h-card'));
+    const idx = list.indexOf(hc);
+    const card = bs.player.hand[idx];
+    if (card) showBCD(card, 'handPeek');
+  }, true);
+}
+
 // ===== スマホ横向きの手札（12/13 ユーザー指定）=====
 // ふだんは右下に小さく重ねて置き（セキュリティのような重ね方）、押すと盤面の下に大きく広げる。広げた手札の外を押すとしまう
 const _landscapeMQ = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)') : null;

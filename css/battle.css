@@ -1092,3 +1092,12 @@ body.tutorial-spotlight-mode #effect-confirm-no {
   }
   #battle-screen .m-cell.m-zero { font-size: 12px !important; }
 }
+/* 縦向きスマホの「横向きで遊ぶ」ボタン（全画面にできるブラウザだけ。全画面中・チュートリアル中は出さない）。12/13 */
+.rotate-land-btn { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  html:not(.fs-unsupported):not(.is-fullscreen) body:not(.tutorial-spotlight-mode) #battle-screen.active .rotate-land-btn {
+    display: block; position: fixed; left: 8px; bottom: 8px; z-index: 950;
+    padding: 6px 12px; border-radius: 999px; border: 1px solid #00fbff; background: rgba(0, 20, 30, 0.92);
+    color: #00fbff; font-size: 12px; font-weight: bold; box-shadow: 0 0 10px rgba(0, 251, 255, 0.5);
+  }
+}

@@ -573,7 +573,12 @@ window.toggleBattleFullscreen = function() {
   try {
     if (!isFs) {
       const req = root.requestFullscreen || root.webkitRequestFullscreen;
-      if (req) { const p = req.call(root); if (p && p.catch) p.catch(e => console.warn('[fullscreen]', e)); }
+      if (req) {
+        const p = req.call(root);
+        // スマホは全画面にしたら横向きに固定する（Android の Chrome 等。iPhone の Safari は全画面も向きの固定もできない）。12/13
+        const lockLand = () => { try { if (window.matchMedia('(pointer: coarse)').matches && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (_) {} };
+        if (p && p.then) p.then(lockLand).catch(e => console.warn('[fullscreen]', e)); else lockLand();
+      }
     } else {
       const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
       if (exit) { const p = exit.call(doc); if (p && p.catch) p.catch(e => console.warn('[fullscreen]', e)); }
@@ -595,6 +600,16 @@ function updateFullscreenBtn() {
 if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
   document.documentElement.classList.add('fs-unsupported');
 }
+// 縦向きのスマホで対戦画面にいるとき「横向きで遊ぶ」ボタンを出す（押すと全画面＋横向き固定。css/battle.css .rotate-land-btn）
+// 画面の向きはページから勝手には変えられず、利用者がボタンを押したときだけ変えられる（ブラウザの決まり）
+(function () {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'rotate-land-btn'; b.id = 'rotate-land-btn'; b.textContent = '📱↻ 横向きで遊ぶ';
+  b.onclick = () => window.toggleBattleFullscreen();
+  const add = () => { const sc = document.getElementById('battle-screen'); if (sc && !document.getElementById('rotate-land-btn')) sc.appendChild(b); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+  setTimeout(add, 1500);
+})();
 document.addEventListener('fullscreenchange', updateFullscreenBtn);
 document.addEventListener('webkitfullscreenchange', updateFullscreenBtn);
 

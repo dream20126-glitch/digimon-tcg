@@ -2422,9 +2422,7 @@ export function recipeToBlocks(rawRecipe: any): EffectBlock[] {
   const blocks: EffectBlock[] = [];
 
   if (Array.isArray(recipe.passive)) {
-    recipe.passive.forEach((p: any) => {
-      blocks.push(passiveToBlock('main', p));
-    });
+    blocks.push(...passivesToBlocks('main', recipe.passive));
   }
   const mergedMainKeys = collectMergeGroups(recipe, new Set(['evo_source', 'link', 'passive', 'security', ...CARD_LEVEL_KEYS]));
   Object.keys(recipe).forEach((k) => {
@@ -2452,9 +2450,7 @@ export function recipeToBlocks(rawRecipe: any): EffectBlock[] {
   });
   if (recipe.evo_source && typeof recipe.evo_source === 'object') {
     if (Array.isArray(recipe.evo_source.passive)) {
-      recipe.evo_source.passive.forEach((p: any) => {
-        blocks.push(passiveToBlock('evo_source', p));
-      });
+      blocks.push(...passivesToBlocks('evo_source', recipe.evo_source.passive));
     }
     const mergedEvoKeys = collectMergeGroups(recipe.evo_source, new Set(['passive']));
     Object.keys(recipe.evo_source).forEach((k) => {
@@ -2475,9 +2471,7 @@ export function recipeToBlocks(rawRecipe: any): EffectBlock[] {
   // リンク効果（進化元効果と同じ、トリガーでネストされた構造）
   if (recipe.link && typeof recipe.link === 'object' && !Array.isArray(recipe.link)) {
     if (Array.isArray(recipe.link.passive)) {
-      recipe.link.passive.forEach((p: any) => {
-        blocks.push(passiveToBlock('link', p));
-      });
+      blocks.push(...passivesToBlocks('link', recipe.link.passive));
     }
     const mergedLinkKeys = collectMergeGroups(recipe.link, new Set(['passive']));
     Object.keys(recipe.link).forEach((k) => {
@@ -2907,6 +2901,29 @@ function parseDesignatedGroupsField(raw: any): DesignatedGroup[] {
     return [{ conditions: [...conds, ...distinctConds], conditionsOp: op, count: raw?.count }];
   }
   return [];
+}
+
+// passive 配列 → 効果ステップ。「キーワードを追加」で1つの効果ステップにまとめたキーワード（【突進】【貫通】等）は
+// 保存では1件ずつの passive になるので、開いたときに続けて並ぶもののうち、ステップ全体の設定（場所・〜の間の条件・その他）が
+// 同じものを1つの効果ステップに戻す（12/15 ユーザー指定。以前は1件ずつ別の効果ステップに分かれていた）。
+// 保存は1件ずつのまま・並び順も同じなので、保存結果は変わらない
+function passivesToBlocks(section: 'main' | 'evo_source' | 'link', list: any[]): EffectBlock[] {
+  const out: EffectBlock[] = [];
+  const stepKey = (b: EffectBlock) => JSON.stringify([b.zone || '', b.passiveGate || null, b.passiveGateOp || 'and', b.passiveGateChain || null, b.extras || '']);
+  let prevKey = '';
+  list.forEach((p: any) => {
+    const b = passiveToBlock(section, p);
+    const key = stepKey(b);
+    const prev = out[out.length - 1];
+    if (prev && prev.trigger === 'passive' && key === prevKey && prev.keyword && b.keyword) {
+      const entries = [...getKeywordEntries(prev), ...getKeywordEntries(b)];
+      out[out.length - 1] = { ...prev, keywordEntries: entries };
+      return;
+    }
+    out.push(b);
+    prevKey = key;
+  });
+  return out;
 }
 
 function passiveToBlock(section: 'main' | 'evo_source' | 'link', p: any): EffectBlock {

@@ -3536,7 +3536,9 @@ function TriggerSubjectStagedPicker({
   // 進化元/重ねられているカードのサブ選択肢を出す
   const showStage3 = hasFromZones && (effectiveL2 === 'digimon' || cur.l1 === 'self');
   // 第4段階: テイマー選択時、または第3段階で進化元/重ねられているカードを選んだ時
-  const showStage4 = hasFromZones && (effectiveL2 === 'tamer' || (showStage3 && raw.family !== ''));
+  // （「破棄されたとき」の〔テイマー〕だけ＝テイマー本体のときは位置を出さない。〔進化元〕を押したら出す）
+  const showStage4 = hasFromZones && (effectiveL2 === 'tamer' || (showStage3 && raw.family !== ''))
+    && !(suppressTypeButtons && TGT_TOGGLE_L1.has(cur.l1) && raw.family === '');
   const setFamily = (family: TriggerStackFamily) => setSubject(joinTriggerSubjectSuffix(raw.base, family, family ? raw.pos : ''));
   const setPos = (pos: TriggerStackPos) => setSubject(joinTriggerSubjectSuffix(raw.base, raw.family || 'stacked', pos));
   // 「進化元」モード（破棄されたとき専用）: 進化元にある このカード／自分のカード／相手のカード（＋種類）
@@ -3632,34 +3634,53 @@ function TriggerSubjectStagedPicker({
           デジモン/テイマー等の種別だけを隠したい意図で、場所まで隠す意図ではないケース向け） */}
       {/* 自分/相手＞進化元・重ねられているカード（「自分のデジモンの進化元が破棄されたとき」＝ own_evo_stack）も
           同じ行に並べる（以前は別の行（第3段階）にあり、場所の行からは選べなかった） */}
-      {suppressTypeButtons && hasFromZones && TGT_TOGGLE_L1.has(cur.l1) && (
-        <div style={{ marginTop: 4 }}>
-          <ButtonGroup
-            options={[...SUBJECT_L2_FROM_ZONES, { code: '__evo', label: '進化元' }, { code: '__stacked', label: '重ねられているカード' },
-              // 「自分のテイマーの下のカードが破棄されたとき」（own_tamer_stack。BT26-044 / BT27-032）。
-              // トリガーごとに発動主体を分けたときはこの選び方になるので、ここでも選べるようにする（12/15 BT27-032 で選べなかった）
-              ...(showEvoSourceL1 && SUBJECT_L1L2_TO_CODE[cur.l1 + ':tamer'] ? [{ code: '__tamer_stack', label: 'テイマーの下' }] : []),
-              // 種類ボタンを出さないトリガー（破棄されたとき）でも、オプション（「自分/相手のオプションが破棄されたとき」）は選べる
-              ...(SUBJECT_L1L2_TO_CODE[cur.l1 + ':option'] ? [{ code: 'option', label: 'オプション' }] : []),
-              ...(SUBJECT_L1L2_TO_CODE[cur.l1 + ':linked'] ? [{ code: 'linked', label: 'リンクカード' }] : [])]}
-            value={raw.family === 'stacked' && cur.l2 === 'tamer' ? '__tamer_stack' : raw.family === 'evo' ? '__evo' : raw.family === 'stacked' ? '__stacked' : effectiveL2}
-            onChange={(v) => {
-              if (v === '__tamer_stack') {
-                setSubject(joinTriggerSubjectSuffix(SUBJECT_L1L2_TO_CODE[cur.l1 + ':tamer'], 'stacked', ''));
-                return;
-              }
-              if (v === '__evo' || v === '__stacked') {
-                const fam: TriggerStackFamily = v === '__evo' ? 'evo' : 'stacked';
-                if (raw.family === fam) return;
-                setSubject(joinTriggerSubjectSuffix(SUBJECT_L1L2_TO_CODE[cur.l1 + ':digimon'] || cur.l1, fam, raw.family ? raw.pos : ''));
-                return;
-              }
-              handleL2(v);
-            }}
-            accentColor={accentColor}
-          />
-        </div>
-      )}
+      {suppressTypeButtons && hasFromZones && TGT_TOGGLE_L1.has(cur.l1) && (() => {
+        // 「破棄されたとき」: 自分/相手 →〔デジモン〕〔テイマー〕→〔進化元〕で「そのデジモンの進化元」「そのテイマーの下」を選ぶ
+        // （12/15 ユーザー指定。テイマー＋進化元＝テイマーの下 own_tamer_stack（BT26-044 / BT27-032）、デジモン＋進化元＝own_evo_stack）
+        const digiCode = SUBJECT_L1L2_TO_CODE[cur.l1 + ':digimon'] || cur.l1;
+        const tamerCode = SUBJECT_L1L2_TO_CODE[cur.l1 + ':tamer'];
+        const showKind = showEvoSourceL1 && !!tamerCode;
+        const kind = showKind ? (cur.l2 === 'tamer' ? 'tamer' : cur.l2 === 'digimon' ? 'digimon' : '') : '';
+        const underTamer = kind === 'tamer' && raw.family !== '';
+        const setKind = (k: string) => {
+          if (k === 'tamer') setSubject(raw.family ? joinTriggerSubjectSuffix(tamerCode, 'stacked', raw.pos) : tamerCode);
+          else if (k === 'digimon') setSubject(raw.family ? joinTriggerSubjectSuffix(digiCode, underTamer ? 'evo' : raw.family, raw.pos) : digiCode);
+          else setSubject(cur.l1);
+        };
+        return (
+          <div style={{ marginTop: 4 }}>
+            {showKind && (
+              <div style={{ marginBottom: 4 }}>
+                <ButtonGroup options={[{ code: 'digimon', label: 'デジモン' }, { code: 'tamer', label: 'テイマー' }]} value={kind}
+                  onChange={(v) => setKind(v === kind ? '' : v)} accentColor={accentColor} />
+              </div>
+            )}
+            <ButtonGroup
+              options={[...SUBJECT_L2_FROM_ZONES, { code: '__evo', label: kind === 'tamer' ? '進化元（テイマーの下）' : '進化元' },
+                ...(kind === 'tamer' ? [] : [{ code: '__stacked', label: '重ねられているカード' }]),
+                // 種類ボタンを出さないトリガー（破棄されたとき）でも、オプション（「自分/相手のオプションが破棄されたとき」）は選べる
+                ...(SUBJECT_L1L2_TO_CODE[cur.l1 + ':option'] ? [{ code: 'option', label: 'オプション' }] : []),
+                ...(SUBJECT_L1L2_TO_CODE[cur.l1 + ':linked'] ? [{ code: 'linked', label: 'リンクカード' }] : [])]}
+              value={underTamer || raw.family === 'evo' ? '__evo' : raw.family === 'stacked' ? '__stacked' : effectiveL2}
+              onChange={(v) => {
+                if (v === '__evo' && kind === 'tamer') {
+                  if (!underTamer) setSubject(joinTriggerSubjectSuffix(tamerCode, 'stacked', ''));
+                  return;
+                }
+                if (v === '__evo' || v === '__stacked') {
+                  const fam: TriggerStackFamily = v === '__evo' ? 'evo' : 'stacked';
+                  if (raw.family === fam) return;
+                  setSubject(joinTriggerSubjectSuffix(digiCode, fam, raw.family ? raw.pos : ''));
+                  return;
+                }
+                handleL2(v);
+              }}
+              accentColor={accentColor}
+            />
+            {underTamer && <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>＝{cur.l1 === 'opp' ? '相手' : '自分'}のテイマーの下のカード</div>}
+          </div>
+        );
+      })()}
       {/* 「このカード」+場所（例:「このカードが手札から破棄されたとき」）。
           zoneMode（〇〇が増えたとき）は「このカードの手札が増えた」等が意味を成さないため対象外 */}
       {!zoneMode && hasFromZones && cur.l1 === 'self' && (

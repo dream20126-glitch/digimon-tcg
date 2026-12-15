@@ -19454,13 +19454,13 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
     if (c.action === 'memory_minus' && bs && !_canPayMemCtx({ bs, side }, parseInt(c.value, 10) || 1)) return true;
     // 「このデジモンをアクティブにすることで」は、レスト状態でないと払えない（メガドラモン EX12-064 の進化元効果）
     if (c.action === 'active' && (c.target === 'self' || c.target === 'self_card' || !c.target) && !carrier.suspended) return true;
-    // 「自分のトークンか指定の他の自分のデジモン1体を消滅させることで」（≪オーバークロック≫）: 消滅させられる候補がいなければ払えない
-    if (c.action === 'cost_destroy_other' && c.or_token && bs && bs[side]) {
+    // 「（自分のトークンか）指定の他の自分のデジモン1体を消滅させることで」（≪オーバークロック≫等）: 消滅させられる候補がいなければ払えない
+    if (c.action === 'cost_destroy_other' && /other_own/.test(String(c.target || '')) && c.condition && bs && bs[side]) {
       let _conds = [];
       try { _conds = c.condition && c.condition !== 'cond_designated_name' ? parseRecipeCondition(String(c.condition)) : []; } catch (_) { _conds = []; }
       const _any = (bs[side].battleArea || []).some((d) => d && d !== carrier
-        && (d._isToken || (_conds.length > 0 && checkConditions(_conds, d, bs, side))));
-      if (!_any) return true;
+        && ((c.or_token && d._isToken) || (_conds.length > 0 && checkConditions(_conds, d, bs, side))));
+      if (!_any && (_conds.length > 0 || c.or_token)) return true;
     }
     if (c.action === 'unlink') {
       const linked = Array.isArray(carrier.linkedCards) ? carrier.linkedCards : [];

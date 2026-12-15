@@ -3725,11 +3725,14 @@ function TriggerSubjectStagedPicker({
         <div style={{ marginTop: 4 }}>
           <span style={{ fontSize: 10, color: '#666', marginRight: 4 }}>位置:</span>
           <ButtonGroup
-            options={[{ code: '', label: '選んで' }, { code: 'top', label: '上' }, { code: 'bottom', label: '下' }]}
+            options={[{ code: '', label: '指定なし（どのカードでも）' }, { code: 'top', label: '一番上だけ' }, { code: 'bottom', label: '一番下だけ' }]}
             value={raw.pos}
             onChange={(v) => setPos((v || '') as TriggerStackPos)}
             accentColor={accentColor}
           />
+          {/* 発動主体の位置は「破棄されたカードがその位置だったときだけ」の意味（エンジン fireWhenEvoDiscardTriggers の _top/_bottom）。
+              以前は〔選んで〕〔上〕〔下〕で、「テイマーの下のカード」に〔下〕が選ばれていた（12/15 BT25-029・ST24-11・BT27-032） */}
+          <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>テキストに「一番上の」「一番下の」と書かれているときだけ選ぶ</div>
         </div>
       )}
     </>

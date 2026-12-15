@@ -1792,17 +1792,22 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
   // burst_evolve専用: 進化元の絞り込み / 手札に戻すテイマーの絞り込み（trigger_conditionsと同じ
   // 「文字列配列+op」形式で別々に出力する）。b.burstBaseFilter/burstTamerFilterは「共通条件」
   // （chain有無に関わらず常にAND適用）として扱う（triggerConditionsと同じ規約）
+  // 条件の欄（chain）に1組だけ入れた条件は、共通条件と合わせて base_conditions / tamer_conditions に書く
+  // （以前は2組以上＝「または」のときしか書かず、1組だけ入れた条件が保存で消えていた。12/15 BT25-104）
   {
-    const validBaseFilter = (b.burstBaseFilter || []).filter((p) => p.base);
-    if (validBaseFilter.length > 0) step.base_conditions = validBaseFilter.map(pairToString);
-    const baseFilterChain = buildConditionChainStrings(b.burstBaseFilterChain);
-    if (baseFilterChain) step.base_conditions_chain = baseFilterChain;
-    else if (validBaseFilter.length >= 2 && b.burstBaseFilterOp === 'or') step.base_conditions_op = 'or';
-    const validTamerFilter = (b.burstTamerFilter || []).filter((p) => p.base);
-    if (validTamerFilter.length > 0) step.tamer_conditions = validTamerFilter.map(pairToString);
-    const tamerFilterChain = buildConditionChainStrings(b.burstTamerFilterChain);
-    if (tamerFilterChain) step.tamer_conditions_chain = tamerFilterChain;
-    else if (validTamerFilter.length >= 2 && b.burstTamerFilterOp === 'or') step.tamer_conditions_op = 'or';
+    const putBurstConds = (common: ConditionPair[] | undefined, commonOp: 'and' | 'or' | undefined, chain: ConditionChainEntry[] | undefined, key: 'base' | 'tamer') => {
+      const validCommon = (common || []).filter((p) => p.base);
+      const chainOut = buildConditionChainStrings(chain);
+      const single = !chainOut && Array.isArray(chain) && chain.length > 0
+        ? (buildConditionChainSegments(chain).map((seg) => seg.filter((p) => p.base)).find((seg) => seg.length > 0) || [])
+        : [];
+      const flat = [...validCommon, ...single];
+      if (flat.length > 0) step[key + '_conditions'] = flat.map(pairToString);
+      if (chainOut) step[key + '_conditions_chain'] = chainOut;
+      else if (single.length === 0 && validCommon.length >= 2 && commonOp === 'or') step[key + '_conditions_op'] = 'or';
+    };
+    putBurstConds(b.burstBaseFilter, b.burstBaseFilterOp, b.burstBaseFilterChain, 'base');
+    putBurstConds(b.burstTamerFilter, b.burstTamerFilterOp, b.burstTamerFilterChain, 'tamer');
   }
 
   // 「破棄されたとき」専用: どのゾーンからの破棄に反応するか（1件ならtrigger_from:文字列、

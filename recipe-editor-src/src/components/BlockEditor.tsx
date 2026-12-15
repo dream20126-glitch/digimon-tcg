@@ -3636,11 +3636,18 @@ function TriggerSubjectStagedPicker({
         <div style={{ marginTop: 4 }}>
           <ButtonGroup
             options={[...SUBJECT_L2_FROM_ZONES, { code: '__evo', label: '進化元' }, { code: '__stacked', label: '重ねられているカード' },
+              // 「自分のテイマーの下のカードが破棄されたとき」（own_tamer_stack。BT26-044 / BT27-032）。
+              // トリガーごとに発動主体を分けたときはこの選び方になるので、ここでも選べるようにする（12/15 BT27-032 で選べなかった）
+              ...(showEvoSourceL1 && SUBJECT_L1L2_TO_CODE[cur.l1 + ':tamer'] ? [{ code: '__tamer_stack', label: 'テイマーの下' }] : []),
               // 種類ボタンを出さないトリガー（破棄されたとき）でも、オプション（「自分/相手のオプションが破棄されたとき」）は選べる
               ...(SUBJECT_L1L2_TO_CODE[cur.l1 + ':option'] ? [{ code: 'option', label: 'オプション' }] : []),
               ...(SUBJECT_L1L2_TO_CODE[cur.l1 + ':linked'] ? [{ code: 'linked', label: 'リンクカード' }] : [])]}
-            value={raw.family === 'evo' ? '__evo' : raw.family === 'stacked' ? '__stacked' : effectiveL2}
+            value={raw.family === 'stacked' && cur.l2 === 'tamer' ? '__tamer_stack' : raw.family === 'evo' ? '__evo' : raw.family === 'stacked' ? '__stacked' : effectiveL2}
             onChange={(v) => {
+              if (v === '__tamer_stack') {
+                setSubject(joinTriggerSubjectSuffix(SUBJECT_L1L2_TO_CODE[cur.l1 + ':tamer'], 'stacked', ''));
+                return;
+              }
               if (v === '__evo' || v === '__stacked') {
                 const fam: TriggerStackFamily = v === '__evo' ? 'evo' : 'stacked';
                 if (raw.family === fam) return;

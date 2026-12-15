@@ -2557,7 +2557,7 @@ export function doEvolve(card, handIdx, slotIdx, opts) {
         _finishDoEvolve(card, base, handIdx, slotIdx, cost);
       }
     });
-  }, { base }); // 進化元のデジモン（「このデジモンが進化するとき」の判定用）
+  }, { base, context: _hooks.makeEffectContext(card, 'player') }); // 進化元のデジモン（「このデジモンが進化するとき」の判定用）。context はレスト以外のコストの支払い用（BT25-087）
   });
   };
 
@@ -7530,7 +7530,7 @@ function _aiEvolveInBattleArea(card, slotIdx, done) {
           fireOppRestThen('ai', go);
         } else go();
       });
-    }, { base });
+    }, { base, context: _hooks.makeEffectContext(card, 'ai') });
   });
 }
 

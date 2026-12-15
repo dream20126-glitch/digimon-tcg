@@ -2150,6 +2150,8 @@ function getRefSourceCountDirect(refSource, card, bs, side, refFilter, refStateS
     case 'own_security':       return countWith(player.security);
     case 'own_battle_area':    return countWith(player.battleArea.filter(c => c !== null));
     case 'own_digimon':        return countWith(player.battleArea.filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル')));
+    // 他の自分のデジモン（このカードを除く。ルークチェスモン BT27-066「名称に『チェスモン』を含む他の自分のデジモン1体ごとに」）
+    case 'own_other_digimon':  return countWith(player.battleArea.filter(c => c && c !== card && (c.type === 'デジモン' || c.type === 'デュアル')));
     case 'own_rest_digimon':   return countWith(player.battleArea.filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル') && c.suspended));
     case 'own_active_digimon': return countWith(player.battleArea.filter(c => c && (c.type === 'デジモン' || c.type === 'デュアル') && !c.suspended));
     case 'own_tamer':          return countWith((player.tamerArea || []).filter(c => c !== null && c.type !== 'オプション'));
@@ -10560,9 +10562,86 @@ function _applyIncomingContinuousCants(bs, side) {
     });
   });
 }
+// ===== 「デジモン（DP〇〇）としても扱う」（treat_as_digimon） =====
+// 大門大＆アグモン AD1-021「ターン終了まで自分の『大門大』1体はデジモン・DP6000としても扱い」（効果。バフ treat_as_digimon）／
+// シャイングレイモン：バーストモード BT25-104「【自分のターン】自分の『大門大』全ては『デジモン（DP12000）』としても扱い」（継続効果）。
+// 扱う間はテイマーエリアからバトルエリアへ移し、種類をデジモンにして DP を持たせる（アタック・ブロック・バトル・消滅・効果の対象など
+// デジモンの処理をそのまま使う）。扱わなくなったらテイマーエリアへ戻し、種類と DP を元に戻す。場を離れたカードも種類を戻す。
+// ⚠ 扱っている間は種類がデジモンなので、「自分のテイマー」を数える効果には入らない
+function _treatAsDigimonWanted(bs, sd) {
+  const pl = bs[sd];
+  const out = new Map();
+  if (!pl) return out;
+  const tamersOf = () => [...(pl.tamerArea || []).filter(c => c && String(c.type || '') === 'テイマー'), ...(pl.battleArea || []).filter(c => c && c._treatAsDigimon)];
+  // 効果（バフ）で扱っているもの
+  [...(pl.tamerArea || []), ...(pl.battleArea || [])].forEach((c) => {
+    if (!c || !Array.isArray(c.buffs)) return;
+    const b = c.buffs.find(x => x && x.type === 'treat_as_digimon');
+    if (b) out.set(c, parseInt(b.value, 10) || 0);
+  });
+  // 継続効果（【自分のターン】等）
+  const ownTurn = bs.isPlayerTurn === (sd === 'player');
+  [...(pl.battleArea || []), ...(pl.tamerArea || [])].forEach((src) => {
+    if (!src) return;
+    let r = null;
+    try { r = _parseCardRecipe(src); } catch (_) { r = null; }
+    if (!r) return;
+    [['during_own_turn', ownTurn], ['during_opp_turn', !ownTurn], ['during_any_turn', true]].forEach(([code, on]) => {
+      if (!on) return;
+      let steps = [];
+      try { steps = _lookupTriggerSteps(r, code, src) || []; } catch (_) { steps = []; }
+      steps.forEach((st) => {
+        if (!st || st.action !== 'treat_as_digimon') return;
+        if (st.condition) { try { if (!checkConditions(parseRecipeCondition(st.condition), src, bs, sd)) return; } catch (_) { return; } }
+        const tg = String(st.target || '');
+        const dp = parseInt(st.value, 10) || 0;
+        const list = /^(self|self_card)$/.test(tg) ? [src] : /^own_tamer/.test(tg) ? tamersOf() : [];
+        list.forEach((c) => { if (c && (!st.filter || cardMatchesFilter(c, st.filter, bs, sd, src))) out.set(c, dp); });
+      });
+    });
+  });
+  return out;
+}
+function _syncTreatAsDigimon(bs, sd) {
+  const pl = bs && bs[sd];
+  if (!pl || !Array.isArray(pl.battleArea)) return;
+  const wanted = _treatAsDigimonWanted(bs, sd);
+  let moved = false;
+  // 扱わなくなったもの: テイマーエリアへ戻す
+  pl.battleArea.forEach((c, i) => {
+    if (!c || !c._treatAsDigimon || wanted.has(c)) return;
+    const o = c._treatAsDigimon;
+    pl.battleArea[i] = null;
+    c.type = o.type || 'テイマー'; c.dp = o.dp; c.baseDp = o.baseDp; delete c._treatAsDigimon;
+    if (!pl.tamerArea) pl.tamerArea = [];
+    pl.tamerArea.push(c);
+    moved = true;
+  });
+  // 扱うもの: バトルエリアへ（DP は効果の値＋修整）
+  wanted.forEach((dp, c) => {
+    if ((pl.tamerArea || []).includes(c)) {
+      pl.tamerArea.splice(pl.tamerArea.indexOf(c), 1);
+      c._treatAsDigimon = { type: c.type, dp: c.dp, baseDp: c.baseDp };
+      c.type = 'デジモン';
+      const e = pl.battleArea.indexOf(null);
+      if (e !== -1) pl.battleArea[e] = c; else pl.battleArea.push(c);
+      moved = true;
+    }
+    if (c._treatAsDigimon && c.baseDp !== dp) { c.baseDp = dp; c.dp = dp; try { recalcDp(c); } catch (_) {} }
+  });
+  // 場を離れたカード（消滅してトラッシュ等）は種類を戻す
+  ['trash', 'hand', 'deck', 'security'].forEach((z) => (pl[z] || []).forEach((c) => {
+    if (c && c._treatAsDigimon) { const o = c._treatAsDigimon; c.type = o.type || 'テイマー'; c.dp = o.dp; c.baseDp = o.baseDp; delete c._treatAsDigimon; }
+  }));
+  if (moved && sd === 'player' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendStateSync) {
+    try { setTimeout(() => { try { window._onlineSendStateSync(); } catch (_) {} }, 0); } catch (_) {}
+  }
+}
+
 export function applyPermanentEffects(bs, side, context) {
   const _keepSynced = side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
   if (!_keepSynced) {
+    try { _syncTreatAsDigimon(bs, side); } catch (e) { console.error('[treatAsDigimon]', e); }
     const _r = _applyPermanentEffectsImpl(bs, side, context);
     try { _applyIncomingContinuousCants(bs, side); } catch (e) { console.error('[continuousCants]', e); }
     try { _refreshGlobalEffects(bs, side); } catch (e) { console.error('[refreshGlobalEffects]', e); }
@@ -11886,6 +11965,29 @@ function checkConditions(conditions, card, bs, side) {
         if (len < (cond.value || 0)) return false;
         break;
       }
+      // 条件「原因」: cond_trigger_cause:<effect|not_effect|battle|not_battle|battle_effect|not_battle_effect>[@self|own|opp]
+      // 「効果で登場していたなら、加えて【ブロッカー】を得る」（ガワッパモン BT27-025）。いま発揮している効果のトリガーで判断する:
+      // 【登場時】は登場したカード（@self/無し＝このカード、@own/@opp＝イベントのカード）の _enteredByEffect、
+      // 【進化時】は登場ではないので「効果で登場」「バトルで」どちらにも当たらない。それ以外のトリガーは判断材料が無いので満たす扱い
+      case 'cond_trigger_cause': {
+        const _tcCause = String(cond.value || '');
+        const _tcCtx = _curEffectCtx;
+        const _tcCode = String((_tcCtx && _tcCtx.block && _tcCtx.block.trigger && _tcCtx.block.trigger.code) || '');
+        let _tcEffect = null, _tcBattle = false;
+        if (_tcCode === 'on_play') {
+          const _tcCard = (cond.subject && cond.subject !== 'self')
+            ? ((_tcCtx && _tcCtx.block && _tcCtx.block._eventSourceCard) || card)
+            : ((_tcCtx && _tcCtx.card) || card);
+          _tcEffect = !!(_tcCard && _tcCard._enteredByEffect);
+        } else if (_tcCode === 'on_evolve') {
+          _tcEffect = false;
+        }
+        if (_tcEffect === null) break;
+        const _tcOk = ({ effect: _tcEffect, not_effect: !_tcEffect, battle: _tcBattle, not_battle: !_tcBattle,
+          battle_effect: _tcBattle || _tcEffect, not_battle_effect: !(_tcBattle || _tcEffect) })[_tcCause];
+        if (_tcOk === false) return false;
+        break;
+      }
       case 'cond_during_own_turn': {
         // 「自分のターン」中のみ true。bs.isPlayerTurn の判定を side と照合
         if (!bs) break;
@@ -12255,6 +12357,10 @@ function checkConditions(conditions, card, bs, side) {
           if (!c) return false;
           if (!_existsWantTamer && !_existsByName && !_existsWantCard && c.type !== 'デジモン') return false; // デジモンのみ対象（テイマー参照・名称指定時は除く）
           if (_existsWantCard && !_existsByName && c.type !== 'デジモン' && c.type !== 'テイマー') return false; // デジモン／テイマー
+          // 名称で探していても、陣営が own / opp / both（＝デジモン。テイマーは own_tamer、両方は own_card）ならテイマーは数えない
+          // （大門大＆アグモン AD1-021「名称に『アグモン』『グレイモン』を含む黄の自分のデジモンがいるなら」で、このテイマー自身が
+          //  当てはまっていた）。バトルエリアに置かれたオプション（LM-054）は今までどおり名称で探す
+          if (_existsByName && !_existsWantCard && /^(own|opp|both)$/.test(_existsSubj) && String(c.type || '') === 'テイマー') return false;
           if (otherConds.length === 0) return true; // 条件なし＝相手デジモンがいればOK
           const _evalAttr = (oc) => {
             switch (oc.code) {
@@ -17161,7 +17267,9 @@ function _discardToLegacyStep(step) {
     const _pooled = (zone === 'opponent' || zone === 'own') && ((!hasVal && sufN > 1) || _bareMulti);
     const out = Object.assign(base, {
       _evoPooled: _pooled || undefined,
-      action: pos === 'top' ? 'evo_discard_top' : pos === 'bottom' ? 'evo_discard_bottom' : pos === 'select' ? 'evo_discard_select' : pos === 'all' ? 'evo_discard_all' : 'evo_discard',
+      // 'both'＝「進化元を上か下から1枚破棄」（カメモン BT27-020）: 発揮するときに上か下かを選ぶ（discard の case で選ぶ。印 _evoTopOrBottom）
+      action: pos === 'top' ? 'evo_discard_top' : (pos === 'bottom' || pos === 'both') ? 'evo_discard_bottom' : pos === 'select' ? 'evo_discard_select' : pos === 'all' ? 'evo_discard_all' : 'evo_discard',
+      _evoTopOrBottom: pos === 'both' || undefined,
       // 「相手のデジモン/テイマーの下から選んで4枚」（target: opponent_card:4・value 無し）は :N を枚数として扱い、対象は1体
       value: _allMode ? 999 : (hasVal ? step.value : (sufN || 1)),
       target: (!hasVal && sufN) ? zone + ':1' : tgt,
@@ -17538,6 +17646,29 @@ export function runDelegatedHandDiscard(req, bs, ctxBase, done) {
   const r = req || {};
   const spec = { count: r.count || 1, all: !!r.all, until: r.until != null ? r.until : null };
   const ctx = Object.assign({}, ctxBase, { bs, side: 'player', card: null });
+  // 相手の効果「手札が7枚になるように見ないでデッキの下に戻す」（BT27-035）: 無作為に選んでデッキへ（選ぶ画面は出さない）
+  // 相手の効果「相手は自身の手札/セキュリティを選んで1枚破棄する」（BT27-083/085）: どちらから破棄するかだけ選んで返す
+  // （破棄そのものは依頼元が、手札なら改めて手札の破棄を依頼、セキュリティなら依頼元の処理で行う）
+  if (r.mode === 'choose_zone') {
+    const n = Math.max(1, parseInt(r.count, 10) || 1);
+    if (bs.player.hand.length === 0) { finish({ count: 0, names: [], zone: 'security' }); return; }
+    if (bs.player.security.length === 0) { finish({ count: 0, names: [], zone: 'hand' }); return; }
+    showAltActionChoice(['🃏 手札から' + n + '枚破棄', '🛡 セキュリティの上から' + n + '枚破棄'], (k) => finish({ count: 0, names: [], zone: k === 0 ? 'hand' : 'security' }),
+      '🗑 相手の効果' + (r.cardName ? '「' + r.cardName + '」' : '') + ': 手札とセキュリティ、どちらから破棄しますか？');
+    return;
+  }
+  if (r.mode === 'return_deck_blind') {
+    const n = _handDiscardWantCount(bs.player.hand.length, bs.player.hand.length, spec);
+    const picked = bs.player.hand.slice().sort(() => Math.random() - 0.5).slice(0, n);
+    picked.forEach((c) => {
+      const k = bs.player.hand.indexOf(c); if (k !== -1) bs.player.hand.splice(k, 1);
+      if (r.position === 'top') bs.player.deck.unshift(c); else bs.player.deck.push(c);
+    });
+    ctx.addLog && ctx.addLog('🔄 相手の効果' + (r.cardName ? '「' + r.cardName + '」' : '') + 'で、手札' + picked.length + '枚がデッキの' + (r.position === 'top' ? '上' : '下') + 'に戻された');
+    ctx.renderAll && ctx.renderAll();
+    finish({ count: picked.length, names: [] });
+    return;
+  }
   const pool = bs.player.hand.filter(c => c && (!r.filter || cardMatchesFilter(c, r.filter, bs, 'player')));
   const want = _handDiscardWantCount(bs.player.hand.length, pool.length, spec);
   if (want <= 0) { finish({ count: 0, names: [] }); return; }
@@ -19274,6 +19405,9 @@ function _dgZoneCards(step, pl) {
   return out;
 }
 function _dgCommonOk(step, c, bs, side) {
+  // place_under_digimon の condition/when は「置き先（〜の進化元）」の条件（蜃気楼の獣騎士 BT25-096「自分の『ガオモン』1体の進化元の下に」）。
+  // 置くカードには取得元カードの条件（from_filter）だけを掛ける
+  if (step.action === 'place_under_digimon') return !step.from_filter || cardMatchesFilter(c, step.from_filter, bs, side, null);
   if (!step.condition && !step.when && !(Array.isArray(step.extra_conditions) && step.extra_conditions.length)) return true;
   return _evalStepConditionGate({ condition: step.condition, when: step.when, extra_conditions: step.extra_conditions, condition_op: step.condition_op }, c, bs, side);
 }
@@ -20396,6 +20530,8 @@ function runRecipe(steps, ctx, callback) {
   // 前回のレシピ実行で残った _lastAttemptedTarget（same_targetフォールバック用）を
   // 持ち越さないようここでリセットする（無関係な過去の効果を誤って参照しないため）
   if (ctx.bs) delete ctx.bs._lastAttemptedTarget;
+  // この効果を始めたときの「直前に選んだカード」（前の効果のもの）。この効果の中でまだ何も選んでいないかの判定用
+  ctx._lpAtStart = ctx.bs ? (ctx.bs._lastPickedCard || null) : null;
   // 「効果1のコストを支払ったときだけ」（requires_prev_cost）の判定用。この効果の中でコストを払い終えたら true
   ctx._lastCostPaid = false;
   // 実行中の効果（「効果を受けない」の判定用）。入れ子のレシピが終わったら外側に戻す
@@ -21586,7 +21722,8 @@ function executeRecipeStep(step, ctx, store, callback) {
   // 1体 × floor(参照数 / per_count) にする（ゼファーガモン＆ディバインテンペスト・リヘロ LM-066「レスト状態のデジモン
   // 2体ごとに、相手のデジモン1体をデッキの下に戻す」で、4体いても1体しか戻せなかった）。消滅は下の destroy 側で繰り返す
   if (step.per_count && !step.per_count_mode && step.value == null && step.action !== 'destroy'
-      && /^(return_deck|bounce|return_hand|rest|active|not_active|cant_attack|cant_block|cant_attack_block|place_on_security_top)$/.test(String(step.action || ''))
+      // cant_rest: ミラージュガオガモン＆フルムーンブラスター BT27-032「相手の手札4枚ごとに相手のデジモン/テイマー1体はレストできない」
+      && /^(return_deck|bounce|return_hand|rest|active|not_active|cant_attack|cant_block|cant_attack_block|cant_rest|place_on_security_top)$/.test(String(step.action || ''))
       && /^(opponent|own|both|opponent_card|own_card|other_own):\d+$/.test(String(step.target || ''))
       && !(Array.isArray(step.cost) && step.cost.length > 0 && !step._costsResolved)) {
     const _pcCount = getRefSourceCountDirect(step.ref || 'evo_source', ctx.card, ctx.bs, ctx.side, step.ref_filter, step.ref_state);
@@ -21671,7 +21808,11 @@ function executeRecipeStep(step, ctx, store, callback) {
   // 「そのデジモン」(same_target) で直前に選んだカードが無いとき、トリガーの発生元がいればそれを指す
   // （天ノ河宙 EX12-066「〜がアタックしたとき、このテイマーをレストさせることで以下から1つ。・そのデジモンを〜に進化できる」。
   //  効果1（以下の効果から1つ）は何も選ばないので、選択肢の「そのデジモン」はアタックしたデジモン）
-  if ((step.target === 'same_target' || step.target === 'picked') && !(ctx.bs && ctx.bs._lastPickedCard)
+  // コストの「そのデジモン」で、この効果の中でまだ何も選んでいない（直前に選んだカードが前の効果のまま）ときも発生元
+  // （大門英 BT27-090「〜のデジモンが登場したとき、このテイマーをそのデジモンの進化元の下に置くことで」。以前は前の効果で選んだカードを指した）
+  const _stNoPickYet = !(ctx.bs && ctx.bs._lastPickedCard)
+    || (_COST_STEP_SET.has(step) && ctx._lpAtStart !== undefined && ctx.bs._lastPickedCard === ctx._lpAtStart);
+  if ((step.target === 'same_target' || step.target === 'picked') && _stNoPickYet
       && !(ctx.bs && ctx.bs._lastAttemptedTarget) && ctx.block && ctx.block._eventSourceCard) {
     step = Object.assign({}, step, { target: 'target_trigger_source' });
   }
@@ -21932,6 +22073,36 @@ function executeRecipeStep(step, ctx, store, callback) {
     }
   }
 
+  // 「相手のセキュリティを上から1枚デッキの下に戻す」（return_deck ＋ target: opp_security:1 ＋ 位置 filter.target_stack_position。
+  // ミラージュガオガモン：バーストモード BT27-035）。オンラインの相手のセキュリティの移動は _withOppSecuritySync が持ち主に伝える
+  if (step.action === 'return_deck' && !step.from && !(Array.isArray(step.cost) && step.cost.length > 0 && !step._costsResolved)) {
+    const _rsM = /^(own|opp|opponent)_security(?::(\d+|all))?$/.exec(String(step.target || ''));
+    if (_rsM) {
+      const _rsOwner = _rsM[1] === 'own' ? (ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai) : (ctx.side === 'player' ? ctx.bs.ai : ctx.bs.player);
+      const f = (step.filter && typeof step.filter === 'object') ? step.filter : {};
+      const _rsBottomSrc = f.target_stack_position === 'bottom';
+      const _rsN = _rsM[2] === 'all' ? _rsOwner.security.length : Math.max(1, parseInt(step.value, 10) || (_rsM[2] ? parseInt(_rsM[2], 10) : 1));
+      const _rsTop = step.position === 'top' || !!step.deck_top;
+      const k = Math.min(_rsN, _rsOwner.security.length);
+      const moved = _rsBottomSrc ? _rsOwner.security.splice(_rsOwner.security.length - k, k) : _rsOwner.security.splice(0, k);
+      moved.forEach((c) => {
+        delete c._faceUp;
+        c._deckReturnPos = _rsTop ? 'top' : 'bottom';
+        if (_rsTop) _rsOwner.deck.unshift(c); else _rsOwner.deck.push(c);
+      });
+      if (ctx.bs) { ctx.bs._lastActionCount = moved.length; ctx.bs._lastActionCards = moved.slice(); }
+      if (moved.length > 0) {
+        _noteSecurityDecrease(ctx, _rsOwner, moved.length);
+        ctx.addLog && ctx.addLog('🔄 ' + (_rsM[1] === 'own' ? '自分' : '相手') + 'のセキュリティを' + (_rsBottomSrc ? '下' : '上') + 'から' + moved.length + '枚デッキの' + (_rsTop ? '上' : '下') + 'に戻した');
+      } else ctx.addLog && ctx.addLog('💨 セキュリティがありません');
+      ctx.renderAll && ctx.renderAll();
+      if (_rsM[1] === 'own' && ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
+        try { window._onlineSendCommand({ type: 'security_init', cards: _rsOwner.security.map(_serializeSecurityCard) }); } catch (_) {}
+      }
+      callback && callback();
+      return;
+    }
+  }
   // 「自分のセキュリティを上から1枚手札に加える」をエディタは target: own_security:1 ＋ 位置（filter.target_stack_position）で
   // 書く。既存の処理（from:'security'・security_position）へ引き渡す（テイルモン EX12-042 / サンゾモン EX12-045）
   if (step.action === 'add_to_hand' && !step.from) {
@@ -22630,6 +22801,18 @@ function executeRecipeStep(step, ctx, store, callback) {
         const cardToSummon = ctx.card;
         if (!cardToSummon) { callback(); break; }
         const p = ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai;
+        // 「このカードを育成エリアにコストを支払わず登場」（options に 'breed_only'。キングチェスモン BT27-042【消滅時】）:
+        // 育成エリアが空いているときだけ、育成エリアに登場（_summonCardFromEffect の toBreed）。埋まっていれば何もしない
+        const _selfBreedOnly = Array.isArray(step.options) && step.options.includes('breed_only')
+          && String(cardToSummon.type || '') === 'デジモン';
+        if (_selfBreedOnly) {
+          if (p.ikusei) { ctx.addLog && ctx.addLog('💨 育成エリアが空いていないため、「' + cardToSummon.name + '」は登場できない'); callback(); break; }
+          if (p.battleArea.includes(cardToSummon)) { callback(); break; }
+          _takeSelfCardFromZone(cardToSummon, p, ctx);
+          _summonCardFromEffect(cardToSummon, ctx, { toBreed: true }, () => { _syncZoneSummon(ctx); callback(); });
+          _syncZoneSummon(ctx);
+          break;
+        }
         // ［セキュリティ］［トラッシュ］等にあるこのカード（レイヴモン BT26-082「［セキュリティ］
         // 【相手のターン終了時】このカードをコストを支払わず登場させる」）はそのゾーンから取り除いてから登場
         const _selfFromZone = _takeSelfCardFromZone(cardToSummon, p, ctx);
@@ -23569,7 +23752,14 @@ function executeRecipeStep(step, ctx, store, callback) {
     // 公式 18-12: ≪退化N≫ = 対象に重ねられているカード(進化元)を上から N 枚破棄
     // step: { action:'dedigivolve', target:'opponent:N'|'opponent:up_to_N', value:N }
     case 'dedigivolve': {
-      const dedigN = step.value || 1; // 退化枚数
+      let dedigN = step.value || 1; // 退化枚数
+      // 「〜1体ごとに、【退化1】」（ルークチェスモン BT27-066「名称に『チェスモン』を含む他の自分のデジモン1体ごとに」）。0回なら何もしない
+      if (step.per_count) {
+        const _dvCnt = getRefSourceCountDirect(_refWithCountMode(step), ctx.card, ctx.bs, ctx.side, step.ref_filter, step.ref_state);
+        dedigN = dedigN * Math.floor(_dvCnt / step.per_count);
+        ctx.addLog && ctx.addLog('📊 数えた数 ' + _dvCnt + ' → 【退化' + dedigN + '】');
+        if (dedigN <= 0) { callback && callback(); return; }
+      }
       const tStr = step.target || 'opponent:1';
       const upToMatch = tStr.match(/^(own|opponent):up_to_(\d+)$/);
       const exactMatch = tStr.match(/^(own|opponent):(\d+)$/);
@@ -25037,6 +25227,37 @@ function executeRecipeStep(step, ctx, store, callback) {
     case 'cant_attack_block':
     case 'cant_attack':
     case 'cant_block':
+    // 「ターン終了まで自分の『大門大』1体はデジモン・DP6000としても扱い」（大門大＆アグモン AD1-021）: バフ treat_as_digimon を付け、
+    // _syncTreatAsDigimon でバトルエリアへ移す。続く「【速攻】を得て進化できない」（same_target）は扱うことにしたテイマー
+    // 継続効果（during_*。BT25-104）は applyPermanentEffects の _syncTreatAsDigimon が扱う
+    case 'treat_as_digimon': {
+      const dur = normalizeRecipeDuration(step.duration) || (ctx.block && ctx.block.duration ? ctx.block.duration.code : 'dur_this_turn');
+      const dp = parseInt(step.value, 10) || 0;
+      const tg = String(step.target || 'own_tamer:1');
+      const _tdCands = /^(self|self_card)$/.test(tg) ? [ctx.card].filter(Boolean)
+        : [...(player.tamerArea || []).filter(c => c && String(c.type || '') === 'テイマー'), ...(player.battleArea || []).filter(c => c && c._treatAsDigimon)]
+          .filter(c => !step.filter || cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card));
+      if (_tdCands.length === 0) { ctx.addLog && ctx.addLog('⚠ デジモンとして扱うテイマーがいません'); callback(); break; }
+      const _tdApply = (list) => {
+        list.forEach((c) => {
+          if (!c) return;
+          if (addBuffDirect(c, 'treat_as_digimon', dp, dur, ctx) === false) return;
+          ctx.addLog && ctx.addLog('🦖 「' + c.name + '」をデジモン（DP' + dp + '）としても扱う');
+        });
+        try { _syncTreatAsDigimon(ctx.bs, ctx.side); } catch (e) { console.error('[treatAsDigimon]', e); }
+        if (ctx.bs && list[0]) { ctx.bs._lastPickedCard = list[list.length - 1]; ctx.bs._lastActionCount = list.length; }
+        try { applyPermanentEffects(ctx.bs, ctx.side, ctx); } catch (_) {}
+        ctx.renderAll && ctx.renderAll();
+        if (ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
+        callback();
+      };
+      const _tdM = /:(\d+|all)$/.exec(tg);
+      if (_tdM && _tdM[1] === 'all') { _tdApply(_tdCands); break; }
+      const _tdN = _tdM ? Math.max(1, parseInt(_tdM[1], 10) || 1) : 1;
+      if (_tdCands.length <= _tdN || effectiveSide === 'ai') { _tdApply(_tdCands.slice(0, _tdN)); break; }
+      showTrashCardPicker(_tdCands, _tdN, false, '🦖 デジモンとして扱うテイマーを選んでください', (picked) => _tdApply((picked || []).filter(Boolean)), _tdCands);
+      break;
+    }
     case 'cant_evolve': {
       const dur = normalizeRecipeDuration(step.duration) || (ctx.block && ctx.block.duration ? ctx.block.duration.code : 'dur_this_turn');
       // 「デジモンにアタックできない」（アタック対象〔デジモン〕＝options:digimon_only。プレイヤーにはアタックできる。
@@ -25934,6 +26155,10 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (step.condition) _putConds.push(...parseRecipeCondition(step.condition));
       if (step.when) _putConds.push(...parseRecipeCondition(step.when));
       if (Array.isArray(step.extra_conditions)) step.extra_conditions.forEach(cs => _putConds.push(...parseRecipeCondition(cs)));
+      // デッキの上から置く（from:'deck'）ときの filter は、置くカードではなく置き先（テイマー）の条件
+      // （ガオガモン ST24-03・サンフラウモン ST24-09「自分のデッキの上から1枚を特徴『セイバーズ』を持つ自分のテイマーの下に裏向きで置ける」）
+      const _putFromDeck = (Array.isArray(step.from) ? step.from : [step.from]).includes('deck');
+      const _putDestFilter = (_putFromDeck && step.filter && typeof step.filter === 'object') ? step.filter : null;
       // コストとして実行（イクト BT26-094「手札の特徴『セイバーズ』を持つカード1枚をこのテイマーの下に
       // 裏向きで置くことで」）: 置けない/置かなかったらコスト不成立 callback(false)。
       // 候補が1枚でも「使わない」を選べる（place_under_self と同じ扱い）
@@ -25950,6 +26175,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         // バトルエリアに置かれたオプション（tamerArea に入る。e-パルス ST23-15）はテイマーではないので置き先にしない
         if (t.type === 'オプション') return;
         if (_putConds.length > 0 && !checkConditions(_putConds, t, ctx.bs, ctx.side)) return;
+        if (_putDestFilter && !cardMatchesFilter(t, _putDestFilter, ctx.bs, ctx.side, ctx.card)) return;
         tamerIdxs.push(i);
       });
       if (tamerIdxs.length === 0) {
@@ -26024,6 +26250,22 @@ function executeRecipeStep(step, ctx, store, callback) {
           delete _pSelf._placedInBattleArea; delete _pSelf._placedTurnKey;
           _pSelf.suspended = false; _pSelf.buffs = []; _pSelf.stack = [];
         });
+        break;
+      }
+      // デッキの上（deck_source_position:'bottom' なら下）から value 枚（中身は選ばない。place_under_self のデッキと同じ）
+      if (_putFromDeck) {
+        const _pdN = Math.max(1, parseInt(step.value, 10) || 1);
+        const _pdBottomSrc = step.deck_source_position === 'bottom';
+        if ((player.deck || []).length === 0 || (_putIsCost && player.deck.length < _pdN)) { _putFail('💨 デッキにカードがありません'); return; }
+        const _pdOne = (left) => {
+          if (left <= 0 || player.deck.length === 0) { callback(_putIsCost ? true : undefined); return; }
+          const c = _pdBottomSrc ? player.deck[player.deck.length - 1] : player.deck[0];
+          const _cbOrig = callback;
+          // 1枚置いたら次の1枚（最後の1枚で元の callback）
+          callback = (r) => { callback = _cbOrig; if (r === false) { _cbOrig(false); return; } _pdOne(left - 1); };
+          placeCardAndFinish(c, () => { const k = player.deck.indexOf(c); if (k !== -1) player.deck.splice(k, 1); });
+        };
+        _pdOne(_pdN);
         break;
       }
       if (_putFromZones.length > 0) {
@@ -26299,13 +26541,16 @@ function executeRecipeStep(step, ctx, store, callback) {
       }
       if (_pudFromZones.length === 1 && _pudFromZones[0] === 'self_card') {
         const _scCard = ctx.card;
-        const _scArea = _scCard ? player.battleArea : null;
+        // テイマーエリアのこのテイマー自身も置ける（大門英 BT27-090「このテイマーをそのデジモンの進化元の下に置くことで」）
+        const _scArea = !_scCard ? null : player.battleArea.includes(_scCard) ? player.battleArea
+          : (player.tamerArea || []).includes(_scCard) ? player.tamerArea : player.battleArea;
+        const _scIsTamerArea = _scArea === player.tamerArea;
         if (!_scCard || !_scArea || _scArea.indexOf(_scCard) === -1) { ctx.addLog('💨 このデジモンが場にいません'); callback(_COST_STEP_SET.has(step) ? false : undefined); break; }
         resolveDigimonThen((digi) => {
           if (!digi) { ctx.addLog('💨 置き先のデジモンがいません'); callback(_COST_STEP_SET.has(step) ? false : undefined); return; }
           placeUnderAndFinish(digi, _scCard, () => {
             const k = _scArea.indexOf(_scCard);
-            if (k !== -1) _scArea[k] = null;
+            if (k !== -1) { if (_scIsTamerArea) _scArea.splice(k, 1); else _scArea[k] = null; }
             (_scCard.stack || []).forEach((sc) => { if (sc) { delete sc._faceDown; player.trash.push(sc); } });
             (_scCard.linkedCards || []).forEach((lc) => { if (lc) player.trash.push(lc); });
             _scCard.stack = []; _scCard.linkedCards = [];
@@ -26338,21 +26583,30 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _pudContainerFilter = step.from_filter ? (step.filter || null) : null;
       const _pudContainerConds = (_pudIsCost && step.condition)
         ? [...parseRecipeCondition(step.condition), ...(step.when ? parseRecipeCondition(step.when) : [])] : [];
-      const _pudWant = Math.max(1, parseInt(step.value, 10) || 1);
+      // 「『ガオガモン』と『マッハガオガモン』1枚ずつを〜の進化元の下に置く」（designated_groups。蜃気楼の獣騎士 BT25-096・
+      // 銀翼の夜叉 BT27-101）: グループごとの条件に1枚ずつ当てはまるように選ぶ（下の _slots。グループの条件は __dg で持つ）
+      const _pudDg = Array.isArray(step.designated_groups) ? step.designated_groups.filter(Boolean) : [];
+      const _pudWant = _pudDg.length > 0
+        ? _pudDg.reduce((a, g) => a + Math.max(1, parseInt(g.count, 10) || 1), 0)
+        : Math.max(1, parseInt(step.value, 10) || 1);
       // value_mode:'up_to'＝「2枚までを〜置くことで」（1枚から選べる。プリズムギャレット P-096）
       const _pudUpTo = step.value_mode === 'up_to';
       const _pudMinN = _pudUpTo ? 1 : _pudWant;
       const _pudExtended = !_pudSelf && (_pudFromZones.includes('battle_area') || _pudFromZones.includes('linked')
         || _pudFromZones.includes('evo_source')
-        || !!_pudContainerFilter || _pudContainerConds.length > 0 || _pudWant > 1);
+        || !!_pudContainerFilter || _pudContainerConds.length > 0 || _pudWant > 1 || _pudDg.length > 0);
       if (_pudFromZones.length > 0 && _pudExtended) {
         const _fail = (noTarget) => {
           if (_pudIsCost) { ctx.addLog('💨 コストを支払えません'); callback(false); return; }
           showEffectFailed(noTarget ? EFFECT_FAILED_NO_TARGET : '効果を発動できませんでした', callback);
         };
         const _srcFilter = step.from_filter || {};
-        const _slots = Array.isArray(step._slotFilters) && step._slotFilters.length > 1 ? step._slotFilters : null;
-        const _slotMatch = (card, f) => cardMatchesFilter(card, f || {}, ctx.bs, ctx.side, ctx.card);
+        const _slots = _pudDg.length > 0
+          ? _pudDg.map((g) => ({ filter: { __dg: g }, count: Math.max(1, parseInt(g.count, 10) || 1) }))
+          : (Array.isArray(step._slotFilters) && step._slotFilters.length > 1 ? step._slotFilters : null);
+        const _slotMatch = (card, f) => (f && f.__dg)
+          ? (cardMatchesFilter(card, step.from_filter || {}, ctx.bs, ctx.side, ctx.card) && _evalStepConditionGate(f.__dg, card, ctx.bs, ctx.side))
+          : cardMatchesFilter(card, f || {}, ctx.bs, ctx.side, ctx.card);
         const _containers = player.battleArea.map((c, i) => ({ c, i })).filter(({ c }) => c
           && (!_pudContainerFilter || cardMatchesFilter(c, _pudContainerFilter, ctx.bs, ctx.side, ctx.card))
           && (_pudContainerConds.length === 0 || checkConditions(_pudContainerConds, c, ctx.bs, ctx.side)));
@@ -26434,7 +26688,9 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (ctx.side === 'ai' || (srcs.length === n && !_pudOptionalExt && !_pudFromHT && !_pudUpTo)) { _placeMany(digi, srcs.slice(0, n)); return; }
           const cards = srcs.map(s => s.card);
           // 枠ごとの条件があるとき（「〜」と「〜」1枚ずつ）は見出しにも出し、当てはまらない選び方ならもう一度選ぶ
-          const _slotLbl = _slots ? '（' + _slots.map(sl => (sl.filter && sl.filter.name ? '「' + sl.filter.name + '」' : 'カード') + (sl.count > 1 ? sl.count + '枚' : '')).join('と') + 'を1枚ずつ）' : '';
+          const _slotNm = (sl) => sl.filter && sl.filter.name ? sl.filter.name
+            : (sl.filter && sl.filter.__dg && /^cond_name(?:_contains)?:(.+)$/.exec(String(sl.filter.__dg.condition || '')) || [])[1];
+          const _slotLbl = _slots ? '（' + _slots.map(sl => (_slotNm(sl) ? '「' + _slotNm(sl) + '」' : 'カード') + (sl.count > 1 ? sl.count + '枚' : '')).join('と') + 'を1枚ずつ）' : '';
           const _ask = (retry) => showTrashCardPicker(cards, n, _pudOptionalExt || _pudIsCost, (retry ? '⚠ 選び直してください ' : '') + '🃏 「' + digi.name + '」の進化元の' + (_pudBottom ? '下' : '上') + 'に置くカードを' + n + '枚' + (_pudUpTo ? 'まで' : '') + '選んでください' + _slotLbl, (chosen) => {
             const picked = (chosen || []).map(c => srcs.find(s => s.card === c)).filter(Boolean);
             if (_slots && picked.length > 0 && !_slotsAssignable(picked.map(x => x.card), _slots, _slotMatch)) { _ask(true); return; }
@@ -27038,6 +27294,12 @@ function executeRecipeStep(step, ctx, store, callback) {
         const sc = step.security_position === 'bottom' ? player.security[player.security.length - 1] : player.security[0];
         if (_pusMatch(sc)) _pusCands.push(sc);
       }
+      // バトルエリアの自分のデジモン/テイマー（from:'battle_area'。from_card:'other'＝このカード以外。ジャンボガメモン BT27-031
+      // 「他の自分のデジモン/テイマー1体をこのデジモンの進化元の下に置くことで」）。置き先（このカード）は _pusMatch で外れる
+      if (_pusZones.includes('battle_area')) {
+        (player.battleArea || []).forEach(c => { if (_pusMatch(c)) _pusCands.push(c); });
+        (player.tamerArea || []).forEach(c => { if (_pusMatch(c) && c.type !== 'オプション') _pusCands.push(c); });
+      }
       if (_pusCands.length === 0) { _pusFail('条件を満たすカードがありません'); break; }
       // コストは枚数分そろわなければ支払えない
       if (_pusIsCost && _pusCands.length < _pusN) { _pusFail('置くカードが足りません'); break; }
@@ -27045,7 +27307,18 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _pusRemove = (c) => {
         const hi = player.hand.indexOf(c); if (hi !== -1) { player.hand.splice(hi, 1); return; }
         const ti = player.trash.indexOf(c); if (ti !== -1) { player.trash.splice(ti, 1); return; }
-        const si = player.security.indexOf(c); if (si !== -1) { player.security.splice(si, 1); _noteSecurityDecrease(ctx, player, 1); }
+        const si = player.security.indexOf(c); if (si !== -1) { player.security.splice(si, 1); _noteSecurityDecrease(ctx, player, 1); return; }
+        // 場のカード: 置いたカードの進化元・リンクカードはトラッシュへ（place_under_digimon の battle_area と同じ）
+        const bi = player.battleArea.indexOf(c);
+        if (bi !== -1) {
+          player.battleArea[bi] = null;
+          (c.stack || []).forEach(x => player.trash.push(x)); c.stack = [];
+          (c.linkedCards || []).forEach(x => player.trash.push(x)); c.linkedCards = [];
+          c.buffs = []; c.suspended = false;
+          return;
+        }
+        const tai = (player.tamerArea || []).indexOf(c);
+        if (tai !== -1) { player.tamerArea.splice(tai, 1); (c.stack || []).forEach(x => player.trash.push(x)); c.stack = []; c.buffs = []; c.suspended = false; }
       };
       const _pusOnPicked = (picked) => {
         const list = (picked || []).filter(Boolean);
@@ -27056,7 +27329,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           showEffectFailed('効果を発動できませんでした', callback);
           return;
         }
-        const _froms = list.map(c => player.hand.includes(c) ? '手札' : player.trash.includes(c) ? 'トラッシュ' : player.security.includes(c) ? 'セキュリティ' : '');
+        const _froms = list.map(c => player.hand.includes(c) ? '手札' : player.trash.includes(c) ? 'トラッシュ' : player.security.includes(c) ? 'セキュリティ' : (player.battleArea.includes(c) || (player.tamerArea || []).includes(c)) ? 'バトルエリア' : '');
         list.forEach(_pusRemove);
         _pusPlace(list, _froms);
       };
@@ -27138,6 +27411,43 @@ function executeRecipeStep(step, ctx, store, callback) {
 
     // === デッキに戻す（上下選択） ===
     case 'return_deck': {
+      // 「相手の手札が7枚になるように見ないでデッキの下に戻す」（ミラージュガオガモン：バーストモード BT27-035 のコスト）:
+      // from:'hand' ＋ from_owner:'opponent' ＋ value_mode:'until'（〜枚になるまで）/ blind_pick（見ないで＝無作為）。
+      // オンラインでは相手の手札の中身が無いので、相手の端末に無作為に戻してもらう（fx_handDiscardRequest の mode:'return_deck_blind'）
+      {
+        const _rhZ = Array.isArray(step.from) ? step.from : (step.from ? [step.from] : []);
+        if (_rhZ.length === 1 && _rhZ[0] === 'hand' && step.from_owner === 'opponent' && (step.blind_pick || step.value_mode === 'until')) {
+          const _rhIsCost = _COST_STEP_SET.has(step);
+          const _rhSide = ctx.side === 'player' ? 'ai' : 'player';
+          const _rhOwner = ctx.bs[_rhSide];
+          const _rhN = Math.max(0, parseInt(step.value, 10) || 0);
+          const _rhSpec = step.value_mode === 'until' ? { until: _rhN } : { count: Math.max(1, _rhN) };
+          const _rhWant = _handDiscardWantCount(_rhOwner.hand.length, _rhOwner.hand.length, _rhSpec);
+          const _rhTop = step.position === 'top';
+          if (_rhWant <= 0) { ctx.addLog && ctx.addLog('💨 戻す手札がありません'); callback(_rhIsCost ? false : undefined); break; }
+          const _rhDone = (n) => {
+            if (ctx.bs) ctx.bs._lastActionCount = n;
+            ctx.addLog && ctx.addLog('🔄 相手の手札' + n + '枚を見ないでデッキの' + (_rhTop ? '上' : '下') + 'に戻した');
+            ctx.renderAll && ctx.renderAll();
+            callback(n > 0 ? (_rhIsCost ? true : undefined) : (_rhIsCost ? false : undefined));
+          };
+          const _rhOnline = !!(typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand);
+          if (_rhSide === 'ai' && _rhOnline) {
+            window._onlineSendCommand({ type: 'fx_handDiscardRequest', mode: 'return_deck_blind', position: _rhTop ? 'top' : 'bottom',
+              count: _rhSpec.count || 0, until: _rhSpec.until != null ? _rhSpec.until : null, cardName: (ctx.card && ctx.card.name) || '' });
+            const _rhRes = (res) => _rhDone((res && res.count) || 0);
+            if (typeof window._waitForHandDiscardDelegate === 'function') window._waitForHandDiscardDelegate(_rhRes); else _rhRes({ count: 0 });
+            break;
+          }
+          const _rhPicked = _rhOwner.hand.slice().sort(() => Math.random() - 0.5).slice(0, _rhWant);
+          _rhPicked.forEach((c) => {
+            const k = _rhOwner.hand.indexOf(c); if (k !== -1) _rhOwner.hand.splice(k, 1);
+            if (_rhTop) _rhOwner.deck.unshift(c); else _rhOwner.deck.push(c);
+          });
+          _rhDone(_rhPicked.length);
+          break;
+        }
+      }
       // 「手札の『エクスブイモン』と『スティングモン』1枚ずつを好きな順番でデッキの下に戻す」（designated_groups。P-022）
       if (Array.isArray(step.designated_groups) && step.designated_groups.length > 0) {
         const _dgIsCost = _COST_STEP_SET.has(step);
@@ -28879,6 +29189,18 @@ function executeRecipeStep(step, ctx, store, callback) {
     case 'discard': {
       // 進化元・相手のセキュリティ・デッキからの破棄は、既存の専用アクションへ引き渡す
       const _dLegacy = _discardToLegacyStep(step);
+      // 「上か下から破棄」: 先に上か下かを選んでから、もう一度この case を通す（CPU は上＝進化前の強いカードを落とす）
+      if (_dLegacy && _dLegacy._evoTopOrBottom && !step._evoTopOrBottomPicked) {
+        const _dGo = (top) => {
+          const _f2 = Object.assign({}, step.filter || {}, { target_evo_source_position: top ? 'top' : 'bottom' });
+          const _s2 = Object.assign({}, step, { filter: _f2, _evoTopOrBottomPicked: true });
+          if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(_s2);
+          executeRecipeStep(_s2, ctx, store, callback);
+        };
+        if (effectiveSide === 'ai') { _dGo(true); break; }
+        showAltActionChoice(['⬆ 進化元の上から破棄', '⬇ 進化元の下から破棄'], (k) => _dGo(k === 0), '🃏 進化元を上と下、どちらから破棄しますか？');
+        break;
+      }
       if (_dLegacy) {
         if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(_dLegacy);
         // 「相手のデジモン/テイマーの下から〜破棄」（target: opponent_card / own_card）: テイマーの下も候補にするため、
@@ -28910,6 +29232,50 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         executeRecipeStep(_dLegacy, ctx, store, callback);
         break;
+      }
+      // 「相手は自身の手札/セキュリティを選んで1枚破棄する」（target: <own|opponent>_hand_or_security:N。options chooser_owner＝
+      // 持ち主が選ぶ / chooser_self＝発揮した側が選ぶ。指定なしは持ち主。レイヴモン＆天之尾羽張 BT27-083・レイヴモン：バーストモード BT27-085）:
+      // どちらから破棄するかを選んでから、手札（opponent_hand:N）かセキュリティの上（opp_security:N）の破棄として処理する。
+      // オンラインで持ち主が相手なら、相手の端末で選んでもらう（fx_handDiscardRequest の mode:'choose_zone'）
+      {
+        const _hoM = /^(own|opponent|opp)_hand_or_security(?::(\d+))?$/.exec(String(step.target || ''));
+        if (_hoM) {
+          const _hoOwn = _hoM[1] === 'own';
+          const _hoN = Math.max(1, parseInt(_hoM[2], 10) || parseInt(step.value, 10) || 1);
+          const _hoP = _hoOwn ? player : opponent;
+          const _hoOwnerSide = _hoOwn ? ctx.side : (ctx.side === 'player' ? 'ai' : 'player');
+          const _hoChooserSelf = Array.isArray(step.options) && step.options.includes('chooser_self');
+          const _hoChooserSide = _hoChooserSelf ? ctx.side : _hoOwnerSide;
+          const _hoGo = (zone) => {
+            if (!zone) { callback && callback(_COST_STEP_SET.has(step) ? false : undefined); return; }
+            const _s2 = Object.assign({}, step, zone === 'hand'
+              ? { target: (_hoOwn ? 'own_hand:' : 'opponent_hand:') + _hoN }
+              : { target: (_hoOwn ? 'own_security:' : 'opp_security:') + _hoN, filter: Object.assign({}, step.filter || {}, { target_stack: true, target_stack_position: 'top' }) });
+            _s2.options = (Array.isArray(step.options) ? step.options : []).filter(o => o !== 'chooser_owner' && o !== 'chooser_self');
+            if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(_s2);
+            ctx.addLog && ctx.addLog('🗑 ' + (zone === 'hand' ? '手札' : 'セキュリティ') + 'から破棄する');
+            executeRecipeStep(_s2, ctx, store, callback);
+          };
+          const _hoHand = (_hoP.hand || []).length, _hoSec = (_hoP.security || []).length;
+          if (_hoHand === 0 && _hoSec === 0) { ctx.addLog && ctx.addLog('💨 手札もセキュリティもありません'); _hoGo(null); break; }
+          if (_hoHand === 0) { _hoGo('security'); break; }
+          if (_hoSec === 0) { _hoGo('hand'); break; }
+          const _hoOnline = !!(typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand);
+          if (_hoChooserSide === 'ai' && _hoOnline) {
+            window._onlineSendCommand({ type: 'fx_handDiscardRequest', mode: 'choose_zone', count: _hoN, cardName: (ctx.card && ctx.card.name) || '' });
+            const _hoRes = (res) => _hoGo((res && res.zone) || 'hand');
+            if (typeof window._waitForHandDiscardDelegate === 'function') window._waitForHandDiscardDelegate(_hoRes); else _hoRes(null);
+            break;
+          }
+          if (_hoChooserSide === 'ai') {
+            // CPU: セキュリティは残したいので手札から（手札がセキュリティより少なく、セキュリティに余裕があるときだけセキュリティ）
+            _hoGo(_hoHand <= 1 && _hoSec >= 4 ? 'security' : 'hand');
+            break;
+          }
+          showAltActionChoice(['🃏 手札から' + _hoN + '枚破棄', '🛡 セキュリティの上から' + _hoN + '枚破棄'], (k) => _hoGo(k === 0 ? 'hand' : 'security'),
+            '🗑 ' + (_hoChooserSide === _hoOwnerSide && !_hoOwn ? '相手の効果' + (ctx.card ? '「' + ctx.card.name + '」' : '') + ': ' : '') + '手札とセキュリティ、どちらから破棄しますか？');
+          break;
+        }
       }
       const _dSpec = _parseDiscardTarget(step.target);
       const _dIsCost = _COST_STEP_SET.has(step);
@@ -29107,6 +29473,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         // 「この効果で〜した1枚ごとに」で0枚なら何もしない（対象も選ばない。アンフィモン＆クリスタルフリーザー EX12-033 で
         // 手札を破棄しなかったのに「DP-0の対象を選んでください」が出ていた）。後から増えない数（この効果で処理した枚数）だけ
         if (effectiveValue === 0 && refSource === 'last_action_count') { callback(); return; }
+        // 数えた結果が0回なら何もしない（ガオガモン BT27-024「相手の手札4枚ごとに進化元を2枚破棄」で、手札3枚以下でも
+        // 破棄の処理が value 0 →「|| 1」で1枚破棄していた）。期間のある DP+/- は後から数え直すので除く
+        if (effectiveValue === 0 && !_dpPerCount) { ctx.addLog && ctx.addLog('📊 0回なので何もしない'); callback(); return; }
       }
       // レシピのアクション名を既存エンジンのアクション名にマッピング
       let actionCode = step.action;
@@ -30478,6 +30847,9 @@ export function checkBeforeEvolveDiscount(evoCard, bs, side, callback, opts) {
         }
         // コストfeasibility: 自身をレストするコストなのに既にレスト中なら不可
         if (_costStepsInfeasible(step.cost, card, bs, side)) continue;
+        // レスト以外のコスト（テイマーの下の裏向きのカードを破棄 等。トーマ・H・ノルシュタイン BT25-087）は払えるときだけ
+        if (Array.isArray(step.cost) && !step.cost.filter(Boolean).every(ci => (ci.action === 'rest' && (!ci.target || ci.target === 'self' || ci.target === 'self_card'))
+            || _summonCostItemPayable(ci, card, bs, side))) continue;
         // 【ターンに1回】: 使用済みなら軽減しない（バステモン P-093 進化元。以前は同じターンの2回目の進化でも減っていた）
         const _src = srcOf.get(step) || card;
         const _lMax = getLimitMaxUses(step);
@@ -30491,30 +30863,55 @@ export function checkBeforeEvolveDiscount(evoCard, bs, side, callback, opts) {
   let total = 0, fi = 0;
   const nextFound = () => {
     if (fi >= foundList.length) { finish(total); return; }
-    _applyOneBeforeEvolveDiscount(foundList[fi++], evoCard, bs, side, (amt) => { total += (amt || 0); nextFound(); });
+    _applyOneBeforeEvolveDiscount(foundList[fi++], evoCard, bs, side, (amt) => { total += (amt || 0); nextFound(); }, opts);
   };
   nextFound();
 }
-function _applyOneBeforeEvolveDiscount(found, evoCard, bs, side, finish) {
+function _applyOneBeforeEvolveDiscount(found, evoCard, bs, side, finish, opts) {
   const { card, step, src } = found;
   // 軽減量は value の絶対値（appear_or_evolve は value:-2 のように負で持つ。以前は parseInt のままで
   // 進化コストが増えていた）
   const amount = _whenPlayAmountOf(step);
   const hasCost = Array.isArray(step.cost) && step.cost.length > 0;
   const online = side === 'player' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
+  const _isRestSelf = (c) => c && c.action === 'rest' && (!c.target || c.target === 'self' || c.target === 'self_card');
+  // レスト以外のコスト（「自分のテイマーの下にある裏向きのカードを下から1枚破棄することで」トーマ・H・ノルシュタイン BT25-087）。
+  // 以前はレストだけ払い、それ以外は払わずに軽減していた。when_play の payCosts と同じく executeRecipeStep で払う
+  const otherCosts = hasCost ? step.cost.filter(c => c && !_isRestSelf(c)) : [];
   const applyDiscount = () => {
-    if (getLimitMaxUses(step) > 0) {
-      if (!bs._usedLimits) bs._usedLimits = {};
-      const _k = _stepLimitKey(src, card, step);
-      bs._usedLimits[_k] = (bs._usedLimits[_k] || 0) + 1;
-    }
-    const rests = hasCost ? step.cost.filter(c => c && c.action === 'rest') : [];
-    if (rests.length === 0) { finish(amount); return; }
-    _restSelfAsCost(card, side, bs, () => {
-      // 自分のカードのレストは state_sync で相手へ同期する（checkWhenPlayDiscount と同じ）
-      if (online && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
-      finish(amount);
-    });
+    const countLimit = () => {
+      if (getLimitMaxUses(step) > 0) {
+        if (!bs._usedLimits) bs._usedLimits = {};
+        const _k = _stepLimitKey(src, card, step);
+        bs._usedLimits[_k] = (bs._usedLimits[_k] || 0) + 1;
+      }
+    };
+    const afterOthers = () => {
+      countLimit();
+      const rests = hasCost ? step.cost.filter(_isRestSelf) : [];
+      if (rests.length === 0) { finish(amount); return; }
+      _restSelfAsCost(card, side, bs, () => {
+        // 自分のカードのレストは state_sync で相手へ同期する（checkWhenPlayDiscount と同じ）
+        if (online && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
+        finish(amount);
+      });
+    };
+    if (otherCosts.length === 0) { afterOthers(); return; }
+    const ctx = Object.assign({ addLog: (typeof window !== 'undefined' && window.addLog) || (() => {}), renderAll: () => {} }, (opts && opts.context) || {}, { card, side, bs });
+    let k = 0;
+    const runItem = () => {
+      if (k >= otherCosts.length) {
+        if (online && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
+        afterOthers(); return;
+      }
+      const item = otherCosts[k++];
+      _COST_STEP_SET.add(item);
+      executeRecipeStep(item, ctx, {}, (ok) => {
+        if (ok === false) { try { ctx.addLog('💨 コストを支払わなかったため軽減しない'); } catch (_) {} finish(0); return; }
+        runItem();
+      });
+    };
+    runItem();
   };
   if (side !== 'player') {
     // AI: 自動的にコスト軽減を採用
@@ -30534,7 +30931,9 @@ function _applyOneBeforeEvolveDiscount(found, evoCard, bs, side, finish) {
     catch (_) { _afterAnnounce(); }
     return;
   }
-  const msg = '「' + card.name + '」をレストさせることで、「' + evoCard.name + '」の進化コストを-' + amount + 'しますか？';
+  const msg = otherCosts.length > 0
+    ? (((String(step.display_text || '').match(/とき、(.+?ことで)/) || [])[1]) || ('「' + card.name + '」の効果のコストを支払うことで')) + '、「' + evoCard.name + '」の進化コストを-' + amount + 'しますか？'
+    : '「' + card.name + '」をレストさせることで、「' + evoCard.name + '」の進化コストを-' + amount + 'しますか？';
   if (typeof showConfirmDialog === 'function') {
     showConfirmDialog(card, msg, (yes) => {
       // showConfirmDialog は相手画面に fx_confirmShow を送る。「はい」なら「効果を発動中」表示を閉じる（checkWhenPlayDiscount と同じ）

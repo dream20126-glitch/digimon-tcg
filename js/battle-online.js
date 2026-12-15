@@ -1491,7 +1491,7 @@ function onRemoteCommand(cmd) {
         if (replied) return; replied = true;
         sendMemoryUpdate();
         sendStateSync();
-        sendCommand({ type: 'fx_handDiscardDone', count: (res && res.count) || 0, names: (res && res.names) || [] });
+        sendCommand({ type: 'fx_handDiscardDone', count: (res && res.count) || 0, names: (res && res.names) || [], zone: (res && res.zone) || null });
       };
       try {
         if (window._runDelegatedHandDiscard) window._runDelegatedHandDiscard(cmd, bs, ctx, done);
@@ -1665,7 +1665,7 @@ function onRemoteCommand(cmd) {
     }
     case 'fx_handDiscardDone': {
       // 手札枚数・トラッシュは直前に送られる state_sync で既に反映されている
-      const res = { count: cmd.count || 0, names: cmd.names || [] };
+      const res = { count: cmd.count || 0, names: cmd.names || [], zone: cmd.zone || null };
       if (_pendingHandDiscardCallback) {
         const cb = _pendingHandDiscardCallback; _pendingHandDiscardCallback = null; cb(res);
       } else {

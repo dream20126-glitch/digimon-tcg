@@ -3745,6 +3745,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       // 対象の条件（cond_lv_le:4 等。名前の条件 cond_name は上で別に見る）
       const _cdoConds = (action.condition && !_cdoNameM) ? parseRecipeCondition(String(action.condition)) : [];
       const _cdoOk = (c, sideTag) => {
+        if (action.or_token && c._isToken && sideTag === ctx.side) return true;
         if (_cdoNameFilter && String(c.name || '') !== _cdoNameFilter) return false;
         if (defaultTarget && defaultTarget.filter && !cardMatchesFilter(c, defaultTarget.filter, ctx.bs, ctx.side, ctx.card)) return false;
         if (_cdoConds.length > 0 && !checkConditions(_cdoConds, c, ctx.bs, sideTag)) return false;
@@ -14515,6 +14516,14 @@ function scanTriggers(triggerCode, sourceCard, sourceSide, ctx) {
 // 反映される）。window.keywords の参照が変わらない限りキャッシュを使い回す
 let _keywordDictCache = null;
 let _keywordDictCacheSrc = null;
+// 辞書（スプシ）にキーワードレシピが無いときに使う、エンジン組み込みのテンプレート。辞書に行があればそちらが優先。
+// ≪オーバークロック≫（公式ルール 16-34）:「自分のターン終了時、自分のトークンか指定の他の自分のデジモン1体を
+// 消滅させることで、このデジモンでレストせずにプレイヤーにアタックする」。消滅させるかは任意、消滅させたらアタックは強制。
+// 指定（designated）は cond_designated_name の印に入り、トークンは指定に関係なく選べる（or_token）。クイーンチェスモン BT27-069
+const _BUILTIN_KEYWORD_TEMPLATES = {
+  overclock: { on_own_turn_end: [{ cost: [{ action: 'cost_destroy_other', target: 'other_own', condition: 'cond_designated_name', or_token: true }],
+    action: 'attack', target: 'self_card', optional: true, options: ['without_rest', 'player_only'] }] },
+};
 function getKeywordDict() {
   const src = (typeof window !== 'undefined' && window.keywords) || [];
   if (_keywordDictCache && _keywordDictCacheSrc === src) return _keywordDictCache;
@@ -14532,6 +14541,9 @@ function getKeywordDict() {
     map[code] = { recipeTemplate };
     // 大文字小文字の違い（レシピ側の "Ascension" と辞書の ascension 等）でも引けるように、小文字のキーも持つ
     if (!map[code.toLowerCase()]) map[code.toLowerCase()] = map[code];
+  });
+  Object.keys(_BUILTIN_KEYWORD_TEMPLATES).forEach((code) => {
+    if (!map[code]) map[code] = { recipeTemplate: _BUILTIN_KEYWORD_TEMPLATES[code] };
   });
   // 引くときも大文字小文字を区別しない（パンプモン BT26-030 の【天昇】が "Ascension" で付与され、消滅時の効果が付いていなかった）
   _keywordDictCache = (typeof Proxy !== "undefined")
@@ -19368,15 +19380,17 @@ function _summonSickForEffectAttack(step, card) {
 }
 function _attackStepImpossible(step, card, bs, side) {
   if (!step || step.action !== 'attack' || !card || !bs) return false;
-  if (Array.isArray(step.options) && step.options.includes('without_rest')) return false;
+  // 「レストせずアタック」（≪オーバークロック≫等）はレスト状態・レストできないでもアタックできる。アタックできない・登場したターンは見る
+  const _wr = Array.isArray(step.options) && step.options.includes('without_rest');
   if (step.target && step.target !== 'self_card' && step.target !== 'self') return false; // 対象を選ぶ形は判定しない
   const me = side === 'player' ? bs.player : bs.ai;
   if (!me || !(me.battleArea || []).includes(card)) return false;
   // 「アタックできない」「レストできない」（アタックするとレストするのでアタックできない）が付いていれば不発なので、
   // ≪急襲≫等の「アタックしますか？」も出さない。印（cantAttack/cantRest）に加えて、付与（バフ）も直接見る
   const _bf = Array.isArray(card.buffs) ? card.buffs : [];
-  if (card.suspended || card.cantAttack || card.cantRest
-      || _bf.some(b => b && (b.type === 'cant_attack' || b.type === 'cant_attack_block' || b.type === 'cant_rest'))) return true;
+  if (card.cantAttack || _bf.some(b => b && (b.type === 'cant_attack' || b.type === 'cant_attack_block'))) return true;
+  if (!_wr && (card.suspended || card.cantRest || _bf.some(b => b && b.type === 'cant_rest'))) return true;
+  if (_wr && Array.isArray(step.options) && step.options.includes('player_only') && _bf.some(b => b && b.type === 'cant_attack_player')) return true;
   // 登場したターンのデジモン（≪速攻≫無し）は、≪エグゼキュート≫等の効果でもアタックできない
   if (_summonSickForEffectAttack(step, card)) return true;
   if (Array.isArray(step.options) && step.options.includes('digimon_only') && !step._executeAttack) {
@@ -19440,6 +19454,14 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
     if (c.action === 'memory_minus' && bs && !_canPayMemCtx({ bs, side }, parseInt(c.value, 10) || 1)) return true;
     // 「このデジモンをアクティブにすることで」は、レスト状態でないと払えない（メガドラモン EX12-064 の進化元効果）
     if (c.action === 'active' && (c.target === 'self' || c.target === 'self_card' || !c.target) && !carrier.suspended) return true;
+    // 「自分のトークンか指定の他の自分のデジモン1体を消滅させることで」（≪オーバークロック≫）: 消滅させられる候補がいなければ払えない
+    if (c.action === 'cost_destroy_other' && c.or_token && bs && bs[side]) {
+      let _conds = [];
+      try { _conds = c.condition && c.condition !== 'cond_designated_name' ? parseRecipeCondition(String(c.condition)) : []; } catch (_) { _conds = []; }
+      const _any = (bs[side].battleArea || []).some((d) => d && d !== carrier
+        && (d._isToken || (_conds.length > 0 && checkConditions(_conds, d, bs, side))));
+      if (!_any) return true;
+    }
     if (c.action === 'unlink') {
       const linked = Array.isArray(carrier.linkedCards) ? carrier.linkedCards : [];
       const conds = [];
@@ -29489,6 +29511,8 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (step._evoPooled) action._evoPooled = true;
       // 生の条件文字列も引き継ぐ（cost_destroy_other の cond_name:xxx 名前フィルタ等で使用）
       if (step.condition) action.condition = step.condition;
+      // 「自分のトークンか〜」（≪オーバークロック≫）: トークンは条件に関係なく候補にする
+      if (step.or_token) action.or_token = true;
       // ターン終了時メモリー復元フラグを引き継ぐ（memory_plus の revert_at_turn_end）
       if (step.revert_at_turn_end) action.revert_at_turn_end = true;
       // 演出タイプ・枠色の明示指定（レシピエディタで指定）。未指定なら自動推測にフォールバック

@@ -23221,23 +23221,7 @@ function executeRecipeStep(step, ctx, store, callback) {
               const _canStop = _optional || _budgetPicked > 0;
               if (_cands.length === 1 && !_canStop && !_anyHandOrTrash(_cands)) { _onPick(_cands[0]); return; }
               const _bTitle = (zn) => '🌟 ' + (zn ? zn + 'から' : '') + '登場させるカードを選んでください（残りコスト' + _budget + (_budgetPicked > 0 ? '・「使わない」で終了' : '') + '）';
-              // 「手札/トラッシュから」: 先にどちらからかを選び、そのゾーンの一覧から選ぶ（戻るで選び直し）。1枚ごとに選び直せる
-              if (_fromZones.includes('hand') && _fromZones.includes('trash')) {
-                const _hc = player.hand.filter(_budgetOk);
-                const _tc = player.trash.filter(_budgetOk);
-                const _labels = ['手札から（対象' + _hc.length + '枚）', 'トラッシュから（対象' + _tc.length + '枚）'];
-                if (_canStop) _labels.push(_budgetPicked > 0 ? '終了する' : '使わない');
-                const _choose = () => showAltActionChoice(_labels, (zi) => {
-                  if (zi === 2) { _onPick(null); return; }
-                  const zc = zi === 0 ? _hc : _tc;
-                  const za = zi === 0 ? player.hand : player.trash;
-                  if (za.length === 0) { _choose(); return; }
-                  showTrashCardPicker(zc, 1, _canStop, _bTitle(zi === 0 ? '手札' : 'トラッシュ') + (zc.length === 0 ? '（対象のカードがありません）' : ''),
-                    (picked) => _onPick(picked && picked[0]), za, { onBack: _choose, handDrag: { mode: 'play' } });
-                }, '🌟 どこから登場させますか？（残りコスト' + _budget + '）');
-                _choose();
-                return;
-              }
+              // 「手札/トラッシュから」: 手札はその場で光らせ、トラッシュは山を光らせて選ぶ（showTrashCardPicker の共通の選び方。12/16）
               showTrashCardPicker(_cands, 1, _canStop, _bTitle(''), (picked) => _onPick(picked && picked[0]), _cands, { handDrag: { mode: 'play' } });
             };
             _budgetNext();
@@ -23268,22 +23252,8 @@ function executeRecipeStep(step, ctx, store, callback) {
             const _aiPicks = [..._handCands, ..._trashCands].slice(0, _summonCount);
             _summonSequential(_aiPicks, 0, callback);
           } else if (_fromZones.includes('hand') && _fromZones.includes('trash')) {
-            // 「手札/トラッシュから」: 先にどちらから登場させるかを選び、そのゾーンの一覧から選ぶ。
-            // 一覧の「戻る」でこの選択に戻れる（アイギオテュースモン：ダーク BT26-073 の【消滅時】等）。
-            // 対象が無いゾーンも選べる（一覧で確認して戻れる）
-            const _zoneLabels = ['手札から（対象' + _handCands.length + '枚）', 'トラッシュから（対象' + _trashCands.length + '枚）'];
-            // 2枚以上登場させるときは、一覧の下の「もう一方の一覧へ」で手札とトラッシュの両方から合わせて選べる
-            _zoneTabsForSummon = (_summonCount > 1 && _handCands.length > 0 && _trashCands.length > 0)
-              ? [{ label: '手札', icon: '✋', all: player.hand, cands: _handCands }, { label: 'トラッシュ', icon: '🗑', all: player.trash, cands: _trashCands }] : null;
-            if (_optional) _zoneLabels.push('使わない');
-            const _chooseZone = () => {
-              showAltActionChoice(_zoneLabels, (zi) => {
-                if (_optional && zi === 2) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); callback(); return; }
-                if (zi === 0) _pickFromZone(_handCands, true, player.hand, '手札', _chooseZone);
-                else _pickFromZone(_trashCands, true, player.trash, 'トラッシュ', _chooseZone);
-              }, '🌟 どこから登場させますか？');
-            };
-            _chooseZone();
+            // 「手札/トラッシュから」: 手札はその場で光らせ、トラッシュは山を光らせて合わせて選ぶ（showTrashCardPicker の共通の選び方。12/16）
+            _pickFromZone([..._handCands, ..._trashCands], false, null, '');
           } else {
             _pickFromZone(_handCands.length > 0 ? _handCands : _trashCands);
           }
@@ -23484,23 +23454,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         // 候補が1種類だけならそのまま進化し、複数種類あるときだけカードを選ぶ
         const _inHand = _cands.filter(c => player.hand.includes(c));
         const _inTrash = _cands.filter(c => !player.hand.includes(c));
-        // 「手札/トラッシュから」（from に両方）: 先にどちらからかを選び、そのゾーンの一覧から選ぶ（戻るで選び直し）。
-        // 登場の「手札/トラッシュから」と同じ選び方（メルヴァモン BT26-081 等の指摘で全体に揃えた）
-        if (_evoZones.includes('hand') && _evoZones.includes('trash')) {
-          const _zl = ['✋ 手札から進化（対象' + _inHand.length + '枚）', '🗑 トラッシュから進化（対象' + _inTrash.length + '枚）'];
-          if ((_evoOptional || _evoIsCost) && !(_confirmedCostDepth > 0 || _curStepConfirmed)) _zl.push('使わない');
-          const _sameKind = (list) => list.every(c => c.cardNo === list[0].cardNo);
-          const _chooseZ = () => showAltActionChoice(_zl, (zi) => {
-            if (zi >= 2) { _doEvolveWith(null, slotIdx); return; }
-            const zc = zi === 0 ? _inHand : _inTrash;
-            const za = zi === 0 ? player.hand : player.trash;
-            if (za.length === 0) { _chooseZ(); return; }
-            showTrashCardPicker(zc, 1, false, '⬆ ' + (zi === 0 ? '手札' : 'トラッシュ') + 'から進化させるカードを選んでください' + (zc.length === 0 ? '（対象のカードがありません）' : ''),
-              (picked) => _doEvolveWith(picked && picked[0], slotIdx), za, { onBack: _chooseZ });
-          }, '⬆ 「' + (_sameKind(_cands) ? _cands[0].name : '進化先') + '」にどこから進化させますか？');
-          _chooseZ();
-          return;
-        }
+        // 「手札/トラッシュから」（from に両方）: 手札はその場で光らせ、トラッシュは山を光らせて選ぶ（showTrashCardPicker の共通の選び方。12/16）
         showTrashCardPicker(_cands, 1, _pickOptional(ctx, step, _evoOptional), '⬆ 進化させるカードを選んでください', (picked) => {
           _doEvolveWith(picked && picked[0], slotIdx);
         }, _cands);
@@ -29881,11 +29835,20 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
     return sources.filter((sc) => !isPicked(sc) && ((sc.zone === 'battle' && sc.card === holder) || (sc.zone === 'linked' && sc.holder === holder)));
   };
   const trashCands = () => sources.filter((sc) => !isPicked(sc) && (sc.zone === 'trash' || sc.zone === 'hand'));
+  // トラッシュの山（候補があれば光らせ、タップで一覧。12/16 ボタンをやめた）
+  const trashPileEl = (() => { const c = document.getElementById('pl-trash-count'); return c ? c.parentElement : null; })();
+  const _pileVisible = !!(trashPileEl && trashPileEl.offsetParent);
+  const _onlyTrash = () => trashCands().every((sc) => sc.zone === 'trash');
   // テイマーエリアのテイマー（「結城ダン」を含む自分のテイマー1体を〜の進化元の下に置く。雷霆の覚醒 BT26-097）もタップで選べる
   const tamerSlotsAll = () => Array.from(document.querySelectorAll('#pl-tamer-row .tamer-slot'));
   const tamerCands = (i) => { const t = (bs.player.tamerArea || [])[i]; return t ? sources.filter((sc) => !isPicked(sc) && sc.zone === 'tamer' && sc.card === t) : []; };
   const highlight = () => {
     clearMarks();
+    if (trashPileEl) {
+      if (_pileVisible && _onlyTrash() && trashCands().length > 0) {
+        trashPileEl.style.outline = '3px solid #00ff88'; trashPileEl.style.boxShadow = '0 0 15px #00ff88'; trashPileEl.style.position = 'relative'; trashPileEl.style.zIndex = '60400';
+      } else { trashPileEl.style.outline = ''; trashPileEl.style.boxShadow = ''; trashPileEl.style.zIndex = ''; }
+    }
     tamerSlotsAll().forEach((slot, i) => {
       slot.style.border = ''; slot.style.boxShadow = '';
       if (tamerCands(i).length > 0) {
@@ -29926,9 +29889,9 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
   const renderPanel = () => {
     const tc = trashCands().length;
     panel.innerHTML = '<div>🎯 ' + title + '（' + picked.length + '/' + want + '）</div>'
-      + '<div style="color:#aaa;font-size:10px;font-weight:normal;margin:4px 0 8px;">' + (sources.some((sc) => sc.zone === 'tamer') ? 'バトルエリア／テイマーエリアのカードをタップ' : 'バトルエリアのカードをタップ（リンクカードも選べます）') + '／トラッシュは下のボタン</div>'
+      + '<div style="color:#aaa;font-size:10px;font-weight:normal;margin:4px 0 8px;">' + (sources.some((sc) => sc.zone === 'tamer') ? 'バトルエリア／テイマーエリアのカードをタップ' : 'バトルエリアのカードをタップ（リンクカードも選べます）') + (_pileVisible && _onlyTrash() ? '／トラッシュは光っている山をタップ' : '／トラッシュは下のボタン') + '</div>'
       + '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">'
-      + '<button type="button" data-act="trash" style="background:#333;color:#fff;border:1px solid #888;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;"' + (tc ? '' : ' disabled') + '>🗑 トラッシュから選ぶ（' + tc + '）</button>'
+      + ((_pileVisible && _onlyTrash()) ? '' : '<button type="button" data-act="trash" style="background:#333;color:#fff;border:1px solid #888;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;"' + (tc ? '' : ' disabled') + '>🗑 トラッシュから選ぶ（' + tc + '）</button>')
       + (picked.length ? '<button type="button" data-act="undo" style="background:#333;color:#fff;border:1px solid #888;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;">↩ 1枚戻す</button>' : '')
       + (optional ? '<button type="button" data-act="cancel" style="background:#552222;color:#fff;border:1px solid #aa4444;padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;">やめる</button>' : '')
       + '</div>';
@@ -29987,6 +29950,10 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
     const cy = e.clientY || (e.changedTouches && e.changedTouches[0] && e.changedTouches[0].clientY);
     e.stopPropagation(); e.preventDefault();
     if (!cx || !cy) return;
+    if (_pileVisible && trashPileEl && _onlyTrash()) {
+      const r = trashPileEl.getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) { openTrash(); return; }
+    }
     slotsAll().forEach((slot, i) => {
       const r = slot.getBoundingClientRect();
       if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
@@ -30008,6 +29975,7 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
     clearMarks();
     slotsAll().forEach((slot) => { slot.style.border = ''; slot.style.boxShadow = ''; });
     tamerSlotsAll().forEach((slot) => { slot.style.border = ''; slot.style.boxShadow = ''; });
+    if (trashPileEl) { trashPileEl.style.outline = ''; trashPileEl.style.boxShadow = ''; trashPileEl.style.zIndex = ''; }
     if (panel.parentNode) panel.parentNode.removeChild(panel);
     done(res);
   };

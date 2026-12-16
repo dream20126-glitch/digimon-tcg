@@ -21870,7 +21870,8 @@ function executeRecipeStep(step, ctx, store, callback) {
   // 進化元に置くことで、裏向きの進化元1枚ごとに〜」が、置く前の0枚で数えられ何も起きなかった）
   if (step.per_count_mode === 'repeat' && step.per_count
       && !(Array.isArray(step.cost) && step.cost.length > 0 && !step._costsResolved)) {
-    const _rRef = step.ref || 'evo_source';
+    // 「色1色ごとに」（ref_count:'colors'）も数える（デルタモン P-076 の進化元「このデジモンの色1色ごとに〜消滅」が、2色でも1回だった）
+    const _rRef = (step.ref === 'last_action_cards' && step.ref_count === 'colors') ? 'last_action_cards_colors' : _refWithCountMode(step);
     const _rCount = getRefSourceCountDirect(_rRef, ctx.card, ctx.bs, ctx.side, step.ref_filter, step.ref_state);
     const _rN = Math.floor(_rCount / step.per_count);
     if (_rN <= 0) { callback && callback(); return; }
@@ -21883,6 +21884,7 @@ function executeRecipeStep(step, ctx, store, callback) {
     delete _rStep.ref;
     delete _rStep.ref_filter;
     delete _rStep.ref_state;
+    delete _rStep.ref_count;
     const _rFire = (remaining, done) => {
       if (remaining <= 0) {
         delete ctx._repeatIndex;

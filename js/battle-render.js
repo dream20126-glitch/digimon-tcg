@@ -2096,6 +2096,16 @@ export function showBCD(idxOrCard, source) {
   const _ownCard = source === 'plBattle' || source === 'plIkusei'
     || ((source !== 'aiBattle' && source !== 'aiIkusei') && !!(bs.player && ((bs.player.battleArea || []).includes(card) || (bs.player.tamerArea || []).includes(card) || bs.player.ikusei === card)));
   const _fdTag = '<span style="color:#888;font-size:10px;font-weight:normal;">（裏向き・自分だけ確認できます）</span>';
+  // テイマーの下のカード（デジクロス等で表向きに置いたカード）は、進化元効果だけでなくカード全体の効果を見せる（12/16 P-096 台帳）
+  const _tamerHost = card.type === 'テイマー';
+  const _hasTxt = (t) => !!(t && String(t).trim() && t !== 'なし');
+  const _fullStackTxt = (sc) => {
+    const parts = [];
+    if (_hasTxt(sc.effect)) parts.push('<div style="color:#ddd;">' + _markLimit(sc.effect, _limitUsed(sc)) + '</div>');
+    if (_hasTxt(sc.evoSourceEffect)) parts.push('<div style="color:#ffaa00;font-size:9px;margin-top:3px;">進化元効果</div><div style="color:#ddd;">' + _markLimit(sc.evoSourceEffect, _limitUsed(sc)) + '</div>');
+    if (_hasTxt(sc.securityEffect)) parts.push('<div style="color:#ffaa00;font-size:9px;margin-top:3px;">セキュリティ効果</div><div style="color:#ddd;">' + _markLimit(sc.securityEffect, _limitUsed(sc)) + '</div>');
+    return parts.length ? parts.join('') : '<div style="color:#555;">効果なし</div>';
+  };
   if (source !== 'trash' && card.stack && card.stack.length > 0) {
     const _n = card.stack.length;
     if (_tutOn || _bcdPanelMode || !_evoView) {
@@ -2107,10 +2117,11 @@ export function showBCD(idxOrCard, source) {
           return;
         }
         const hasEvo = s.evoSourceEffect && s.evoSourceEffect.trim() && s.evoSourceEffect !== 'なし';
-        const sLabel = evoSourceEffectLabel(s);
+        const sLabel = _tamerHost ? 'テイマーの下' : evoSourceEffectLabel(s);
         stackHtml += '<div id="bcd-evo-source-stack-' + idForDom + '" style="margin-top:6px;border-top:1px solid #222;padding-top:4px;">'
-          + '<div style="color:#ffaa00;font-size:9px;margin-bottom:2px;">' + sLabel + ': ' + s.name + ' (Lv.' + (s.level || '?') + ')</div>'
-          + '<div style="font-size:10px;color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div>';
+          + '<div style="color:#ffaa00;font-size:9px;margin-bottom:2px;">' + sLabel + ': ' + s.name + (s.level ? ' (Lv.' + s.level + ')' : '') + (s._faceDown ? '（裏向き）' : '') + '</div>'
+          + (_tamerHost ? '<div style="font-size:10px;">' + _fullStackTxt(s) + '</div></div>'
+            : '<div style="font-size:10px;color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div>');
       });
       stackHtml += '</div>';
       evoHtml += stackHtml;
@@ -2135,8 +2146,9 @@ export function showBCD(idxOrCard, source) {
             + '<div class="bcd-evo-detail" style="display:none;gap:10px;align-items:flex-start;padding:0 0 8px;">'
             + (sImg ? '<img src="' + sImg + '" style="width:56px;border-radius:4px;flex:none;">' : '')
             + '<div style="min-width:0;font-size:11px;line-height:1.6;"><div style="color:#fff;font-weight:bold;font-size:12px;">' + _esc(s.name) + '（Lv.' + _esc(s.level || '?') + '）' + (s._faceDown ? _fdTag : '') + '</div>'
-            + '<div style="color:#ffaa00;font-size:10px;">' + evoSourceEffectLabel(s) + '</div>'
-            + '<div style="color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div></div></div>';
+            + (_tamerHost ? _fullStackTxt(s) + '</div></div></div>'
+              : '<div style="color:#ffaa00;font-size:10px;">' + evoSourceEffectLabel(s) + '</div>'
+              + '<div style="color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div></div></div>');
         }).join('') + '</div>'
         + '<div style="margin:12px 0;"><button type="button" id="bcd-evo-back" style="background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">← 戻る</button></div>';
       evoHtml += '<button type="button" id="bcd-evo-stack-toggle" style="display:block;margin:8px auto 0;background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">進化元を確認する（' + _n + '枚）</button>';

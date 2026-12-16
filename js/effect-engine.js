@@ -26442,7 +26442,14 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _putSecCands = (_putFromZones.includes('security') && _putSecOwner.security.length > 0)
           ? [_putSecPos === 'bottom' ? _putSecOwner.security[_putSecOwner.security.length - 1] : _putSecOwner.security[0]].filter(c => c && cardMatchesFilter(c, _putFilter))
           : [];
-        const _putCands = [..._putHandCands, ..._putTrashCands, ..._putSecCands];
+        // 進化元から（「このデジモンの進化元から、〜1枚を自分のテイマー1体の下に置くことで」シャウトモン：ドルルキャノン P-152）
+        const _putEvoHolder = new Map();
+        if (_putFromZones.includes('evo_source')) {
+          _evoSourceHoldersOf(step, ctx, player).forEach((h) => (Array.isArray(h.stack) ? h.stack : []).forEach((c) => {
+            if (c && !_putEvoHolder.has(c) && cardMatchesFilter(c, _putFilter)) _putEvoHolder.set(c, h);
+          }));
+        }
+        const _putCands = [..._putHandCands, ..._putTrashCands, ..._putSecCands, ..._putEvoHolder.keys()];
         if (_putCands.length === 0) {
           _putFail('💨 条件を満たすカードがありません');
           return;
@@ -26459,6 +26466,15 @@ function executeRecipeStep(step, ctx, store, callback) {
             const hi = player.hand.indexOf(c); if (hi !== -1) player.hand.splice(hi, 1);
             const ti = player.trash.indexOf(c); if (ti !== -1) player.trash.splice(ti, 1);
             const si = _putSecOwner.security.indexOf(c); if (si !== -1) { _putSecOwner.security.splice(si, 1); _noteSecurityDecrease(ctx, _putSecOwner, 1); }
+            const eh = _putEvoHolder.get(c);
+            if (eh && Array.isArray(eh.stack)) {
+              const ei = eh.stack.indexOf(c);
+              if (ei !== -1) {
+                eh.stack.splice(ei, 1);
+                const _ehIdx = (player.battleArea || []).indexOf(eh);
+                if (_ehIdx !== -1 && window._markEvoModified) { try { window._markEvoModified(ctx.side, _ehIdx); } catch (_) {} }
+              }
+            }
           });
         };
         if (effectiveSide === 'ai') { _putOnPicked([_putCands[0]]); }
@@ -26484,6 +26500,14 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _pudSelf = _pudTgtBase === 'self' || _pudTgtBase === 'self_card';
       const _pudBottom = step.position === 'bottom';
       const _pudFaceDown = Array.isArray(step.options) && step.options.includes('face_down');
+      // 置き先がテイマー（target own_tamer 等。「〜を自分のテイマー1体の下に置く」）なら、テイマーの下に置く処理で行う
+      // （シャウトモン：ドルルキャノン P-152 で、テイマーではなく他のデジモンの進化元に置かれていた）
+      if (/(^|_)tamer$/.test(_pudTgtBase) && step.from !== 'stacked_cards') {
+        const _toTamer = Object.assign({}, step, { action: 'place_under_tamer' });
+        if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(_toTamer);
+        executeRecipeStep(_toTamer, ctx, store, callback);
+        break;
+      }
 
       // from:"stacked_cards"（このデジモンに重ねられているカードの中から）→ このデジモン
       // 自身の進化元の上/下に置き直す＝スタック内の並べ替え（ハイアンドロモン BT26-058等。

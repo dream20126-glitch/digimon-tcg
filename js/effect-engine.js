@@ -6739,6 +6739,17 @@ function _boardInPlacePick(candidates, opts) {
   const candSet = new Set(candidates);
   let done = false;
   const useTamer = !!tRowEl && candidates.some(c => zoneOf(c) === 'tamer');
+  // opts.zoneGlow: { zones:[{ el, label, cands }], onZone(zone, pickedHere) }。トラッシュ等の場所も光らせ、押したらその場所の一覧へ（12/16）
+  const zg = (opts.zoneGlow && Array.isArray(opts.zoneGlow.zones)) ? opts.zoneGlow.zones.filter(z => z && z.el) : [];
+  if (zg.length > 0 && !document.getElementById('_zone-pick-style')) {
+    const st2 = document.createElement('style');
+    st2.id = '_zone-pick-style';
+    st2.textContent = '.zp-cand{outline:3px solid #ffcc00 !important;outline-offset:1px;animation:zpPulse 0.9s ease-in-out infinite alternate;cursor:pointer !important;position:relative;}'
+      + '@keyframes zpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 16px #ffcc00;}}';
+    document.head.appendChild(st2);
+  }
+  zg.forEach(z => z.el.classList.add('zp-cand'));
+  const zoneAt = (t) => zg.find(z => t && z.el.contains(t));
 
   const _bd = document.getElementById('_combat-backdrop');
   const _bdWas = !!(_bd && _bd.style.display !== 'none');
@@ -6757,7 +6768,8 @@ function _boardInPlacePick(candidates, opts) {
   btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
   const arrow = document.createElement('div');
   arrow.style.cssText = 'color:#ffcc00;font-size:12px;margin-top:4px;';
-  arrow.textContent = '▼ 光っている手札・場のカードをタップして選んでください ▼';
+  arrow.textContent = zg.length > 0 ? '▼ 光っている手札・場のカード、または場所（' + zg.map(z => z.label).join('・') + '）をタップして選んでください ▼'
+    : '▼ 光っている手札・場のカードをタップして選んでください ▼';
   panel.append(tEl, sEl, btnRow, arrow);
   document.body.appendChild(panel);
 
@@ -6788,7 +6800,7 @@ function _boardInPlacePick(candidates, opts) {
   const layout = () => {
     if (done) return;
     const W = window.innerWidth, H = window.innerHeight;
-    const holes = [handHost, bRowEl].concat(useTamer ? [tRowEl] : []).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+    const holes = [handHost, bRowEl].concat(useTamer ? [tRowEl] : [], zg.map(z => z.el)).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
     let d = 'M0 0H' + W + 'V' + H + 'H0Z';
     holes.forEach(r => { d += 'M' + (r.left - 4) + ' ' + (r.top - 4) + 'H' + (r.right + 4) + 'V' + (r.bottom + 4) + 'H' + (r.left - 4) + 'Z'; });
     ov.style.clipPath = "path(evenodd, '" + d + "')";
@@ -6806,6 +6818,8 @@ function _boardInPlacePick(candidates, opts) {
     return !!t && (hw.contains(t) || bRowEl.contains(t) || (useTamer && tRowEl.contains(t)));
   };
   const onClick = (e) => {
+    const _z = !done && zoneAt(e.target);
+    if (_z) { e.stopPropagation(); e.preventDefault(); finish(); opts.zoneGlow.onZone(_z, picked.slice()); return; }
     if (done || !inRegion(e)) return;
     e.stopPropagation(); e.preventDefault();
     const el = targetEl(e);
@@ -6822,7 +6836,7 @@ function _boardInPlacePick(candidates, opts) {
     });
   };
   // 選んでいる間は、手札・場の普段の操作（カード詳細・ドラッグ・アタック等）を動かさない（スクロールはそのまま）
-  const block = (e) => { if (!done && inRegion(e)) e.stopPropagation(); };
+  const block = (e) => { if (!done && (inRegion(e) || zoneAt(e.target))) e.stopPropagation(); };
   document.addEventListener('click', onClick, true);
   document.addEventListener('mousedown', block, true);
   document.addEventListener('touchstart', block, true);
@@ -6847,6 +6861,7 @@ function _boardInPlacePick(candidates, opts) {
     window.removeEventListener('scroll', onResize, true);
     [ov, panel].forEach(o => { if (o.parentNode) o.parentNode.removeChild(o); });
     handEls().concat(battleEls(), tamerEls()).forEach(el => el.classList.remove('hp-cand', 'hp-dim', 'hp-on'));
+    zg.forEach(z => z.el.classList.remove('zp-cand'));
     if (_bdWas && _bd) _bd.style.display = 'block';
     if (_online) {
       window._skipFxEffectClose = false;
@@ -6887,8 +6902,19 @@ function _zoneInPlacePick(candidates, wantCount, optional, title, callback, opts
   opts = opts || {};
   if (window._tutorialRunner && window._tutorialRunner.active) return false;
   { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none' && !window._vsBoardMode) return false; }
+  const zones = _pickZonesFor(candidates);
+  if (!zones) return false;
+  const want = Math.max(1, wantCount || 1);
+  const upTo = !!opts.upTo;
+  const picked = [];
+  return _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts);
+}
+// 候補がどの「光らせる場所」にあるか（自分/相手のトラッシュ・自分のテイマーの下・自分のデジモンの進化元）。
+// 全部の候補がどこかの場所にあり、場所の要素が見えていれば [{ key, label, el, all, cands }]、そうでなければ null
+function _pickZonesFor(candidates) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return null;
   const b = window._lastBattleState;
-  if (!b || !b.player || !Array.isArray(candidates) || candidates.length === 0) return false;
+  if (!b || !b.player || !Array.isArray(candidates) || candidates.length === 0) return null;
   const P = b.player, A = b.ai || {};
   const vis = (el) => !!(el && el.offsetParent && el.getBoundingClientRect().width > 0);
   const zones = [];
@@ -6907,11 +6933,11 @@ function _zoneInPlacePick(candidates, wantCount, optional, title, callback, opts
   const bEls = bRow ? Array.from(bRow.querySelectorAll('.b-slot')) : [];
   (P.battleArea || []).forEach((d, i) => { if (d && Array.isArray(d.stack)) addZone('digi' + i, '「' + d.name + '」の進化元', bEls[i], d.stack); });
   const covered = new Set(); zones.forEach(z => z.cands.forEach(c => covered.add(c)));
-  if (!candidates.every(c => covered.has(c))) return false;
-  if (!zones.every(z => vis(z.el))) return false;
-  const want = Math.max(1, wantCount || 1);
-  const upTo = !!opts.upTo;
-  const picked = [];
+  if (!candidates.every(c => covered.has(c))) return null;
+  if (!zones.every(z => vis(z.el))) return null;
+  return zones;
+}
+function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts) {
   const glow = () => {
     let done = false;
     if (!document.getElementById('_zone-pick-style')) {
@@ -7577,12 +7603,26 @@ export function showTrashCardPicker(candidates, wantCount, optional, title, call
         return '📋 ' + (names.length ? names.join('・') : 'その他') + 'から選ぶ（' + _rest.length + '枚）';
       };
       let _listPicked = [];
+      // トラッシュ・テイマーの下等の候補は、ボタンではなくその場所を光らせる（12/16 ユーザー指定。天野コトネ P-224）
+      const _restZones = _rest.length > 0 ? _pickZonesFor(_rest) : null;
+      const _onZone = (z, herePk) => {
+        const _left = Math.min(wantCount - herePk.length, z.cands.length);
+        if (_left <= 0) { _showHere(herePk); return; }
+        _listPicked = [];
+        showTrashCardPicker(z.cands, _left, false, title + '（' + z.label + '）' + (herePk.length > 0 ? '（その場で' + herePk.length + '枚選択中）' : ''),
+          (sel) => {
+            _listPicked = Array.isArray(sel) ? sel.slice() : [];
+            if (_listPicked.length > 0 && (herePk.length + _listPicked.length >= wantCount || _upToAll)) { callback(herePk.concat(_listPicked)); return; }
+            _showHere(herePk);
+          }, z.all, Object.assign({}, opts || {}, { _noInPlace: true, _zoneSplitDone: true, _noZoneGlow: true, onBack: () => _showHere(herePk), backLabel: '🔀 他の場所から選ぶ', upTo: _left > 1 }));
+      };
       const _showHere = (herePicked) => _boardInPlacePick(_here, {
+        zoneGlow: _restZones ? { zones: _restZones, onZone: _onZone } : null,
         title, wantCount: _rest.length > 0 ? wantCount : Math.min(wantCount, _here.length), optional, upTo: _upToAll,
         prePicked: herePicked, extraCount: _listPicked.length,
         skipLabel: opts && opts.skipLabel, onBack: opts && opts.onBack, extraButtons: opts && opts.extraButtons,
         onSkip: () => callback([]), onPicked: (p) => callback(p.concat(_listPicked)),
-        listButton: _rest.length > 0 ? { label: _restLabel(), fn: (herePk) => {
+        listButton: (_rest.length > 0 && !_restZones) ? { label: _restLabel(), fn: (herePk) => {
           const _left = Math.min(wantCount - herePk.length, _rest.length);
           if (_left <= 0) { _showHere(herePk); return; }
           const _back = () => { _showHere(herePk); };

@@ -2080,7 +2080,7 @@ export function showBCD(idxOrCard, source) {
   const _showEvoView = () => {
     if (!_box || !_evoView) return;
     Array.from(_box.children).forEach((el) => {
-      if (el === _evoView || el.id === 'bcd-close-btn') return;
+      if (el === _evoView || el.id === 'bcd-close-btn' || el.id === 'bcd-zoom-btn' || el.id === 'bcd-drag-handle') return;
       el.dataset.bcdHidden = '1';
       el.dataset.bcdPrevDisplay = el.style.display || '';
       el.style.display = 'none';
@@ -2108,7 +2108,8 @@ export function showBCD(idxOrCard, source) {
   };
   if (source !== 'trash' && card.stack && card.stack.length > 0) {
     const _n = card.stack.length;
-    if (_tutOn || _bcdPanelMode || !_evoView) {
+    // 12/16: 右上パネルでも「進化元カード」ボタンで別の画面に切り替えて見せる（ユーザー指定。テイマーの下も同じ）
+    if (_tutOn || !_evoView) {
       let stackHtml = '<div id="bcd-evo-source-stack">';
       card.stack.forEach((s, i) => {
         const idForDom = card.stack.length - 1 - i; // 一番下=0, 直前=N-1
@@ -2127,7 +2128,7 @@ export function showBCD(idxOrCard, source) {
       evoHtml += stackHtml;
     } else {
       // 進化元の画面（対象選択の確認画面 showTargetConfirm と同じ見た目）
-      _evoView.innerHTML = '<div style="color:#00fbff;font-weight:bold;font-size:14px;margin-bottom:4px;">「' + _esc(card.name) + '」の進化元</div>'
+      _evoView.innerHTML = '<div style="color:#00fbff;font-weight:bold;font-size:14px;margin-bottom:4px;">「' + _esc(card.name) + '」の' + (_tamerHost ? '下のカード' : '進化元') + '</div>'
         + '<div style="color:#888;font-size:11px;margin-bottom:10px;">' + _n + '枚・上から順</div>'
         + '<div style="color:#666;font-size:10px;margin:-6px 0 8px;">タップで詳細を表示</div>'
         // 1行ずつ「名前（Lv）」だけを並べ、タップで詳細（画像・進化元効果）を開閉する（進化元が多いと長くなるため）。
@@ -2136,8 +2137,8 @@ export function showBCD(idxOrCard, source) {
           const idForDom = card.stack.length - 1 - i;
           const _back = '<span style="display:inline-block;width:22px;height:30px;flex:none;">' + backFaceHtml(_ownCard ? 'player' : 'ai', { radius: 2, thin: true }) + '</span>';
           if (s._faceDown && !_ownCard) return '<div id="bcd-evo-source-stack-' + idForDom + '" style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #222;color:#888;font-size:12px;">' + _back + (i + 1) + '. 裏向きのカード</div>';
-          const sImg = cardImg(s);
-          const hasEvo = s.evoSourceEffect && s.evoSourceEffect.trim() && s.evoSourceEffect !== 'なし';
+          const sImg = _bcdPanelMode ? '' : cardImg(s);
+          const hasEvo = _tamerHost ? (_hasTxt(s.effect) || _hasTxt(s.evoSourceEffect) || _hasTxt(s.securityEffect)) : (s.evoSourceEffect && s.evoSourceEffect.trim() && s.evoSourceEffect !== 'なし');
           const _head = s._faceDown
             ? _back + '<span style="color:#aaa;">' + (i + 1) + '. 裏向きのカード</span><span style="color:#666;font-size:10px;">（タップで確認）</span>'
             : '<span style="color:#fff;font-weight:bold;">' + (i + 1) + '. ' + _esc(s.name) + '（Lv.' + _esc(s.level || '?') + '）</span>' + (hasEvo ? '<span style="color:#ffaa00;font-size:10px;">効果あり</span>' : '');
@@ -2151,7 +2152,7 @@ export function showBCD(idxOrCard, source) {
               + '<div style="color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div></div></div>');
         }).join('') + '</div>'
         + '<div style="margin:12px 0;"><button type="button" id="bcd-evo-back" style="background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">← 戻る</button></div>';
-      evoHtml += '<button type="button" id="bcd-evo-stack-toggle" style="display:block;margin:8px auto 0;background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">進化元を確認する（' + _n + '枚）</button>';
+      evoHtml += '<button type="button" id="bcd-evo-stack-toggle" style="display:block;margin:8px auto 0;background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">' + (_tamerHost ? '🃏 下のカード（' + _n + '枚）' : '🃏 進化元カード（' + _n + '枚）') + '</button>';
     }
   }
   // リンクしているカード（進化元と同じく別画面で一覧。テラーモン BT26-063 等）

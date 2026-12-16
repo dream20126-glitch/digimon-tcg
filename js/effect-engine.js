@@ -6878,6 +6878,137 @@ function _boardInPlacePick(candidates, opts) {
 }
 if (typeof window !== 'undefined') window._boardInPlacePick = _boardInPlacePick;
 
+// ===== トラッシュ・テイマーの下・進化元から選ぶ: まず場所を光らせて選ぶ（12/16 ユーザー指定。プリズムギャレット P-096） =====
+// 候補のある場所（トラッシュの山・下にカードがあるテイマー・進化元にカードがあるデジモン）を光らせ、押した場所のカードを一覧で出す
+// （対象だけ選べる）。一覧の「🔀 他の場所から選ぶ」で場所選びに戻る。選んだカードは場所を移っても保持し、合わせて wantCount 枚。
+// トラッシュだけから選ぶときも同じ（トラッシュが光る）。場所の要素が見えないとき・その他の場所（セキュリティ等）の候補があるときは false
+function _zoneInPlacePick(candidates, wantCount, optional, title, callback, opts) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  opts = opts || {};
+  if (window._tutorialRunner && window._tutorialRunner.active) return false;
+  { const _vs = document.getElementById('security-check-overlay'); if (_vs && _vs.style.display !== 'none' && !window._vsBoardMode) return false; }
+  const b = window._lastBattleState;
+  if (!b || !b.player || !Array.isArray(candidates) || candidates.length === 0) return false;
+  const P = b.player, A = b.ai || {};
+  const vis = (el) => !!(el && el.offsetParent && el.getBoundingClientRect().width > 0);
+  const zones = [];
+  const addZone = (key, label, el, all) => {
+    const cands = candidates.filter(c => all.includes(c));
+    if (cands.length === 0) return;
+    zones.push({ key, label, el, all: all.slice(), cands });
+  };
+  const trashEl = (side) => { const s = document.getElementById(side + '-trash-count'); return s ? s.parentElement : null; };
+  addZone('pl-trash', '自分のトラッシュ', trashEl('pl'), P.trash || []);
+  addZone('ai-trash', '相手のトラッシュ', trashEl('ai'), A.trash || []);
+  const tRow = document.getElementById('pl-tamer-row');
+  const tEls = tRow ? Array.from(tRow.querySelectorAll('.tamer-slot')) : [];
+  (P.tamerArea || []).filter(Boolean).forEach((t, i) => { if (Array.isArray(t.stack)) addZone('tamer' + i, '「' + t.name + '」の下', tEls[i], t.stack); });
+  const bRow = document.getElementById('pl-battle-row');
+  const bEls = bRow ? Array.from(bRow.querySelectorAll('.b-slot')) : [];
+  (P.battleArea || []).forEach((d, i) => { if (d && Array.isArray(d.stack)) addZone('digi' + i, '「' + d.name + '」の進化元', bEls[i], d.stack); });
+  const covered = new Set(); zones.forEach(z => z.cands.forEach(c => covered.add(c)));
+  if (!candidates.every(c => covered.has(c))) return false;
+  if (!zones.every(z => vis(z.el))) return false;
+  const want = Math.max(1, wantCount || 1);
+  const upTo = !!opts.upTo;
+  const picked = [];
+  const glow = () => {
+    let done = false;
+    if (!document.getElementById('_zone-pick-style')) {
+      const st = document.createElement('style');
+      st.id = '_zone-pick-style';
+      st.textContent = '.zp-cand{outline:3px solid #ffcc00 !important;outline-offset:1px;animation:zpPulse 0.9s ease-in-out infinite alternate;cursor:pointer !important;position:relative;}'
+        + '@keyframes zpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 16px #ffcc00;}}';
+      document.head.appendChild(st);
+    }
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.72);z-index:62000;';
+    document.body.appendChild(ov);
+    const panel = document.createElement('div');
+    panel.style.cssText = 'position:fixed;left:50%;top:6%;transform:translateX(-50%);z-index:62001;width:max-content;max-width:94vw;box-sizing:border-box;background:rgba(0,15,25,0.95);border:1px solid #ffcc00aa;border-radius:10px;padding:8px 12px;text-align:center;box-shadow:0 0 18px #ffcc0055;';
+    const tEl = document.createElement('div');
+    tEl.style.cssText = 'color:#ffcc00;font-size:13px;font-weight:bold;text-shadow:0 0 6px #ffcc00;';
+    tEl.innerText = title || '🎯 カードを選んでください';
+    const sEl = document.createElement('div');
+    sEl.style.cssText = 'color:#ddd;font-size:11px;margin-top:3px;';
+    sEl.innerText = '▼ 光っている場所（' + zones.map(z => z.label + ' ' + z.cands.length + '枚').join('・') + '）をタップして選んでください ▼'
+      + ((want > 1 || upTo) ? '\n選択中 ' + picked.length + '/' + want + '枚' + (upTo ? '（' + want + '枚まで）' : '') : '');
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
+    panel.append(tEl, sEl, btnRow);
+    document.body.appendChild(panel);
+    const els = zones.map(z => z.el);
+    els.forEach(el => el.classList.add('zp-cand'));
+    const layout = () => {
+      if (done) return;
+      const W = window.innerWidth, H = window.innerHeight;
+      let d = 'M0 0H' + W + 'V' + H + 'H0Z';
+      els.map(el => el.getBoundingClientRect()).filter(r => r.width > 0).forEach(r => { d += 'M' + (r.left - 5) + ' ' + (r.top - 5) + 'H' + (r.right + 5) + 'V' + (r.bottom + 5) + 'H' + (r.left - 5) + 'Z'; });
+      ov.style.clipPath = "path(evenodd, '" + d + "')";
+    };
+    const zoneOfTarget = (t) => zones.find(z => z.el && t && z.el.contains(t));
+    const _online = !!(window._isOnlineMode && window._isOnlineMode());
+    if (_online) window._skipFxEffectClose = true;
+    _effectUiOpen++;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      _effectUiOpen = Math.max(0, _effectUiOpen - 1);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('mousedown', block, true);
+      document.removeEventListener('touchstart', block, true);
+      window.removeEventListener('resize', layout);
+      window.removeEventListener('scroll', layout, true);
+      [ov, panel].forEach(o => { if (o.parentNode) o.parentNode.removeChild(o); });
+      els.forEach(el => el && el.classList.remove('zp-cand'));
+      if (_online) window._skipFxEffectClose = false;
+    };
+    const onClick = (e) => {
+      const z = !done && zoneOfTarget(e.target);
+      if (!z) return;
+      e.stopPropagation(); e.preventDefault();
+      finish();
+      openList(z);
+    };
+    const block = (e) => { if (!done && zoneOfTarget(e.target)) e.stopPropagation(); };
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('mousedown', block, true);
+    document.addEventListener('touchstart', block, true);
+    window.addEventListener('resize', layout);
+    window.addEventListener('scroll', layout, true);
+    const mkBtn = (label, bg, fn) => {
+      const bt = document.createElement('button');
+      bt.innerText = label;
+      bt.style.cssText = 'background:' + bg + ';color:#fff;border:1px solid #888;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;';
+      bt.onclick = () => { finish(); fn(); };
+      btnRow.appendChild(bt);
+    };
+    if (upTo && picked.length > 0) mkBtn('✅ 選んだカードで決定', '#00aa66', () => callback(picked.slice()));
+    if (picked.length > 0) mkBtn('↺ 選び直す', '#224466', () => { picked.length = 0; glow(); });
+    if (opts.onBack) mkBtn('↩ 戻る', '#224466', () => opts.onBack());
+    if (optional) mkBtn(opts.skipLabel || '⏭ 使わない', '#555', () => callback([]));
+    (Array.isArray(opts.extraButtons) ? opts.extraButtons : []).forEach((x) => { if (x && x.label && typeof x.fn === 'function') mkBtn(x.label, x.bg || '#224466', () => x.fn()); });
+    if (!btnRow.children.length) btnRow.style.display = 'none';
+    layout();
+  };
+  const openList = (z) => {
+    const avail = z.cands.filter(c => !picked.includes(c));
+    const left = want - picked.length;
+    const n = Math.min(left, avail.length);
+    if (n <= 0) { glow(); return; }
+    showTrashCardPicker(avail, n, false, title + '（' + z.label + '）' + (picked.length > 0 ? '（選択中' + picked.length + '枚）' : ''), (sel) => {
+      const got = Array.isArray(sel) ? sel : [];
+      got.forEach(c => { if (!picked.includes(c)) picked.push(c); });
+      // そろった（「N枚まで」でこの一覧で決めた／他に選べる場所が無い）なら終わり。足りなければ場所選びに戻る
+      const more = zones.some(zz => zz.cands.some(c => !picked.includes(c)));
+      if (picked.length >= want || (picked.length > 0 && !more) || (upTo && got.length > 0 && zones.length === 1)) { callback(picked.slice()); return; }
+      glow();
+    }, z.all, { _noInPlace: true, _zoneSplitDone: true, _noZoneGlow: true, onBack: () => glow(), backLabel: '🔀 他の場所から選ぶ', upTo: n > 1 });
+  };
+  glow();
+  return true;
+}
+
 // 手札からN枚選んで破棄する UI（cost_discard 用）
 // hand: プレイヤーの手札配列のスナップショット
 // wantCount: 破棄枚数
@@ -7416,6 +7547,9 @@ if (typeof window !== 'undefined') window._showCardListConfirm = showCardListCon
 // 選んだカードの確認は呼び出し側で行う）
 export function showTrashCardPicker(candidates, wantCount, optional, title, callback, fullTrash, opts) {
   if (_confirmedCostDepth > 0 || _curStepConfirmed) optional = false;
+  // トラッシュ・テイマーの下・進化元だけから選ぶときは、まず場所を光らせて選ぶ（12/16。_zoneInPlacePick）
+  if (!(opts && (opts._noInPlace || opts._zoneSplitDone || opts.zoneTabs || opts._noZoneGlow || opts.onSelectAll || opts.labelOf || opts.handDrag)) && wantCount >= 1
+      && _zoneInPlacePick(candidates, wantCount, optional, title, callback, opts)) return;
   // 候補が手札とトラッシュの両方にある1枚選び（「自分の手札/トラッシュから〜1枚」）は、先に「手札から／トラッシュから」を
   // 選んでから、そのゾーンの一覧で選ぶ（進化・登場と同じ選び方。カノーヴァイスモン EX12-014 の進化元の下に置く等で
   // 一覧に混ざっていた）。一覧の「↩ 戻る」で選び直せる
@@ -7645,7 +7779,7 @@ export function showTrashCardPicker(candidates, wantCount, optional, title, call
       }
       if (_onBack) {
         backBtn = document.createElement('button');
-        backBtn.innerText = '↩ 戻る';
+        backBtn.innerText = (opts && opts.backLabel) || '↩ 戻る';
         backBtn.style.cssText = 'background:#224466;color:#fff;border:1px solid #66aaff;padding:10px 22px;border-radius:6px;font-size:13px;cursor:pointer;';
         actionRow.appendChild(backBtn);
       }

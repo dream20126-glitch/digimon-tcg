@@ -21854,7 +21854,12 @@ function executeRecipeStep(step, ctx, store, callback) {
     || step.action === 'not_active' || step.action === 'prevent_unsuspend'
     // 「そのデジモンはプレイヤーにアタックできない」（cant_attack ＋ player_only / digimon_only）も自分の処理で直前に選んだカードに付ける
     // （ジャスティモン：アクセルアーム P-203: 進化不可はラモールモン、アタック不可はゼファーガモンと別々に付いていた）
-    || ((step.action === 'cant_attack') && Array.isArray(step.options) && (step.options.includes('player_only') || step.options.includes('digimon_only')));
+    || ((step.action === 'cant_attack') && Array.isArray(step.options) && (step.options.includes('player_only') || step.options.includes('digimon_only')))
+    // コスト付きで、この効果の中でまだ何も選んでいない（直前に選んだカードが無い・前の効果のまま）なら、「そのデジモン」はコストで
+    // 選んだもの（プリズムギャレット P-096「〜をデジモン1体の進化元の下に置くことで、そのデジモンをDP+1000」。以前はコストの前に
+    // 「直前選択カードがないため対象なし」で止まり、コストも払われなかった）。アクションを問わない共通の扱い
+    || (Array.isArray(step.cost) && step.cost.length > 0 && !step._costsResolved
+      && (!(ctx.bs && ctx.bs._lastPickedCard) || (ctx._lpAtStart !== undefined && ctx.bs._lastPickedCard === ctx._lpAtStart)));
   if ((step.target === 'same_target' || step.target === 'picked') && !_deferSameForCost) {
     const picked = ctx.bs && ctx.bs._lastPickedCard;
     if (!picked) {

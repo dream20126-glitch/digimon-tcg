@@ -2263,6 +2263,7 @@ function _applyBCDLayout(bcd, panel) {
     if (closeBtn) closeBtn.style.display = '';
     bcd.dataset.panel = '';
     const zb = document.getElementById('bcd-zoom-btn'); if (zb) zb.style.display = 'none';
+    const dh = document.getElementById('bcd-drag-handle'); if (dh) dh.style.display = 'none';
     return;
   }
   // 12/13: ふだんは小さめ（文字も小さく）。右上の 🔍 で大きくできる（選んだ大きさは覚えておく）
@@ -2283,7 +2284,9 @@ function _applyBCDLayout(bcd, panel) {
     }
     zb.textContent = big ? '🔍－ 小さく' : '🔍＋ 大きく';
     zb.style.display = '';
+    _ensureBCDDragHandle(bcd, box);
   }
+  _applyBCDSavedPos(bcd);
   if (img) img.style.display = 'none';
   if (closeBtn) closeBtn.style.display = 'none';
   bcd.dataset.panel = '1';
@@ -2291,12 +2294,79 @@ function _applyBCDLayout(bcd, panel) {
   bcd.onmouseenter = () => { if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; } };
   bcd.onmouseleave = () => _bcdScheduleHide();
 }
+// 12/16: カード詳細パネルは上の「✥ ここをつかんで移動」をドラッグして好きな場所へ動かせる（トラッシュの一覧等のカードに
+// 重なって選べなかった）。動かした位置は覚えておき（localStorage bcdPos）、↺ で右上に戻す
+function _bcdLoadPos() {
+  try { const p = JSON.parse(localStorage.getItem('bcdPos') || 'null'); return (p && isFinite(p.left) && isFinite(p.top)) ? p : null; } catch (_) { return null; }
+}
+function _bcdClampPos(bcd, left, top) {
+  const w = bcd.offsetWidth || 250;
+  const maxL = Math.max(0, window.innerWidth - Math.min(w, window.innerWidth));
+  const maxT = Math.max(0, window.innerHeight - 40);
+  return { left: Math.min(Math.max(0, left), maxL), top: Math.min(Math.max(0, top), maxT) };
+}
+function _applyBCDSavedPos(bcd) {
+  const p = _bcdLoadPos();
+  if (!p) return;
+  const c = _bcdClampPos(bcd, p.left, p.top);
+  bcd.style.left = c.left + 'px'; bcd.style.top = c.top + 'px'; bcd.style.right = 'auto';
+  bcd.style.maxHeight = 'calc(100vh - ' + (c.top + 8) + 'px)';
+}
+function _ensureBCDDragHandle(bcd, box) {
+  let dh = document.getElementById('bcd-drag-handle');
+  if (!dh) {
+    dh = document.createElement('div');
+    dh.id = 'bcd-drag-handle';
+    dh.style.cssText = 'display:flex; align-items:center; gap:6px; margin:-2px 0 6px; padding:3px 6px; border-radius:6px; background:#00fbff1a; border:1px dashed #00fbff66;'
+      + ' color:#9ff; font-size:11px; font-weight:bold; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; width:max-content; max-width:calc(100% - 90px);';
+    const lbl = document.createElement('span');
+    lbl.textContent = '✥ つかんで移動';
+    const rs = document.createElement('button');
+    rs.type = 'button'; rs.textContent = '↺'; rs.title = '右上に戻す';
+    rs.style.cssText = 'padding:0 6px; border-radius:999px; border:1px solid #00fbff88; background:#001a22; color:#00fbff; font-size:11px; cursor:pointer;';
+    rs.onpointerdown = (e) => e.stopPropagation();
+    rs.onclick = (e) => {
+      e.stopPropagation();
+      try { localStorage.removeItem('bcdPos'); } catch (_) {}
+      bcd.style.left = 'auto'; bcd.style.right = '8px'; bcd.style.top = '8px'; bcd.style.maxHeight = 'calc(100vh - 16px)';
+    };
+    dh.appendChild(lbl); dh.appendChild(rs);
+    let drag = null;
+    dh.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const r = bcd.getBoundingClientRect();
+      drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      window._bcdDragging = true;
+      if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
+      try { dh.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    dh.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const c = _bcdClampPos(bcd, e.clientX - drag.dx, e.clientY - drag.dy);
+      bcd.style.left = c.left + 'px'; bcd.style.top = c.top + 'px'; bcd.style.right = 'auto';
+      bcd.style.maxHeight = 'calc(100vh - ' + (c.top + 8) + 'px)';
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      setTimeout(() => { window._bcdDragging = false; }, 0);
+      const r = bcd.getBoundingClientRect();
+      try { localStorage.setItem('bcdPos', JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top) })); } catch (_) {}
+    };
+    dh.addEventListener('pointerup', end);
+    dh.addEventListener('pointercancel', end);
+    const zb = document.getElementById('bcd-zoom-btn');
+    box.insertBefore(dh, zb ? zb.nextSibling : box.firstChild);
+  }
+  dh.style.display = 'flex';
+}
 let _bcdLastMouseMove = 0;
 if (typeof document !== 'undefined') document.addEventListener('mousemove', () => { _bcdLastMouseMove = Date.now(); }, { capture: true, passive: true });
 function _bcdScheduleHide() {
   if (_bcdHideTimer) clearTimeout(_bcdHideTimer);
   _bcdHideTimer = setTimeout(() => {
     _bcdHideTimer = null;
+    if (window._bcdDragging) return; // つかんで動かしている間は消さない
     const bcd = document.getElementById('b-card-detail');
     if (bcd && bcd.dataset.panel === '1' && bcd.style.display !== 'none') closeBCD();
   }, 250);

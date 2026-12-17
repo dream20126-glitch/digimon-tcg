@@ -9018,7 +9018,37 @@ function _vsBoardLayout(overlay, secCard, atkCard, mode) {
     setTimeout(() => { atkArea.style.transition = 'transform 0.45s cubic-bezier(.3,.7,.3,1)'; atkArea.style.transform = ''; }, 300);
     setTimeout(() => { atkArea.style.transition = ''; }, 800);
   }
+  // 12/17 ユーザー指定: バトルエリアのカードごと動いて見えるように、演出の間は元の場所のカード（アタックしているデジモン・
+  // アタック/ブロックされた守る側のデジモン）を隠す。めくるだけ（アタックしているカードを出さない）ときは隠さない
+  _vsHideBoardCards([(!mode.revealOnly && atkSlot) ? { card: atkCard, side: atkSide } : null, defSlot ? { card: secCard, side: defSide } : null], overlay);
 }
+function _vsAwayIdx(a) {
+  const area = (bs[a.side] && bs[a.side].battleArea) || [];
+  let i = area.indexOf(a.card);
+  if (i === -1) i = area.findIndex((c) => c && a.card && c.cardNo === a.card.cardNo && c.name === a.card.name);
+  return i;
+}
+function _applyVsAway() {
+  document.querySelectorAll('.b-slot.vs-away').forEach((e) => e.classList.remove('vs-away'));
+  (window._vsAwayCards || []).forEach((a) => {
+    const i = _vsAwayIdx(a); if (i < 0) return;
+    const row = document.getElementById(a.side === 'player' ? 'pl-battle-row' : 'ai-battle-row');
+    const el = row ? row.querySelectorAll('.b-slot')[i] : null;
+    if (el) el.classList.add('vs-away');
+  });
+}
+function _vsHideBoardCards(list, overlay) {
+  window._vsAwayCards = list.filter(Boolean);
+  _applyVsAway();
+  if (window._vsAwayWatch) clearInterval(window._vsAwayWatch);
+  // 演出が閉じたら（どの閉じ方でも）元に戻す
+  window._vsAwayWatch = setInterval(() => {
+    if (overlay && overlay.style.display !== 'none') return;
+    clearInterval(window._vsAwayWatch); window._vsAwayWatch = null;
+    window._vsAwayCards = []; _applyVsAway();
+  }, 150);
+}
+if (typeof window !== 'undefined') window._isVsAwayCard = (card) => !!(card && (window._vsAwayCards || []).some((a) => a.card === card || (a.card && card.cardNo === a.card.cardNo && card.name === a.card.name && _vsAwayIdx(a) >= 0 && (bs[a.side].battleArea || [])[_vsAwayIdx(a)] === card)));
 // vsOpts（12/6 盤面上のバトル・セキュリティの順番をルールどおりに）:
 //   revealOnly: めくるだけ（セキュリティデジモンでもまだぶつからない。アタックしているカードは出さない）
 //   clashOnly : めくったあとのぶつかり合い（守る側のカードはもう表向きで置いてある）
@@ -9096,7 +9126,7 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
   // 盤面上のバトル: VS画面の2枚を盤面の上に置く（12/6）
   // めくるだけのときは、アタックしているカードは出さない（ぶつかるときに飛んでくる）
   { const _aa = document.getElementById('sec-atk-area'); if (_aa) _aa.style.visibility = vsOpts.revealOnly ? 'hidden' : ''; }
-  try { _vsBoardLayout(overlay, secCard, atkCard, { clash: _isDigiCard && !vsOpts.revealOnly }); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
+  try { _vsBoardLayout(overlay, secCard, atkCard, { clash: _isDigiCard && !vsOpts.revealOnly, revealOnly: !!vsOpts.revealOnly }); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
   if (onOpen) onOpen();
 
   setTimeout(() => { label.style.opacity = '1'; }, 100);
@@ -9612,62 +9642,126 @@ export function showDirectAttack(atkCard, side, callback) {
   try { if (typeof window !== 'undefined' && window._replayEvent) window._replayEvent({ k: 'direct', w: bs.isPlayerTurn ? 'P' : 'A', n: (atkCard && atkCard.cardNo) || '' }); } catch (_) {}
   if (_onlineMode && _sendCommand && !window._suppressFxSend) _sendCommand({ type: 'fx_directAttack', atkName: atkCard.name, atkImg: cardImg(atkCard), side });
   hideCombatBackdrop();
+  // 12/17 ユーザー指定: ド派手に。アタックしているデジモンがバトルエリアの自分の場所から飛び出して真ん中で大きくなり、
+  // 「DIRECT ATTACK!!」→ 力をためて相手へ突っ込む → 閃光・衝撃波・破片・画面の揺れ → 「FINISH!!」
+  // （オンラインの相手の画面でも同じ。アタックしているのはいつもターンプレイヤー）
+  const _atkSd = bs.isPlayerTurn ? 'player' : 'ai';
+  const _defSd = _atkSd === 'player' ? 'ai' : 'player';
+  const W = window.innerWidth, H = window.innerHeight;
+  if (!document.getElementById('_da-style')) {
+    const st = document.createElement('style'); st.id = '_da-style';
+    st.textContent = '@keyframes _daSlam{0%{transform:translate(-50%,-50%) scale(4) rotate(-6deg);opacity:0;filter:blur(8px)}55%{transform:translate(-50%,-50%) scale(0.92) rotate(1deg);opacity:1;filter:blur(0)}70%{transform:translate(-50%,-50%) scale(1.06)}100%{transform:translate(-50%,-50%) scale(1)}}'
+      + '@keyframes _daGlitch{0%,100%{text-shadow:3px 0 #00fbff,-3px 0 #ff0044,0 0 30px #ff0000,0 0 70px #ff0000}50%{text-shadow:-4px 0 #00fbff,4px 0 #ff0044,0 0 40px #ff3300,0 0 90px #ff0000}}'
+      + '@keyframes _daSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}'
+      + '@keyframes _daRing{0%{transform:translate(-50%,-50%) scale(0.1);opacity:1}100%{transform:translate(-50%,-50%) scale(1);opacity:0}}'
+      + '@keyframes _daShake{0%,100%{transform:translate(0,0)}20%{transform:translate(-14px,8px)}40%{transform:translate(12px,-10px)}60%{transform:translate(-9px,-6px)}80%{transform:translate(7px,9px)}}'
+      + '@keyframes _daAura{0%,100%{box-shadow:0 0 30px 8px #ff2200,0 0 80px 20px #ff000088}50%{box-shadow:0 0 50px 16px #ffcc00,0 0 120px 40px #ff220099}}';
+    document.head.appendChild(st);
+  }
+  // アタックしているデジモンの場所
+  let _from = null, _slotEl = null;
+  try {
+    const area = (bs[_atkSd] && bs[_atkSd].battleArea) || [];
+    let i = area.indexOf(atkCard);
+    if (i === -1) i = area.findIndex((c) => c && atkCard && ((atkCard.cardNo && c.cardNo === atkCard.cardNo) || c.name === atkCard.name));
+    const row = document.getElementById(_atkSd === 'player' ? 'pl-battle-row' : 'ai-battle-row');
+    _slotEl = (row && i >= 0) ? row.querySelectorAll('.b-slot')[i] : null;
+    const r = _slotEl && _slotEl.getBoundingClientRect();
+    if (r && r.width) _from = r;
+  } catch (_) {}
+  // 突っ込む先: 相手のセキュリティ置き場（無ければ相手側の画面の端）
+  let _to = { x: W / 2, y: _defSd === 'ai' ? H * 0.12 : H * 0.88 };
+  try { const se = document.getElementById(_defSd === 'player' ? 'pl-sec-area' : 'ai-sec-area'); const r = se && se.getBoundingClientRect(); if (r && r.width) _to = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } catch (_) {}
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:48000;display:flex;align-items:center;justify-content:center;flex-direction:column;';
-
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:48000;background:rgba(0,0,0,0);transition:background 0.35s;overflow:hidden;cursor:pointer;';
+  // 赤い光の渦（集中線）
+  const rays = document.createElement('div');
+  rays.style.cssText = 'position:absolute;left:50%;top:50%;width:' + (Math.max(W, H) * 1.8) + 'px;height:' + (Math.max(W, H) * 1.8) + 'px;transform:translate(-50%,-50%);opacity:0;transition:opacity 0.4s;'
+    + 'background:repeating-conic-gradient(from 0deg,rgba(255,40,0,0.0) 0deg 6deg,rgba(255,60,0,0.35) 6deg 7deg,rgba(255,200,0,0.0) 7deg 13deg);animation:_daSpin 6s linear infinite;'
+    + '-webkit-mask:radial-gradient(circle,transparent 8%,#000 45%);mask:radial-gradient(circle,transparent 8%,#000 45%);pointer-events:none;';
+  overlay.appendChild(rays);
+  const vign = document.createElement('div');
+  vign.style.cssText = 'position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 35%,rgba(160,0,0,0.55) 100%);opacity:0;transition:opacity 0.5s;pointer-events:none;';
+  overlay.appendChild(vign);
+  // アタックしているデジモン（バトルエリアから飛び出す）
+  const bigH = Math.round(Math.min(H * 0.46, 380)), bigW = Math.round(bigH / 1.4);
+  const card = document.createElement('div');
+  const src = cardImg(atkCard);
+  card.innerHTML = src ? '<img src="' + src + '" style="width:100%;height:100%;object-fit:cover;display:block;">' : '<div style="color:#fff;padding:10px;font-weight:bold;">' + (atkCard && atkCard.name || '') + '</div>';
+  const fx0 = _from ? _from.left + _from.width / 2 : W / 2, fy0 = _from ? _from.top + _from.height / 2 : (_atkSd === 'player' ? H * 0.75 : H * 0.25);
+  const s0 = _from ? _from.height / bigH : 0.3;
+  card.style.cssText = 'position:absolute;left:0;top:0;width:' + bigW + 'px;height:' + bigH + 'px;border-radius:12px;overflow:hidden;border:3px solid #ffcc00;background:#111;will-change:transform;'
+    + 'transform:translate(' + (fx0 - bigW / 2) + 'px,' + (fy0 - bigH / 2) + 'px) scale(' + s0 + ');transition:transform 0.55s cubic-bezier(.2,.9,.25,1.15);animation:_daAura 0.5s ease-in-out infinite;';
+  overlay.appendChild(card);
   const label = document.createElement('div');
-  label.style.cssText = 'font-size:clamp(1.2rem,5vw,1.8rem);font-weight:900;color:#ff0000;letter-spacing:4px;text-shadow:0 0 30px #ff0000,0 0 60px #ff0000;margin-bottom:20px;opacity:0;transition:opacity 0.3s;';
+  label.style.cssText = 'position:absolute;left:50%;top:' + (_defSd === 'ai' ? '78%' : '22%') + ';transform:translate(-50%,-50%);white-space:nowrap;font-size:clamp(2rem,7vw,5rem);font-weight:900;font-style:italic;letter-spacing:6px;color:#fff;opacity:0;pointer-events:none;'
+    + '-webkit-text-stroke:2px #ff1a00;';
   label.innerText = 'DIRECT ATTACK!!';
   overlay.appendChild(label);
-
-  const cardRow = document.createElement('div');
-  cardRow.style.cssText = 'display:flex;gap:24px;align-items:center;';
-  overlay.appendChild(cardRow);
-
-  const atkWrap = document.createElement('div');
-  atkWrap.style.cssText = 'text-align:center;opacity:0;transition:opacity 0.3s;';
-  const atkImgDiv = document.createElement('div');
-  atkImgDiv.style.cssText = 'width:100px;height:140px;border:3px solid #ff4444;border-radius:8px;overflow:hidden;box-shadow:0 0 20px rgba(255,68,68,0.5);';
-  const atkSrc = cardImg(atkCard);
-  atkImgDiv.innerHTML = atkSrc ? '<img src="' + atkSrc + '" style="width:100%;height:100%;object-fit:cover;">' : '<div style="color:#ff4444;padding:8px;">' + atkCard.name + '</div>';
-  atkWrap.appendChild(atkImgDiv);
-  const atkName = document.createElement('div');
-  atkName.style.cssText = 'color:#fff;font-size:11px;margin-top:6px;font-weight:bold;';
-  atkName.innerText = atkCard.name;
-  atkWrap.appendChild(atkName);
-  cardRow.appendChild(atkWrap);
-
-  const vs = document.createElement('div');
-  vs.style.cssText = 'font-size:1.5rem;font-weight:900;color:#ff4444;text-shadow:0 0 20px #ff0000;opacity:0;transition:opacity 0.3s;';
-  vs.innerText = '⚔';
-  cardRow.appendChild(vs);
-
-  const defWrap = document.createElement('div');
-  defWrap.style.cssText = 'text-align:center;opacity:0;transition:opacity 0.3s;';
-  const defImgDiv = document.createElement('div');
-  defImgDiv.style.cssText = 'width:100px;height:140px;border:3px solid #ffaa00;border-radius:8px;overflow:hidden;box-shadow:0 0 20px rgba(255,170,0,0.5);display:flex;align-items:center;justify-content:center;background:#111;';
-  defImgDiv.innerHTML = '<div style="font-size:3rem;">👤</div>';
-  defWrap.appendChild(defImgDiv);
-  const defName = document.createElement('div');
-  defName.style.cssText = 'color:#ffaa00;font-size:11px;margin-top:6px;font-weight:bold;';
-  defName.innerText = side === 'player' ? '相手プレイヤー' : '自分';
-  defWrap.appendChild(defName);
-  cardRow.appendChild(defWrap);
-
+  const sub = document.createElement('div');
+  sub.style.cssText = 'position:absolute;left:50%;top:' + (_defSd === 'ai' ? '88%' : '32%') + ';transform:translateX(-50%);white-space:nowrap;color:#ffd54f;font-size:clamp(0.9rem,2.2vw,1.3rem);font-weight:bold;letter-spacing:3px;opacity:0;transition:opacity 0.3s;text-shadow:0 0 10px #ff6600;pointer-events:none;';
+  sub.innerText = '「' + (atkCard && atkCard.name || '') + '」→ ' + (side === 'player' ? '相手プレイヤー' : '自分');
+  overlay.appendChild(sub);
+  const flash = document.createElement('div');
+  flash.style.cssText = 'position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;';
+  overlay.appendChild(flash);
   document.body.appendChild(overlay);
-
-  setTimeout(() => { label.style.opacity = '1'; }, 100);
-  setTimeout(() => { atkWrap.style.opacity = '1'; }, 300);
-  setTimeout(() => { vs.style.opacity = '1'; }, 600);
-  setTimeout(() => { defWrap.style.opacity = '1'; }, 900);
-
+  if (_slotEl) _slotEl.style.visibility = 'hidden';
+  const screen = document.getElementById('battle-screen');
+  const shake = (ms) => { if (!screen) return; screen.style.animation = 'none'; void screen.offsetWidth; screen.style.animation = '_daShake ' + ms + 'ms linear 2'; };
+  const timers = [];
+  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+  // 1) 飛び出して真ん中で大きく
+  at(40, () => { overlay.style.background = 'rgba(0,0,0,0.72)'; rays.style.opacity = '1'; vign.style.opacity = '1'; card.style.transform = 'translate(' + (W / 2 - bigW / 2) + 'px,' + (H / 2 - bigH / 2) + 'px) scale(1) rotate(-3deg)'; });
+  // 2) 文字がたたきつけられる
+  at(600, () => { label.style.animation = '_daSlam 0.5s cubic-bezier(.2,.9,.3,1) forwards, _daGlitch 0.18s steps(2) 0.5s infinite'; shake(120); try { window._sfx && window._sfx('clashHit'); } catch (_) {} });
+  at(900, () => { sub.style.opacity = '1'; });
+  // 3) 力をためる（少し下がる）
+  const back = _defSd === 'ai' ? 1 : -1;
+  at(1450, () => { try { window._sfx && window._sfx('clashHold'); } catch (_) {} card.style.transition = 'transform 0.3s ease-out'; card.style.transform = 'translate(' + (W / 2 - bigW / 2) + 'px,' + (H / 2 - bigH / 2 + back * H * 0.06) + 'px) scale(1.08) rotate(2deg)'; });
+  // 4) 相手へ突っ込む
+  at(1780, () => { try { window._sfx && window._sfx('blowLaunch'); } catch (_) {} card.style.transition = 'transform 0.2s cubic-bezier(.6,0,.9,.4)'; card.style.transform = 'translate(' + (_to.x - bigW / 2) + 'px,' + (_to.y - bigH / 2) + 'px) scale(0.55) rotate(-8deg)'; label.style.transition = 'opacity 0.2s'; label.style.opacity = '0'; sub.style.opacity = '0'; });
+  // 5) 命中: 閃光・衝撃波・破片・揺れ
+  at(1990, () => {
+    flash.style.transition = 'none'; flash.style.opacity = '0.95'; void flash.offsetWidth; flash.style.transition = 'opacity 0.6s ease-out'; flash.style.opacity = '0';
+    shake(140);
+    try { window._sfx && window._sfx('clashBig'); } catch (_) {}
+    [0, 120, 240].forEach((d, k) => at(1990 + d, () => {
+      const ring = document.createElement('div');
+      const sz = Math.max(W, H) * (1.1 + k * 0.3);
+      ring.style.cssText = 'position:absolute;left:' + _to.x + 'px;top:' + _to.y + 'px;width:' + sz + 'px;height:' + sz + 'px;border-radius:50%;border:' + (10 - k * 3) + 'px solid ' + ['#fff', '#ffcc00', '#ff2200'][k] + ';box-shadow:0 0 40px ' + ['#fff', '#ffcc00', '#ff2200'][k] + ';animation:_daRing 0.75s ease-out forwards;pointer-events:none;';
+      overlay.appendChild(ring);
+    }));
+    for (let i = 0; i < 34; i++) {
+      const p = document.createElement('div');
+      const ang = Math.random() * Math.PI * 2, dist = 120 + Math.random() * Math.max(W, H) * 0.45;
+      const sz = 4 + Math.random() * 10;
+      p.style.cssText = 'position:absolute;left:' + _to.x + 'px;top:' + _to.y + 'px;width:' + sz + 'px;height:' + (sz * (1 + Math.random() * 2)) + 'px;background:' + ['#fff', '#ffcc00', '#ff5500', '#ff0033'][i % 4] + ';box-shadow:0 0 10px #ff8800;'
+        + 'transform:translate(-50%,-50%) rotate(' + (ang * 57) + 'deg);transition:transform 0.9s cubic-bezier(.1,.8,.3,1),opacity 0.9s ease-in;pointer-events:none;';
+      overlay.appendChild(p);
+      requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transform = 'translate(calc(-50% + ' + Math.cos(ang) * dist + 'px),calc(-50% + ' + Math.sin(ang) * dist + 'px)) rotate(' + (ang * 57 + 360) + 'deg)'; p.style.opacity = '0'; }));
+    }
+    card.style.transition = 'transform 0.5s ease-out, opacity 0.5s'; card.style.opacity = '0';
+    card.style.transform = 'translate(' + (_to.x - bigW / 2) + 'px,' + (_to.y - bigH / 2) + 'px) scale(1.4) rotate(-12deg)';
+  });
+  // 6) FINISH!!
+  at(2350, () => {
+    const fin = document.createElement('div');
+    fin.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;font-size:clamp(2.4rem,9vw,6rem);font-weight:900;letter-spacing:10px;color:#ffd54f;-webkit-text-stroke:2px #ff6600;text-shadow:0 0 30px #ffaa00,0 0 80px #ff5500;opacity:0;animation:_daSlam 0.45s cubic-bezier(.2,.9,.3,1) forwards;pointer-events:none;';
+    fin.innerText = 'FINISH!!';
+    overlay.appendChild(fin);
+    shake(110);
+  });
   let called = false;
   function finish() {
     if (called) return; called = true;
+    timers.forEach(clearTimeout);
     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    if (_slotEl) _slotEl.style.visibility = '';
+    if (screen) screen.style.animation = '';
     callback();
   }
-  setTimeout(finish, 2500);
+  setTimeout(finish, 3500);
   overlay.addEventListener('click', finish, { once: true });
 }
 

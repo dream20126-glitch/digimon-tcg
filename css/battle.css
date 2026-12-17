@@ -1266,3 +1266,12 @@ html #battle-screen [onclick^="showTrash"]:hover #ai-trash-count::before { filte
 /* PC: 広げた手札の帯はカードだけ押せるように（帯の余白がテイマーの段に重なって、テイマーの詳細を開けなかった。12/13） */
 #battle-screen.pc-hand.hand-open .scroll-wrap[data-scroll-target="hand-wrap"] { pointer-events: none; }
 #battle-screen.pc-hand.hand-open .hand-wrap { pointer-events: auto; }
+
+/* PC: 広げた手札は、カードのところだけ押せる・カーソルが当たるように（手札の段の余白が下のテイマーに重なって、
+   手札を広げている間はテイマーにカーソルを当てても詳細が出なかった。12/17 ユーザー指定） */
+#battle-screen.pc-hand.hand-open .hand-wrap { pointer-events: none; }
+#battle-screen.pc-hand.hand-open .hand-wrap .h-card { pointer-events: auto; }
+
+/* バトルの演出中: 演出のカードがバトルエリアから動いていくので、元の場所のカードは隠して枠だけ残す（12/17） */
+#battle-screen .b-slot.vs-away > * { visibility: hidden !important; }
+#battle-screen .b-slot.vs-away { border: 1px dashed rgba(255, 255, 255, 0.25) !important; box-shadow: none !important; background: transparent !important; }

@@ -21258,7 +21258,9 @@ function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
       // アタック宣言のタイミングで止めるアタック（bs._attackDeclHold）は、アタック宣言（対象の決定）まで行った時点で効果を完了させ、
       // 【アタック時】は効果の処理が全て終わってから発揮する（battle-combat.js afterAtkEffect）
       // （battle-combat.js afterAtkEffect が bs._attackDeclHoldReady を呼ぶ）。【アタック時】と他の発揮待ちの効果が並行しないように
-      if (ctx.bs && ctx.bs._attackDeclHold) {
+      if (ctx.bs && (ctx.bs._attackDeclHold || opts.hold)) {
+        ctx.bs._attackDeclHold = true;
+        if (opts.hold) ctx.bs._attackDeclOwner = opts.holdOwner || null;
         ctx.bs._attackDeclHoldReady = () => finish(true);
         window.resolveAttackTarget(targetType, targetIdx);
         return;
@@ -28414,11 +28416,15 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 反応（メインフェイズ開始時・「〜したとき」等。_runReactionEffect）の処理中も同じ（同時に誘発した他の効果が発揮待ちで残っている）
       if ((_queueResolveDepth > 0 || _reactionRunDepth > 0) && !/turn_end$/.test(String(_atkTrig || '')) && typeof window._afterAtkHoldSupported === 'function') {
         ctx.bs._attackDeclHold = true;
-        ctx.bs._attackDeclOwner = ctx._reactionToken || ctx.block || null; // アタックさせた効果（派生誘発の発揮タイミング用）
+        const _holdOwner = ctx._reactionToken || ctx.block || null;
+        ctx.bs._attackDeclOwner = _holdOwner; // アタックさせた効果（派生誘発の発揮タイミング用）
+        // 止める印は、アタックを始めた後（startAttack の返事）でもう一度付け直す（opts.hold）。アタック宣言のレスト等の処理の
+        // 途中で印が消されると、効果の途中なのに【アタック時】・ブロック（「ブロックしますか？」）まで進んでいた（12/17。
+        // アルファモン EX13-060 の【自分のターン終了時】で登場したオウリュウモン BT27-015 → アルファモンの「登場したとき」でアタック）
         _confirmAndDeclareEffectAttack(_atkCard, step, ctx, (ok) => {
           if (!ok) { ctx.bs._attackDeclHold = false; _clearWr(); }
           callback();
-        });
+        }, { hold: true, holdOwner: _holdOwner });
         break;
       }
       if (_queueResolveDepth > 0 && !/turn_end$/.test(String(_atkTrig || ''))) {

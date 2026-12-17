@@ -1223,7 +1223,7 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-name { text-align: left; }
 /* PC（マウス）: 手札はふだん右下に小さく重ね、カーソルを当てると下の真ん中に大きめに広げる（12/13 ユーザー指定）。
    手札の段が無くなるぶん盤面を縦に広く使う。.pc-hand は battle-render.js が付ける（チュートリアル中は付けない） */
 #battle-screen.pc-hand .scroll-wrap[data-scroll-target="hand-wrap"] {
-  position: fixed !important; right: 10px; bottom: 6px; left: auto; z-index: 900;
+  position: fixed !important; right: var(--mh-right, 10px); top: var(--mh-top, auto); bottom: var(--mh-bottom, 6px); left: auto; z-index: 900; cursor: pointer;
   width: auto; background: transparent; border: none;
 }
 #battle-screen.pc-hand .scroll-wrap[data-scroll-target="hand-wrap"] .scroll-arrow { display: none !important; }
@@ -1237,7 +1237,7 @@ body:not(.tutorial-spotlight-mode) #effect-confirm-name { text-align: left; }
 #battle-screen.pc-hand:not(.hand-open) .h-card:first-child { margin-left: 0 !important; }
 #battle-screen.pc-hand:not(.hand-open) .h-card .h-cost { display: none; }
 #battle-screen.pc-hand.hand-open .scroll-wrap[data-scroll-target="hand-wrap"] {
-  left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
+  left: 0; right: 0; bottom: 0; top: auto; cursor: default; display: flex; justify-content: center;
   padding: 24px 12px 8px; background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
 }
 #battle-screen.pc-hand.hand-open .hand-wrap { justify-content: safe center; max-width: 100%; overflow-x: auto; overflow-y: visible; padding-top: 16px; }

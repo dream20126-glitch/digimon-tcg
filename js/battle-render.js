@@ -2430,9 +2430,9 @@ function _placeBattleTools() {
   const endBtn = document.querySelector('#battle-screen .a-btn-end');
   if (endBtn) { const want = tut ? '⏭ ターン終了' : 'TURN END'; if (endBtn.textContent !== want) endBtn.textContent = want; }
   // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
-  { const sc = document.getElementById('battle-screen'); if (sc) sc.classList.toggle('pc-hand', !tut && _isPcHand()); }
+  { const sc = document.getElementById('battle-screen'); if (sc) { sc.classList.toggle('pc-hand', !tut && _isPcHand()); _placePcMiniHand(sc); } }
   // 設定メニューの一番下に版（スマホで新しい版が読み込まれているかの確認用）
-  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/13-4'; m.appendChild(v); } }
+  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/17-1'; m.appendChild(v); } }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }
@@ -2532,33 +2532,46 @@ const _BOARD_CARD_SEL = '#pl-battle-row .b-slot, #ai-battle-row .b-slot, #pl-tam
 function _isPcHand() {
   try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 641px) and (min-height: 541px)').matches); } catch (_) { return false; }
 }
+// PC の小さい手札の置き場所: 自分のトラッシュのすぐ下（右端をトラッシュにそろえる）。盤面からはみ出さないよう、
+// 盤面の下端より下には置かない（12/17 ユーザー指定。以前は画面の右下で、盤面の外にはみ出していた）
+function _placePcMiniHand(sc) {
+  if (!sc || !sc.classList.contains('pc-hand')) return;
+  try {
+    const cnt = document.getElementById('pl-trash-count');
+    const tr = cnt && (cnt.closest('[onclick^="showTrash"]') || cnt.parentElement);
+    if (!tr || !tr.offsetParent) { sc.style.removeProperty('--mh-top'); sc.style.removeProperty('--mh-right'); sc.style.removeProperty('--mh-bottom'); return; }
+    const r = tr.getBoundingClientRect();
+    const scr = sc.getBoundingClientRect();
+    const handH = 62;
+    let top = r.bottom + 4;
+    const maxTop = Math.min(window.innerHeight, scr.bottom) - handH - 4;
+    if (top > maxTop) top = Math.max(0, maxTop);
+    const right = Math.max(4, window.innerWidth - r.right);
+    sc.style.setProperty('--mh-top', Math.round(top) + 'px');
+    sc.style.setProperty('--mh-right', Math.round(right) + 'px');
+    sc.style.setProperty('--mh-bottom', 'auto');
+  } catch (_) {}
+}
+if (typeof window !== 'undefined') window.addEventListener('resize', () => { const sc = document.getElementById('battle-screen'); if (sc) _placePcMiniHand(sc); });
+// PC の手札: 小さい手札をクリックしたら広げ、手札の外をクリックしたら小さく戻す（12/17 ユーザー指定。以前はカーソルを当てると広げていた）。
+// 手札をドラッグ中は閉じない。カード詳細（右上）・盤面の外の確認画面や演出を押したときも閉じない
 if (typeof document !== 'undefined') {
-  let _pcHandTimer = null;
-  // 場に出した後は手札を広げたままにし、盤面のほかの場所を押したらしまう（12/13）
-  let _pcHandSticky = false;
   const inHand = (t) => !!(t && t.closest && t.closest('#battle-screen .scroll-wrap[data-scroll-target="hand-wrap"]'));
-  document.addEventListener('mouseover', (e) => {
+  document.addEventListener('click', (e) => {
     const sc = document.getElementById('battle-screen');
-    if (!sc || !sc.classList.contains('pc-hand')) return;
-    if (inHand(e.target)) {
-      if (_pcHandTimer) { clearTimeout(_pcHandTimer); _pcHandTimer = null; }
-      if (!sc.classList.contains('hand-open')) sc.classList.add('hand-open');
-    } else if (sc.classList.contains('hand-open') && !sc.classList.contains('hand-dragging') && !_pcHandSticky && !_pcHandTimer) {
-      // 手札から出たら少し待ってしまう（端をかすめただけで閉じないように）
-      _pcHandTimer = setTimeout(() => { _pcHandTimer = null; if (!sc.classList.contains('hand-dragging')) sc.classList.remove('hand-open'); }, 250);
-    }
+    if (!sc || !sc.classList.contains('pc-hand') || sc.classList.contains('hand-open')) return;
+    if (!inHand(e.target)) return;
+    // 小さいときのクリックは広げるだけ（カードを選ぶ操作にはしない）
+    e.stopPropagation(); e.preventDefault();
+    sc.classList.add('hand-open');
+    if (typeof window.updateScrollArrows === 'function') { try { window.updateScrollArrows(); } catch (_) {} }
   }, true);
-  document.addEventListener('mouseup', () => {
-    const sc = document.getElementById('battle-screen');
-    if (sc && sc.classList.contains('pc-hand') && sc.classList.contains('hand-dragging')) _pcHandSticky = true;
-  }, true);
-  // 確認画面・演出（盤面の外）を押したときはしまわない
   document.addEventListener('mousedown', (e) => {
     const sc = document.getElementById('battle-screen');
-    if (!sc || !sc.classList.contains('pc-hand') || !_pcHandSticky || inHand(e.target)) return;
+    if (!sc || !sc.classList.contains('pc-hand') || !sc.classList.contains('hand-open')) return;
+    if (inHand(e.target) || sc.classList.contains('hand-dragging')) return;
     if (!(e.target && e.target.closest && e.target.closest('#battle-screen'))) return;
-    if (e.target.closest(_BOARD_CARD_SEL)) return;
-    _pcHandSticky = false;
+    if (e.target.closest('#b-card-detail')) return;
     sc.classList.remove('hand-open');
   }, true);
 }

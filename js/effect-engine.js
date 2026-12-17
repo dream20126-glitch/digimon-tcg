@@ -25383,9 +25383,6 @@ function executeRecipeStep(step, ctx, store, callback) {
     }
 
     // === storeの対象にバフ/状態を直接適用 ===
-    case 'cant_attack_block':
-    case 'cant_attack':
-    case 'cant_block':
     // 「ターン終了まで自分の『大門大』1体はデジモン・DP6000としても扱い」（大門大＆アグモン AD1-021）: バフ treat_as_digimon を付け、
     // _syncTreatAsDigimon でバトルエリアへ移す。続く「【速攻】を得て進化できない」（same_target）は扱うことにしたテイマー
     // 継続効果（during_*。BT25-104）は applyPermanentEffects の _syncTreatAsDigimon が扱う
@@ -25417,6 +25414,9 @@ function executeRecipeStep(step, ctx, store, callback) {
       showTrashCardPicker(_tdCands, _tdN, false, '🦖 デジモンとして扱うテイマーを選んでください', (picked) => _tdApply((picked || []).filter(Boolean)), _tdCands);
       break;
     }
+    case 'cant_attack_block':
+    case 'cant_attack':
+    case 'cant_block':
     case 'cant_evolve': {
       const dur = normalizeRecipeDuration(step.duration) || (ctx.block && ctx.block.duration ? ctx.block.duration.code : 'dur_this_turn');
       // 「デジモンにアタックできない」（アタック対象〔デジモン〕＝options:digimon_only。プレイヤーにはアタックできる。

@@ -3845,6 +3845,9 @@ function _attackTargetLeftField(rt, atk, slotIdx, origDef) {
   if (!rt || rt.target !== 'digimon') return false;
   const cur = bs.ai.battleArea[rt.idx];
   if (cur && (rt.redirected || !origDef || _isSameDigimon(cur, origDef))) return false;
+  // オンライン: アタック中に相手の盤面が同期で作り直される（同じデジモンでも別のオブジェクトになる）。同じ位置に同じカードNo・名前の
+  // デジモンがいれば同じデジモン（12/17。ユキナモン BT27-033 の【自分のターン終了時】でアルファモンにアタック → 「いない」でバトルしなかった）
+  if (cur && origDef && _onlineMode && cur.cardNo === origDef.cardNo && cur.name === origDef.name) return false;
   addLog('⚔ アタック対象の「' + ((origDef && origDef.name) || '?') + '」がいないので、バトルは発生しない');
   renderAll();
   checkAttackEnd(atk, slotIdx);

@@ -2372,6 +2372,20 @@ function runOneAction(action, defaultTarget, ctx, callback) {
   const autoSelect = ctx._forceTargetIdx !== undefined;
   const effectiveSide = autoSelect ? 'ai' : ctx.side;
 
+  // 「最もセキュリティ枚数が多いプレイヤー1人のセキュリティを上から/下から1枚破棄」（most_security_player。ハバキリモン ST23-05）:
+  // 枚数の多い方のセキュリティにする。同数なら効果の発動者が選ぶ（CPU は自分）。以前は上から/下からの破棄では読まず、
+  // いつも相手のセキュリティを破棄していた（security_trash_select と同じ決め方。12/17）
+  if ((action.code === 'security_trash_top' || action.code === 'security_trash_bottom') && /^most_security_player/.test(String(action._stepTarget || ''))) {
+    const _ps = player.security.length, _os = opponent.security.length;
+    const _go = (own) => runOneAction(Object.assign({}, action, { _stepTarget: own ? 'own_security:1' : 'opponent:1' }), defaultTarget, ctx, callback);
+    if (_ps !== _os) { _go(_ps > _os); return; }
+    if (_ps > 0 && ctx.side === 'player' && !autoSelect) {
+      showAltActionChoice(['自分のセキュリティ', '相手のセキュリティ'], (ci) => _go(ci !== 1), '🛡 セキュリティの枚数が同じです。どちらのセキュリティを破棄しますか？');
+      return;
+    }
+    _go(true); return;
+  }
+
   switch (action.code) {
     case 'draw': {
       // 「〇枚ごとに1枚」で0枚になったとき（BT1-102 セキュリティ1枚以下）は引かない。値の指定なしは1枚

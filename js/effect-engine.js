@@ -24204,9 +24204,11 @@ function executeRecipeStep(step, ctx, store, callback) {
               if (k >= list.length) { ctx.renderAll(); callback(); return; }
               const e = list[k++];
               if ((opponent.tamerArea || []).includes(e.card)) { _doBounceTamer(opponent, e.card, ctx, next); return; }
-              const bi = opponent.battleArea.indexOf(e.card);
+              let bi = opponent.battleArea.indexOf(e.card);
+              // オンライン: 1体目の処理中に同期で相手の盤面が作り直されるので、同じカードNo・名前（1枚だけ）で探し直す（12/17）
+              if (bi === -1 && e.card) { const _hits = opponent.battleArea.filter(x => x && x.cardNo === e.card.cardNo && x.name === e.card.name); if (_hits.length === 1) bi = opponent.battleArea.indexOf(_hits[0]); }
               if (bi === -1) { next(); return; }
-              sendEffectResult(e.card, 'bounce', ctx);
+              sendEffectResult(opponent.battleArea[bi], 'bounce', ctx);
               doBounce(opponent, bi, ctx, next);
             };
             next();
@@ -27854,7 +27856,9 @@ function executeRecipeStep(step, ctx, store, callback) {
               if (k >= list.length) { ctx.renderAll(); callback(); return; }
               const e = list[k++];
               if ((opponent.tamerArea || []).includes(e.card)) { _rdReturnTamer(e.card, next); return; }
-              const i = opponent.battleArea.indexOf(e.card);
+              let i = opponent.battleArea.indexOf(e.card);
+              // オンライン: 1体目の処理中に同期で相手の盤面が作り直されるので、同じカードNo・名前（1枚だけ）で探し直す（12/17）
+              if (i === -1 && e.card) { const _hits = opponent.battleArea.filter(x => x && x.cardNo === e.card.cardNo && x.name === e.card.name); if (_hits.length === 1) i = opponent.battleArea.indexOf(_hits[0]); }
               if (i === -1) { next(); return; }
               _doReturnDeck(i, next);
             };

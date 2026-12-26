@@ -30390,10 +30390,24 @@ export function hasRecipeTrigger(card, triggerCode) {
 // 無いなら false（キーワード辞書で【メイン】として定義されているため、専用の「🎓 トレーニング」と同じ処理の
 // 「⚡ 効果」ボタンが重複して出ていた）
 const _DEDICATED_BUTTON_KW = new Set(['training']);
+// 場のデュアルカードか。通常の進化で場に出ると type がデジモンになり _noMainAbility の印が付くが、それ以外の経路（テスト画面の配置・
+// 退化や進化元から一番上になった・効果で場に出た等）では印が無いので、カードの一覧の種別でも見る
+let _dualNoCache = null, _dualNoSrc = null;
+function _isDualCard(card) {
+  if (!card) return false;
+  if (card.type === 'デュアル' || card._noMainAbility) return true;
+  const all = (typeof window !== 'undefined' && window.allCards) || null;
+  if (!all || !card.cardNo) return false;
+  if (_dualNoSrc !== all) { _dualNoSrc = all; _dualNoCache = new Set(all.filter(c => c && c['タイプ'] === 'デュアル').map(c => String(c['カードNo']))); }
+  return _dualNoCache.has(String(card.cardNo));
+}
 export function hasOwnMainEffect(card) {
   if (!card) return false;
   try {
     if (Array.isArray(card._grantedRecipes) && card._grantedRecipes.some(g => { const st = _grantedStepsFor(g, 'main', card); return Array.isArray(st) && st.some(x => x && !(x._kwFlag && _DEDICATED_BUTTON_KW.has(x._kwFlag))); })) return true;
+    // デュアルカードの【メイン】はオプション側の効果。手札から使用したときか「オプション側の【メイン】効果を発揮する」効果でだけ発揮し、
+    // 場のデジモンの【メイン】としては使えない（ハバキリモン＆羽々斬 BT25-043）
+    if (_isDualCard(card)) return false;
     const steps = getRecipeForTrigger(card, 'main');
     return Array.isArray(steps) && steps.some(x => x && !(x._kwFlag && _DEDICATED_BUTTON_KW.has(x._kwFlag)));
   } catch (_) { return hasRecipeTrigger(card, 'main'); }

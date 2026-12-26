@@ -259,6 +259,7 @@ function buildBoardFromScenario(scenario, isPlayer1) {
         if (card) target.battleArea[0].stack.push(card);
       });
     }
+    let underNo = 0;
     (sc.tamerArea || []).forEach((name, i) => {
       const card = findCardByName(name);
       if (!card) return;
@@ -266,6 +267,9 @@ function buildBoardFromScenario(scenario, isPlayer1) {
       // テイマー欄に置いたオプションは「バトルエリアに置かれたオプション」として扱う（【メイン】【ディレイ】を
       // 長押しメニューから使えるように。置かれたターンの制限は無し＝最初のターンから使える）
       if (card.type === 'オプション') card._placedInBattleArea = true;
+      // テイマーの下: 「+進化元」を押した回数分のダミーカードを裏向きで置く
+      const under = Array.isArray(sc.tamerUnder) ? (parseInt(sc.tamerUnder[i]) || 0) : 0;
+      for (let k = 0; k < under; k++) card.stack.push(Object.assign(makeDummyCard(dummyOffset + 150 + (underNo++)), { _faceDown: true }));
       target.tamerArea.push(card);
     });
     // 育成エリア（1体・進化元スタック対応）
@@ -334,8 +338,11 @@ let _customEvo = { p1: {}, p2: {} }; // { p1: { 0: ['カード名', ...], 1: [..
 let _customIkuseiEvo = { p1: [], p2: [] };
 // バトルエリア・テイマーエリアのカードを最初からレスト状態で置くか（_customCards の同じゾーンと同じ順の true/false）
 let _customRest = { 'p1-battle': [], 'p1-tamer': [], 'p2-battle': [], 'p2-tamer': [] };
+// テイマーの下に裏向きで置くダミーカードの枚数（_customCards の同じゾーンと同じ順）
+let _customTamerUnder = { 'p1-tamer': [], 'p2-tamer': [] };
+function _syncTamerUnderLen() { Object.keys(_customTamerUnder).forEach((z) => { const src = _customTamerUnder[z] || []; _customTamerUnder[z] = (_customCards[z] || []).map((_, i) => parseInt(src[i]) || 0); }); }
 // 古い保存データ等で長さが合わないときは、足りない分をアクティブ（false）で埋める
-function _syncRestLen() { Object.keys(_customRest).forEach((z) => { const n = (_customCards[z] || []).length; const a = (_customRest[z] || []).slice(0, n); while (a.length < n) a.push(false); _customRest[z] = a; }); } // 育成エリアのデジモンの進化元スタック { p1: ['カード名', ...], p2: [...] }
+function _syncRestLen() { _syncTamerUnderLen(); Object.keys(_customRest).forEach((z) => { const n = (_customCards[z] || []).length; const a = (_customRest[z] || []).slice(0, n); while (a.length < n) a.push(false); _customRest[z] = a; }); } // 育成エリアのデジモンの進化元スタック { p1: ['カード名', ...], p2: [...] }
 let _cardsLoaded = false;
 
 window.selectPlayer = function(player) {
@@ -457,6 +464,7 @@ window.toggleRest = function(zone, idx) {
 window.removeCardFrom = function(zone, idx) {
   _customCards[zone].splice(idx, 1);
   if (_customRest[zone]) _customRest[zone].splice(idx, 1);
+  if (_customTamerUnder[zone]) _customTamerUnder[zone].splice(idx, 1);
   // バトルエリアから削除した場合、進化元データも調整
   if (zone === 'p1-battle' || zone === 'p2-battle') {
     const side = zone === 'p1-battle' ? 'p1' : 'p2';
@@ -501,6 +509,14 @@ window.addEvoTo = function(side, battleIdx) {
   document.getElementById('card-search-results').innerHTML = '';
 };
 
+// テイマーの下に裏向きのダミーカードを1枚足す（delta=1）／減らす（delta=-1）。検索で選んでいるカードは使わない
+window.addTamerUnder = function(zone, idx, delta) {
+  if (!_customTamerUnder[zone]) return;
+  _syncTamerUnderLen();
+  _customTamerUnder[zone][idx] = Math.max(0, (_customTamerUnder[zone][idx] || 0) + delta);
+  renderCustomCards();
+};
+
 // 進化元を削除
 window.removeEvoFrom = function(side, battleIdx, evoIdx) {
   if (_customEvo[side][battleIdx]) {
@@ -513,6 +529,14 @@ window.removeEvoFrom = function(side, battleIdx, evoIdx) {
 function renderCustomCards() {
   _syncRestLen();
   const _restBtn = (zone, i) => { const r = !!(_customRest[zone] && _customRest[zone][i]); return `<button onclick="toggleRest('${zone}',${i})" title="押すとレスト／アクティブを切り替え" style="font-size:8px;padding:1px 5px;border-radius:3px;cursor:pointer;${r ? 'background:#33224a;color:#c9a0ff;border:1px solid #c9a0ff88;' : 'background:#113322;color:#6f6;border:1px solid #6f68;'}">${r ? '⤵ レスト' : '▶ アクティブ'}</button>`; };
+  // テイマーの「+進化元」: 押した回数分、裏向きのダミーカードがテイマーの下に入る（テイマー欄に置いたオプションには出さない）
+  const _underBtn = (zone, i, idOrName) => {
+    const c = (window.allCards || []).find(x => x['カードNo'] === idOrName) || (window.allCards || []).find(x => x['名前'] === idOrName);
+    if (c && c['タイプ'] === 'オプション') return '';
+    const n = _customTamerUnder[zone][i] || 0;
+    return (n > 0 ? `<span onclick="addTamerUnder('${zone}',${i},-1)" title="クリックで1枚減らす" style="background:#ffaa0022;color:#ffaa00;border:1px solid #ffaa0044;border-radius:4px;padding:1px 5px;font-size:9px;cursor:pointer;">裏向き×${n} −</span>` : '')
+      + `<button onclick="addTamerUnder('${zone}',${i},1)" title="押すたびに、このテイマーの下にダミーカードを裏向きで1枚置く" style="font-size:8px;padding:1px 4px;background:#332200;color:#ffaa00;border:1px solid #ffaa0066;border-radius:3px;cursor:pointer;">+進化元</button>`;
+  };
   Object.keys(_customCards).forEach(zone => {
     const el = document.getElementById('custom-' + zone);
     if (!el) return;
@@ -568,11 +592,11 @@ function renderCustomCards() {
       return;
     }
 
-    // テイマーエリア: カードごとにレスト／アクティブを選べる
+    // テイマーエリア: カードごとにレスト／アクティブと、下に置く裏向きのダミーカードの枚数を選べる
     if (zone === 'p1-tamer' || zone === 'p2-tamer') {
       el.innerHTML = _customCards[zone].map((idOrName, i) => {
-        return `<span style="display:inline-flex;align-items:center;gap:3px;background:${color}22;color:${color};border:1px solid ${color}44;border-radius:4px;padding:2px 6px;font-size:10px;">`
-          + `<span style="cursor:pointer;" onclick="removeCardFrom('${zone}',${i})" title="クリックで削除">${_displayLabelFor(idOrName)} ✕</span>${_restBtn(zone, i)}</span>`;
+        return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:3px;white-space:nowrap;max-width:100%;box-sizing:border-box;background:${color}22;color:${color};border:1px solid ${color}44;border-radius:4px;padding:2px 6px;font-size:10px;">`
+          + `<span style="cursor:pointer;white-space:normal;" onclick="removeCardFrom('${zone}',${i})" title="クリックで削除">${_displayLabelFor(idOrName)} ✕</span>${_restBtn(zone, i)}${_underBtn(zone, i, idOrName)}</span>`;
       }).join('');
       return;
     }
@@ -621,6 +645,7 @@ window.saveScenario = function() {
     evo: JSON.parse(JSON.stringify(_customEvo)),
     ikuseiEvo: JSON.parse(JSON.stringify(_customIkuseiEvo)),
     rest: JSON.parse(JSON.stringify(_customRest)),
+    tamerUnder: JSON.parse(JSON.stringify(_customTamerUnder)),
     memory: parseInt(document.getElementById('custom-memory').value) || 5,
     p1SecDummy: parseInt(document.getElementById('custom-p1-sec').value) || 0,
     p2SecDummy: parseInt(document.getElementById('custom-p2-sec').value) || 0,
@@ -657,6 +682,9 @@ window.loadScenario = function() {
   // レスト状態で置く設定を復元（無い古いデータは全てアクティブ）
   _customRest = { 'p1-battle': [], 'p1-tamer': [], 'p2-battle': [], 'p2-tamer': [] };
   if (data.rest) Object.keys(_customRest).forEach((z) => { if (Array.isArray(data.rest[z])) _customRest[z] = data.rest[z].map(Boolean); });
+  // テイマーの下の裏向きのカードの枚数を復元（無い古いデータは0枚）
+  _customTamerUnder = { 'p1-tamer': [], 'p2-tamer': [] };
+  if (data.tamerUnder) Object.keys(_customTamerUnder).forEach((z) => { if (Array.isArray(data.tamerUnder[z])) _customTamerUnder[z] = data.tamerUnder[z].slice(); });
   _syncRestLen();
   // セキュリティ（旧形式: p1Sec/p2Sec → 新形式: p1SecDummy/p2SecDummy）
   document.getElementById('custom-memory').value = data.memory || 5;
@@ -676,6 +704,7 @@ window.resetCustomScenario = function() {
   _customEvo = { p1: {}, p2: {} };
   _customIkuseiEvo = { p1: [], p2: [] };
   _customRest = { 'p1-battle': [], 'p1-tamer': [], 'p2-battle': [], 'p2-tamer': [] };
+  _customTamerUnder = { 'p1-tamer': [], 'p2-tamer': [] };
   document.getElementById('custom-memory').value = 5;
   document.getElementById('custom-p1-sec').value = 5;
   document.getElementById('custom-p2-sec').value = 0;
@@ -716,6 +745,7 @@ function buildCustomScenarioData() {
       battleRest: _customRest['p1-battle'],
       tamerArea: _customCards['p1-tamer'],
       tamerRest: _customRest['p1-tamer'],
+      tamerUnder: _customTamerUnder['p1-tamer'],
       trash: _customCards['p1-trash'],
       trashDummy: parseInt(document.getElementById('custom-p1-trash-dummy').value) || 0,
       securityCards: _customCards['p1-security'],
@@ -733,6 +763,7 @@ function buildCustomScenarioData() {
       battleRest: _customRest['p2-battle'],
       tamerArea: _customCards['p2-tamer'],
       tamerRest: _customRest['p2-tamer'],
+      tamerUnder: _customTamerUnder['p2-tamer'],
       trash: _customCards['p2-trash'],
       trashDummy: parseInt(document.getElementById('custom-p2-trash-dummy').value) || 0,
       securityCards: _customCards['p2-security'],

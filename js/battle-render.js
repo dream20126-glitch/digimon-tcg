@@ -405,6 +405,27 @@ function renderSecurity() {
   });
 }
 
+// ===== 進化元（テイマーは下に置かれたカード）を、枚数ぶんカードの後ろに重ねて見せる =====
+// 1枚ごとに少しずつ右へずらす（ずらす幅は css/battle.css の .has-under）。stack[0]＝すぐ下のカード。
+// 裏向きのカードは裏面で見せる。演出・ドラッグ等がカード本体の img を探すので、ここでは img を先頭に置かず背景画像にする
+function underCardsHtml(card, side) {
+  const st = (card && Array.isArray(card.stack)) ? card.stack.filter(Boolean) : [];
+  let html = '';
+  for (let k = st.length; k >= 1; k--) { // 一番下のカードから順に置く（後に置いたものが手前になる）
+    const u = st[k - 1];
+    const src = u._faceDown ? '' : cardImg(u);
+    const bg = src ? `background-image:url('${String(src).replace(/['"()\\\s]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).padStart(2, '0'))}');` : '';
+    html += `<div class="u-card" style="--k:${k};${bg}">${u._faceDown ? backFaceHtml(side, { radius: 3, thin: true }) : ''}</div>`;
+  }
+  return html;
+}
+// 枠の要素に「下にカードがある」印と枚数を付ける（ずらす幅・となりのカードとの間隔の計算に使う）
+function markUnderCards(el, card) {
+  const n = (card && Array.isArray(card.stack)) ? card.stack.filter(Boolean).length : 0;
+  el.classList.toggle('has-under', n > 0);
+  if (n > 0) el.style.setProperty('--un', String(n)); else el.style.removeProperty('--un');
+}
+
 // ===== バトルエリア描画 =====
 function renderBattleRows() {
   ['ai', 'pl'].forEach(side => {
@@ -513,7 +534,8 @@ function renderBattleRows() {
         // カード名
         html += `<div class="s-name">${card.name}</div>`;
 
-        sl.innerHTML = html;
+        sl.innerHTML = underCardsHtml(card, isPlayer ? 'player' : 'ai') + html;
+        markUnderCards(sl, card);
 
         // タップで詳細表示
         sl.onclick = (() => {
@@ -1261,7 +1283,8 @@ function renderTamerRows() {
       sl.dataset.cardName = card.name || '';
       if (card.suspended) sl.style.transform = 'rotate(90deg)';
       const src = cardImg(card);
-      sl.innerHTML = (src
+      markUnderCards(sl, card);
+      sl.innerHTML = underCardsHtml(card, isPlayer ? 'player' : 'ai') + (src
         ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;border-radius:3px;">`
         : `<div style="font-size:7px;color:#ffaa00;padding:2px;">${card.name}</div>`)
         + `<div class="s-name">${card.name}</div>`;
@@ -1377,13 +1400,15 @@ function renderIkusei() {
       const src = cardImg(c);
       // レスト中（【トレーニング】等）は横向き、進化元があれば枚数バッジ（バトルエリアと同じ表示）
       const _ikuRot = c.suspended ? 'transform:rotate(90deg) scale(0.73);' : '';
-      iku.innerHTML = (src
-        ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;border-radius:3px;transition:transform 0.3s;${_ikuRot}">`
-        : `<div style="font-size:8px;color:${isPlayer ? '#00ff88' : '#ff00fb'};padding:2px;${_ikuRot}">${c.name}</div>`)
+      // 進化元ごと横向きにするので、重ねたカードとまとめて回す
+      iku.innerHTML = `<div class="iku-pile" style="${_ikuRot}">` + underCardsHtml(c, isPlayer ? 'player' : 'ai') + (src
+        ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;border-radius:3px;">`
+        : `<div style="font-size:8px;color:${isPlayer ? '#00ff88' : '#ff00fb'};padding:2px;">${c.name}</div>`) + '</div>'
         + (c.stack && c.stack.length > 0
           ? `<div style="position:absolute;top:1px;right:2px;background:rgba(0,0,0,0.8);color:#ffaa00;font-size:6px;padding:1px 2px;border-radius:2px;">${c.stack.length}枚</div>`
           : '');
       iku.classList.add('occupied');
+      markUnderCards(iku, c);
       if (info) info.innerText = c.name;
 
       if (isPlayer) {
@@ -1409,6 +1434,7 @@ function renderIkusei() {
         iku.innerHTML = '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:8px;color:#333;">空</div>';
       }
       iku.classList.remove('occupied');
+      markUnderCards(iku, null);
       if (info) info.innerText = '';
 
       // 育成フェーズ中 + プレイヤー + デジタマあり → タップで孵化
@@ -2447,7 +2473,7 @@ function _placeBattleTools() {
   // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
   { const sc = document.getElementById('battle-screen'); if (sc) { sc.classList.toggle('pc-hand', !tut && _isPcHand()); _placePcMiniHand(sc); } }
   // 設定メニューの一番下に版（スマホで新しい版が読み込まれているかの確認用）
-  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/26-1'; m.appendChild(v); } }
+  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/26-2'; m.appendChild(v); } }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }

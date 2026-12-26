@@ -1287,3 +1287,29 @@ html #battle-screen [onclick^="showTrash"]:hover #ai-trash-count::before { filte
 /* バトルの演出中: 演出のカードがバトルエリアから動いていくので、元の場所のカードは隠して枠だけ残す（12/17） */
 #battle-screen .b-slot.vs-away > * { visibility: hidden !important; }
 #battle-screen .b-slot.vs-away { border: 1px dashed rgba(255, 255, 255, 0.25) !important; box-shadow: none !important; background: transparent !important; }
+
+/* 進化元（テイマーは下に置かれたカード）を、枚数ぶんカードの後ろに重ねて見せる（12/26 ユーザー指定）。
+   1枚ごとに --u-step ずつ右へずらす。枚数が多いときは合計が --u-max を超えないように詰める。
+   はみ出すぶんは margin で空けて、となりのカードに重ならないようにする。--un（枚数）と --k（何枚目か）は battle-render.js が付ける */
+#battle-screen { --u-base: 5px; --u-max: 18px; }
+#battle-screen .iku-slot { --u-base: 4px; --u-max: 11px; } /* 育成エリアは横にテイマーの段があるので控えめに */
+@media (min-width: 641px) and (min-height: 541px) {
+  #battle-screen { --u-base: 8px; --u-max: 36px; }
+  #battle-screen .iku-slot { --u-base: 6px; --u-max: 24px; }
+}
+.has-under { --u-step: min(var(--u-base, 5px), calc(var(--u-max, 18px) / var(--un, 1))); }
+.b-slot.has-under, .tamer-slot.has-under { margin-right: calc(var(--u-step) * var(--un)); }
+/* レスト中は重なりが下に出るので、束の真ん中が枠の真ん中に来るように上へ寄せる（スマホで下が切れないように） */
+.b-slot.suspended.has-under { transform: translateY(calc(var(--u-step) * var(--un) / -2)) rotate(90deg); }
+/* 右どなりがレスト中（横向き）だと、横にはみ出したカードが重なりを隠してしまうので、そのぶん離す */
+.b-slot.has-under + .b-slot.suspended { margin-left: calc((var(--card-h, 75px) - var(--card-w, 54px)) / 2); }
+.tamer-slot.has-under + .tamer-slot[style*="rotate(90deg)"] { margin-left: calc((var(--sub-h, 66px) - var(--sub-w, 48px)) / 2); }
+.iku-slot.has-under, .tamer-slot.has-under { overflow: visible !important; }
+.has-under .u-card {
+  position: absolute; top: 0; left: calc(var(--u-step) * var(--k)); width: 100%; height: 100%;
+  border-radius: 4px; overflow: hidden; background: #1b2530 center / cover no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 1px 0 3px rgba(0, 0, 0, 0.8);
+}
+#ai-iku-slot.has-under .u-card { left: calc(var(--u-step) * var(--k) * -1); } /* 相手の育成エリアは画面の右端にあるので左へずらす */
+.b-slot.has-under > img, .tamer-slot.has-under > img, .has-under > .iku-pile > img { position: relative; box-shadow: 0 0 4px rgba(0, 0, 0, 0.9); }
+.iku-pile { position: relative; width: 100%; height: 100%; transition: transform 0.3s; }

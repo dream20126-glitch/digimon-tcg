@@ -226,7 +226,8 @@ function _iceArmorVsFx(overlay, atkArea, defArea, a, d, winner, atkSide) {
     // 負けた方のカード: 氷が下から包み込む → ひびが入る → ばらばらに砕けて飛び散る
     // 負けた方のカード: VS画面の押し合いの1回目で下1/3、2回目で2/3、3回目で全体が凍り → ひびが入り → 砕け散る。
     // 氷はVS画面のカード（押し合いで動く）の中に重ねるので、カードと一緒に動く
-    const HITS = [340, 960, 1690]; // 押し合いでぶつかる時刻（fxBattleClashBegin と同じ。VS画面のカードの動き始めから）
+    const _CT = (typeof window !== 'undefined' && window._CLASH_T) || { hit1: 200, hit2: 580, hit3: 1020 };
+    const HITS = [_CT.hit1, _CT.hit2, _CT.hit3]; // 押し合いでぶつかる時刻（fxBattleClashBegin と同じ。VS画面のカードの動き始めから）
     const svgNS = 'http://www.w3.org/2000/svg';
     if (!document.getElementById('ice-armor-style4')) {
       const st = document.createElement('style'); st.id = 'ice-armor-style4';
@@ -440,7 +441,7 @@ function _iceArmorVsFx(overlay, atkArea, defArea, a, d, winner, atkSide) {
         });
         fz.appendChild(sv);
         fz.style.animation = 'iceShake 0.22s linear 3';
-      }, HITS[2] + 650);
+      }, HITS[2] + 260);
       // 砕け散る（その時のカードの位置で、カードの絵の入った氷の欠片にする）
       setTimeout(() => {
         const r = frame.getBoundingClientRect();
@@ -474,14 +475,14 @@ function _iceArmorVsFx(overlay, atkArea, defArea, a, d, winner, atkSide) {
           const rot0 = Math.random() * 60 - 30;
           sh.style.transition = 'transform 0.35s cubic-bezier(.2,.8,.3,1)';
           requestAnimationFrame(() => { sh.style.transform = 'translate(' + Math.cos(a3) * dist + 'px,' + Math.sin(a3) * dist + 'px) rotate(' + rot0 + 'deg) scale(0.92)'; });
-          const dly = 480 + Math.random() * 260;
+          const dly = 260 + Math.random() * 160;
           setTimeout(() => {
             const dx = tx - (px + pw / 2), dy = ty - (py + ph / 2);
-            sh.style.transition = 'transform 0.75s cubic-bezier(.55,0,.85,.35),opacity 0.75s cubic-bezier(.7,0,1,.5),filter 0.75s';
+            sh.style.transition = 'transform 0.5s cubic-bezier(.55,0,.85,.35),opacity 0.5s cubic-bezier(.7,0,1,.5),filter 0.5s';
             sh.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + (rot0 + (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 360)) + 'deg) scale(0.08)';
             sh.style.opacity = '0.15';
           }, dly);
-          setTimeout(() => sh.remove(), dly + 800);
+          setTimeout(() => sh.remove(), dly + 540);
         }
         for (let q = 0; q < 24; q++) {
           const g = document.createElement('div');
@@ -490,31 +491,31 @@ function _iceArmorVsFx(overlay, atkArea, defArea, a, d, winner, atkSide) {
           box.appendChild(g);
           const an = Math.random() * Math.PI * 2, dd = 25 + Math.random() * 45;
           requestAnimationFrame(() => { g.style.transform = 'translate(' + Math.cos(an) * dd + 'px,' + Math.sin(an) * dd + 'px) rotate(' + (Math.random() * 360) + 'deg)'; });
-          const gd = 520 + Math.random() * 300;
-          setTimeout(() => { g.style.transition = 'transform 0.7s cubic-bezier(.55,0,.85,.35),opacity 0.7s'; g.style.transform = 'translate(' + (tx - gx) + 'px,' + (ty - gy) + 'px) scale(0.3)'; g.style.opacity = '0'; }, gd);
-          setTimeout(() => g.remove(), gd + 750);
+          const gd = 280 + Math.random() * 180;
+          setTimeout(() => { g.style.transition = 'transform 0.48s cubic-bezier(.55,0,.85,.35),opacity 0.48s'; g.style.transform = 'translate(' + (tx - gx) + 'px,' + (ty - gy) + 'px) scale(0.3)'; g.style.opacity = '0'; }, gd);
+          setTimeout(() => g.remove(), gd + 520);
         }
         // トラッシュに渦（吸い込み口）→ 欠片が吸い込まれたら光る
         const vs = 90;
         const vx = document.createElement('div');
-        vx.style.cssText = 'position:absolute;left:' + (tx - vs / 2) + 'px;top:' + (ty - vs / 2) + 'px;width:' + vs + 'px;height:' + vs + 'px;border-radius:50%;background:conic-gradient(from 0deg,rgba(155,227,255,0),rgba(220,248,255,0.9),rgba(155,227,255,0),rgba(220,248,255,0.9),rgba(155,227,255,0));-webkit-mask:radial-gradient(circle,transparent 22%,#000 24%,#000 62%,transparent 64%);mask:radial-gradient(circle,transparent 22%,#000 24%,#000 62%,transparent 64%);filter:drop-shadow(0 0 8px #9be3ff);opacity:0;animation:icVortex 1.5s ease-in-out 0.35s forwards;';
+        vx.style.cssText = 'position:absolute;left:' + (tx - vs / 2) + 'px;top:' + (ty - vs / 2) + 'px;width:' + vs + 'px;height:' + vs + 'px;border-radius:50%;background:conic-gradient(from 0deg,rgba(155,227,255,0),rgba(220,248,255,0.9),rgba(155,227,255,0),rgba(220,248,255,0.9),rgba(155,227,255,0));-webkit-mask:radial-gradient(circle,transparent 22%,#000 24%,#000 62%,transparent 64%);mask:radial-gradient(circle,transparent 22%,#000 24%,#000 62%,transparent 64%);filter:drop-shadow(0 0 8px #9be3ff);opacity:0;animation:icVortex 1s ease-in-out 0.15s forwards;';
         box.appendChild(vx);
         setTimeout(() => {
           const tf = document.createElement('div');
           tf.style.cssText = 'position:absolute;inset:0;background:radial-gradient(circle at ' + tx + 'px ' + ty + 'px,rgba(255,255,255,0.95) 0%,rgba(155,227,255,0.6) 5%,rgba(0,0,0,0) 16%);animation:hxFlashIce 0.5s ease-out forwards;';
           box.appendChild(tf);
-        }, 1250);
+        }, 780);
         const fl = document.createElement('div');
         fl.style.cssText = 'position:absolute;inset:0;background:radial-gradient(circle at ' + (L + Wd / 2) + 'px ' + (T + Ht / 2) + 'px,rgba(255,255,255,0.95) 0%,rgba(155,227,255,0.55) 18%,rgba(120,200,255,0.15) 45%,rgba(0,0,0,0) 65%);animation:hxFlashIce 0.6s ease-out forwards;';
         box.appendChild(fl);
         { const qe = overlay || document.body; qe.style.animation = 'none'; void qe.offsetWidth; qe.style.animation = 'icQuake ' + 0.45 + 's linear'; setTimeout(() => { qe.style.animation = ''; }, 800); }
         try { fz.remove(); } catch (_) {}
-      }, HITS[2] + 1250);
+      }, HITS[2] + 520);
     };
     if (winner === 'atk' || winner === 'tie') freezeStaged(defArea, defSide);
     if (winner === 'def' || winner === 'tie') freezeStaged(atkArea, atkSide);
-    setTimeout(() => { box.style.transition = 'opacity 0.4s'; box.style.opacity = '0'; }, 4800);
-    setTimeout(() => box.remove(), 5300);
+    setTimeout(() => { box.style.transition = 'opacity 0.4s'; box.style.opacity = '0'; }, 3100);
+    setTimeout(() => box.remove(), 3550);
     // 隠したVS画面のカードは、VS画面が閉じたら（念のため最長12秒で）元に戻す
     const t0 = Date.now();
     const restore = () => {
@@ -7058,7 +7059,7 @@ export function doAiSecurityCheck(atk, atkIdx, callback, _remainingChecks, _chec
               renderAll();
               _fireSecurityBattleWin(atk, 'ai', sec, _afterOne);
             }, 'Win!!', '#00ff88');
-          });
+          }, { sub: 'セキュリティ突破された' });
         }
       } else if (sec.type === 'テイマー') {
         sec.summonedThisTurn = true;
@@ -9009,8 +9010,8 @@ function _vsBoardLayout(overlay, secCard, atkCard, mode) {
     defArea.style.transition = 'none';
     defArea.style.transform = 'translate(' + ddx + 'px,' + ddy + 'px)';
     void defArea.offsetWidth;
-    setTimeout(() => { defArea.style.transition = 'transform 0.45s cubic-bezier(.3,.7,.3,1)'; defArea.style.transform = ''; }, 250);
-    setTimeout(() => { defArea.style.transition = ''; }, 750);
+    setTimeout(() => { defArea.style.transition = 'transform 0.32s cubic-bezier(.3,.7,.3,1)'; defArea.style.transform = ''; }, 60);
+    setTimeout(() => { defArea.style.transition = ''; }, 420);
   }
   // アタックしているデジモンが、自分の場所から飛んでくる
   const atkSlot = _vsFindSlotEl(atkCard, atkSide);
@@ -9020,8 +9021,8 @@ function _vsBoardLayout(overlay, secCard, atkCard, mode) {
     atkArea.style.transition = 'none';
     atkArea.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(0.8)';
     void atkArea.offsetWidth;
-    setTimeout(() => { atkArea.style.transition = 'transform 0.45s cubic-bezier(.3,.7,.3,1)'; atkArea.style.transform = ''; }, 300);
-    setTimeout(() => { atkArea.style.transition = ''; }, 800);
+    setTimeout(() => { atkArea.style.transition = 'transform 0.32s cubic-bezier(.3,.7,.3,1)'; atkArea.style.transform = ''; }, 80);
+    setTimeout(() => { atkArea.style.transition = ''; }, 440);
   }
   // 12/17 ユーザー指定: バトルエリアのカードごと動いて見えるように、演出の間は元の場所のカード（アタックしているデジモン・
   // アタック/ブロックされた守る側のデジモン）を隠す。めくるだけ（アタックしているカードを出さない）ときは隠さない
@@ -9134,13 +9135,18 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
   try { _vsBoardLayout(overlay, secCard, atkCard, { clash: _isDigiCard && !vsOpts.revealOnly, revealOnly: !!vsOpts.revealOnly }); } catch (e) { console.error('[vsBoardLayout]', e); try { _vsDefaultLayout(overlay); } catch (_) {} }
   if (onOpen) onOpen();
 
-  setTimeout(() => { label.style.opacity = '1'; }, 100);
-  setTimeout(() => { atkImgEl.style.opacity = '1'; atkNameEl.style.opacity = '1'; atkDpEl.style.opacity = '1'; }, 300);
+  // 表示の時刻（12/26 テンポ改善。チュートリアル中は今までの長さ）。clash: ぶつかり始めるまで
+  const _vsTut = !!(window._tutorialRunner && window._tutorialRunner.active);
+  const VT = _vsTut ? { label: 100, atk: 300, flip: 700, name: 1100 }
+    : isDigimon ? { label: 40, atk: 40, flip: 40, name: 40, clash: 560 }
+    : { label: 40, atk: 60, flip: 200, name: 400, result: 650, close: _isDigiCard ? 1500 : 1900 };
+  setTimeout(() => { label.style.opacity = '1'; }, VT.label);
+  setTimeout(() => { atkImgEl.style.opacity = '1'; atkNameEl.style.opacity = '1'; atkDpEl.style.opacity = '1'; }, VT.atk);
   // ぶつかり合いだけのときは、守る側のカードはもう表向き（めくる演出は済んでいる）
   if (vsOpts.clashOnly) { imgEl.style.transition = 'none'; imgEl.style.opacity = '1'; imgEl.style.transform = 'rotateY(0deg)'; nameEl.style.opacity = '1'; typeEl.style.opacity = '1'; void imgEl.offsetWidth; imgEl.style.transition = ''; }
   else {
-  setTimeout(() => { imgEl.style.opacity = '1'; imgEl.style.transform = 'rotateY(0deg)'; }, 700);
-  setTimeout(() => { nameEl.style.opacity = '1'; typeEl.style.opacity = '1'; }, 1100);
+  setTimeout(() => { imgEl.style.opacity = '1'; imgEl.style.transform = 'rotateY(0deg)'; }, VT.flip);
+  setTimeout(() => { nameEl.style.opacity = '1'; typeEl.style.opacity = '1'; }, VT.name);
   }
 
   let resultText = '', resultColor = '';
@@ -9186,7 +9192,7 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
     const _d = _ice ? _cnt(secCard, _iD) : (parseInt(secCard.dp) || 0);
     const _winner = _a > _d ? 'atk' : _a < _d ? 'def' : 'tie';
     const _iceAtkSide = (bs.player.battleArea || []).includes(_iA) ? 'player' : (bs.ai.battleArea || []).includes(_iA) ? 'ai' : null;
-    if (_ice) setTimeout(() => _iceArmorVsFx(overlay, _vsAtkArea, _vsDefArea, _a, _d, _winner, _iceAtkSide), 1350);
+    if (_ice) setTimeout(() => _iceArmorVsFx(overlay, _vsAtkArea, _vsDefArea, _a, _d, _winner, _iceAtkSide), VT.clash);
     // 3回目の押し合いに入ったら callback（勝敗・消滅回避の判定）へ進む。VS画面は決着（_clashFinish）まで出したまま
     if (_clashPending) _clashForceClose();
     window._fxMoveHold = (window._fxMoveHold || 0) + 1;
@@ -9200,7 +9206,10 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
       atkReal: _realOf(atkCard), defReal: _realOf(secCard),
       // 相手の端末から届いたVS画面か（この端末はバトルを解決していない。【道連れ】の順番はここでは決めない。_michiVsHook）
       remote: _vsRemote,
-      close: () => { overlay.style.display = 'none'; _removeCountLabel(); if (_held) { _held = false; window._fxMoveHold = Math.max(0, (window._fxMoveHold || 1) - 1); } } };
+      close: () => {
+        // バトルに勝ったセキュリティのデジモンは、この位置からそのままトラッシュへ飛んでいく（showSecurityDigimonLeave）
+        try { if (!_p.defOnField) { const _r = imgEl.getBoundingClientRect(); window._clashSecRect = _r.width ? { name: secCard.name || '', rect: { left: _r.left, top: _r.top, width: _r.width, height: _r.height }, at: Date.now() } : null; } } catch (_) {}
+        overlay.style.display = 'none'; _removeCountLabel(); if (_held) { _held = false; window._fxMoveHold = Math.max(0, (window._fxMoveHold || 1) - 1); } } };
     // VS画面より先に決まっていた「はがれる」「下へ潜り込む」（守備側の端末で、VS画面が出る前に離れるときの効果を処理したとき）を反映
     if (Array.isArray(_clashEarlyNotes) && _clashEarlyNotes.length) {
       const _now = Date.now();
@@ -9210,10 +9219,10 @@ export function showSecurityCheck(secCard, atkCard, callback, customLabel, onOpe
       try {
         _p.ctrl = fxBattleClashBegin(document.getElementById('sec-vs-cards') || overlay, _vsAtkArea, _vsDefArea, _vsLabel, _winner, !!bs.isPlayerTurn, () => { callback && callback(); });
       } catch (e) { console.error('[clash]', e); if (_clashPending === _p) _clashPending = null; overlay.style.display = 'none'; _removeCountLabel(); callback && callback(); }
-    }, 1350);
+    }, VT.clash);
   } else {
-    setTimeout(() => { resultEl.innerText = resultText; resultEl.style.color = resultColor; resultEl.style.textShadow = `0 0 20px ${resultColor}`; resultEl.style.opacity = '1'; resultEl.style.transform = 'scale(1)'; }, 1500);
-    setTimeout(() => { overlay.style.display = 'none'; _removeCountLabel(); callback && callback(); }, 2800);
+    setTimeout(() => { resultEl.innerText = resultText; resultEl.style.color = resultColor; resultEl.style.textShadow = `0 0 20px ${resultColor}`; resultEl.style.opacity = '1'; resultEl.style.transform = 'scale(1)'; }, VT.result);
+    setTimeout(() => { overlay.style.display = 'none'; _removeCountLabel(); callback && callback(); }, VT.close);
   }
 }
 
@@ -9386,6 +9395,7 @@ function _clashFinish(textHint, cb, remoteInfo) {
   }
   // 相手の端末で決まった【道連れ】（こちらの画面の相手のカードには【道連れ】の情報が無いことがある）
   if (remoteInfo && remoteInfo.recoilName) p._forceRecoilName = remoteInfo.recoilName;
+  if (remoteInfo && remoteInfo.sub) p.resultSub = remoteInfo.sub;
   _clashPending = null;
   _closeRemoteConfirm();
   const hint = String(textHint || '');
@@ -9417,6 +9427,7 @@ function _clashFinish(textHint, cb, remoteInfo) {
   if (p.swap) out._swap = p.swap;
   if (p.swapInfo) out._swapInfo = p.swapInfo;
   if (p.subUnder) out._subUnder = p.subUnder;
+  if (p.resultSub) out._sub = p.resultSub;
   const end0 = () => {
     // VS画面の途中で誘発し、閉じるまで待たせていた効果（_deferUntilClashEnd）を、VS画面を閉じてから発揮する
     const _runs = _afterClashRuns.splice(0);
@@ -9428,6 +9439,7 @@ function _clashFinish(textHint, cb, remoteInfo) {
     // VS画面でトラッシュへ飛ばしたカードの「消滅演出を重ねない」印は、VS画面を閉じた時点から数え直す（決着の後にVS画面で
     // 【道連れ】の順番を選んで演出した分だけ時間が経ち、印が切れて消滅演出がもう一度出ていた。ピエモン BT2-080 台帳）
     try { if (Array.isArray(window._clashLosers)) { const _n = Date.now(); window._clashLosers.forEach((x) => { if (x) x.at = _n; }); } } catch (_) {}
+    window._clashSubShown = (p.resultSub && p.ctrl) ? { sub: String(p.resultSub), at: Date.now(), remote: !!remoteInfo } : null;
     try { p.close(); } catch (_) {} window._clashAt = Date.now(); cb && cb();
   };
   // 決着（LOSE が出た後）、VS画面を閉じる前に【道連れ】の順番を決める（_michiVsHook）
@@ -9438,10 +9450,12 @@ function _clashFinish(textHint, cb, remoteInfo) {
 if (typeof window !== 'undefined') window._clashFinish = (hint, cb, info) => _clashFinish(hint, cb, info);
 // 決着の演出を始めることを相手の画面にも伝える（相手の画面も同時に決着の演出を始める）。以前は決着の演出が
 // 終わってから勝敗の表示（fx_battleResult）を送っていたので、相手の画面ではこちらの演出が終わった後に始まっていた
-function _clashFinishSync(hint, cb) {
+// sub: 何が起きたか（「〜」が撃破された 等）。決着の WIN / LOSE の下に出す（この後の showBattleResult は表示を省く）
+function _clashFinishSync(hint, cb, sub) {
+  if (_clashPending && sub) _clashPending.resultSub = String(sub);
   if (_clashPending && _onlineMode && _sendCommand && !window._suppressFxSend) {
     const _rs = _clashRecoilSide(_clashPending);
-    try { _sendCommand({ type: 'fx_clashFinish', hint: String(hint || ''), recoilName: _rs ? (_clashPending[_rs].name || '') : '' }); } catch (_) {}
+    try { _sendCommand({ type: 'fx_clashFinish', hint: String(hint || ''), recoilName: _rs ? (_clashPending[_rs].name || '') : '', sub: String(sub || '') }); } catch (_) {}
   }
   _clashFinish(hint, cb);
 }
@@ -9449,12 +9463,16 @@ function _clashFinishSync(hint, cb) {
 // ----- バトル結果演出 -----
 
 export function showBattleResult(text, color, sub, callback, oppText, oppColor) {
-  // 効果音（js/audio.js）: 結果の文で分ける（勝ち／負け・両者消滅／回避）
-  try { const _rt = String(text || ''); const _rn = /Win|撃破|突破/.test(_rt) ? 'resultWin' : /Lost|両者/.test(_rt) ? 'resultLose' : /回避|ジャミング/.test(_rt) ? 'resultSave' : ''; if (_rn && window._sfx) window._sfx(_rn); } catch (_) {}
+  // 決着の演出の WIN / LOSE の下に同じ文を出し終えていれば、別の画面では出さずに次へ進む（12/26 テンポ改善）
+  const _ss = window._clashSubShown;
+  const _subDone = !_clashPending && !!_ss && !!sub && _ss.sub === String(sub) && Date.now() - _ss.at < 4000;
+  // 効果音（js/audio.js）: 結果の文で分ける（勝ち／負け・両者消滅／回避）。決着の前に鳴らし済みなら鳴らさない（相手から届いた分はここで鳴らす）
+  if (!_subDone || _ss.remote) try { const _rt = String(text || ''); const _rn = /Win|撃破|突破/.test(_rt) ? 'resultWin' : /Lost|両者/.test(_rt) ? 'resultLose' : /回避|ジャミング/.test(_rt) ? 'resultSave' : ''; if (_rn && window._sfx) window._sfx(_rn); } catch (_) {}
   _closeRemoteConfirm();
   // VS画面の押し合いが続いていれば、先に決着の演出を見せる
-  if (_clashPending) { _clashFinishSync(text, () => showBattleResult(text, color, sub, callback, oppText, oppColor)); return; }
+  if (_clashPending) { _clashFinishSync(text, () => showBattleResult(text, color, sub, callback, oppText, oppColor), sub); return; }
   if (_onlineMode && _sendCommand && !window._suppressFxSend) _sendCommand({ type: 'fx_battleResult', text: oppText || text, color: oppColor || color, sub });
+  if (_subDone) { window._clashSubShown = null; callback && callback(); return; }
   const overlay = document.getElementById('battle-result-overlay');
   if (!overlay) { callback && callback(); return; }
   const textEl = document.getElementById('battle-result-text');
@@ -9473,7 +9491,7 @@ export function showBattleResult(text, color, sub, callback, oppText, oppColor) 
     textEl.style.opacity = '0';
     overlay.style.background = 'rgba(0,0,0,0.35)';
     subEl.style.fontSize = '1.05rem'; subEl.style.color = '#fff'; subEl.style.opacity = '1';
-    setTimeout(() => { overlay.style.display = 'none'; subEl.style.fontSize = ''; subEl.style.color = ''; callback && callback(); }, 1000);
+    setTimeout(() => { overlay.style.display = 'none'; subEl.style.fontSize = ''; subEl.style.color = ''; callback && callback(); }, 700);
     return;
   }
   if (_win || _lose) {
@@ -9506,7 +9524,7 @@ function _secDigimonToZone(sec, owner, useOnlineFlag) {
 // ownerSide: セキュリティの持ち主（'ai'＝相手 / 'player'＝自分）。opts.remote: 相手から受信した演出（送り返さない）
 export function showSecurityDigimonLeave(sec, lost, toHand, ownerSide, callback, opts) {
   opts = opts || {};
-  if (_clashPending && _clashSideOf(sec)) { (opts.remote ? _clashFinish : _clashFinishSync)(lost ? '' : '回避', () => showSecurityDigimonLeave(sec, lost, toHand, ownerSide, callback, opts)); return; }
+  if (_clashPending && _clashSideOf(sec)) { (opts.remote ? _clashFinish : _clashFinishSync)(lost ? '' : '回避', () => showSecurityDigimonLeave(sec, lost, toHand, ownerSide, callback, opts), opts.remote ? undefined : opts.sub); return; }
   if (!opts.remote && _onlineMode && _sendCommand && !window._suppressFxSend) {
     _sendCommand({ type: 'fx_secDigimonLeave', cardName: sec.name || '', cardNo: sec.cardNo || '', cardImg: cardImg(sec) || '', lost: !!lost, toHand: !!toHand, ownerSide: ownerSide === 'ai' ? 'player' : 'ai' });
   }
@@ -9514,6 +9532,10 @@ export function showSecurityDigimonLeave(sec, lost, toHand, ownerSide, callback,
   // バトルのぶつかり合い演出で吹き飛ばしてトラッシュに送ったなら、LOSE と移動演出を重ねない
   if (lost && !toHand && consumeClashLoser(sec)) { callback && callback(); return; }
   const move = () => {
+    // 直前のぶつかり合いで見せていたカードなら、その場所からそのままトラッシュ（手札）へ飛んでいく（12/26 テンポ改善）
+    const _cr = window._clashSecRect; window._clashSecRect = null;
+    if (_cr && _cr.name === (sec.name || '') && Date.now() - _cr.at < 5000 && typeof window._fxSecDigimonFly === 'function'
+        && window._fxSecDigimonFly(sec, _cr.rect, ownerSide, toHand, callback)) return;
     if (typeof window._fxCardMove === 'function') window._fxCardMove(sec, pre + 'セキュリティ', pre + (toHand ? '手札' : 'トラッシュ'), callback);
     else callback && callback();
   };

@@ -1093,33 +1093,39 @@ function onRemoteCommand(cmd) {
         expireAiTurn();
         renderAll();
         if (m.showYourTurn) {
-          m.showYourTurn('相手のターン終了', '', '#555555', () => {
-            bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+          // 「相手のターン終了」と「自分のターン開始」は1回の表示にまとめる（12/26 テンポ改善）
+          m.showYourTurn('自分のターン開始', '相手のターン終了', '#00fbff', () => {
             if (window._battleGen !== _etGen) return;
-            m.showYourTurn('自分のターン開始', '', '#00fbff', () => {
-              if (window._battleGen !== _etGen) return;
-              const afterStart = () => {
-                bs._receivingTurn = false;
-                if (m.applyPermanentEffects) { m.applyPermanentEffects('player'); m.applyPermanentEffects('ai'); }
-                renderAll();
-                if (m.startPhase) setTimeout(() => m.startPhase('unsuspend'), 300);
-              };
-              if (m.checkTurnStartEffects) m.checkTurnStartEffects('player', afterStart);
-              else afterStart();
-            });
+            bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+            // 相手の端末のターンも切り替える（【自分のターン開始時】の効果等より先に届く）
+            sendCommand({ type: 'turnStarted' });
+            const afterStart = () => {
+              bs._receivingTurn = false;
+              if (m.applyPermanentEffects) { m.applyPermanentEffects('player'); m.applyPermanentEffects('ai'); }
+              renderAll();
+              if (m.startPhase) setTimeout(() => m.startPhase('unsuspend'), 100);
+            };
+            if (m.checkTurnStartEffects) m.checkTurnStartEffects('player', afterStart);
+            else afterStart();
           });
         }
       }));
       break;
     }
+    // 相手の端末で、相手のターンが始まった（こちらのターンの切り替え。battle-phase.js _armTurnPass）
+    case 'turnStarted': {
+      if (typeof window._oppTurnStartedNow === 'function') window._oppTurnStartedNow();
+      break;
+    }
     case 'phase': {
+      if (typeof window._oppTurnStartedNow === 'function') window._oppTurnStartedNow(); // 保険（turnStarted を受け取れなかった場合）
       const PHASE_NAMES = { unsuspend: { icon: '🔄', name: 'アクティブフェイズ' }, draw: { icon: '🃏', name: 'ドローフェイズ' }, breed: { icon: '🥚', name: '育成フェイズ' }, main: { icon: '⚡', name: 'メインフェイズ' } };
       const PHASE_COLORS = { unsuspend: '#00fbff', draw: '#00ff88', breed: '#ff9900', main: '#ff00fb' };
       const info = PHASE_NAMES[cmd.phase];
       // 相手の現在フェーズを記録してフェーズ表示に反映（自分の bs.phase は変えない）
       bs._oppPhase = cmd.phase;
       updatePhaseBadge();
-      if (info && m.showPhaseAnnounce) m.showPhaseAnnounce(`${info.icon} 相手: ${info.name}`, PHASE_COLORS[cmd.phase], () => {});
+      if (info && m.showPhaseAnnounce) m.showPhaseAnnounce(`${info.icon} 相手: ${info.name}`, PHASE_COLORS[cmd.phase], () => {}, { phase: cmd.phase });
       break;
     }
 
@@ -1592,7 +1598,7 @@ function onRemoteCommand(cmd) {
     case 'fx_clashFinish': {
       // 相手の端末で決着の演出が始まった → こちらのVS画面も同時に決着の演出を始める（終わるまで次の演出を待たせる）
       enqueueFx((done) => {
-        if (typeof window._clashFinish === 'function') { try { window._clashFinish(cmd.hint || '', done, { recoilName: cmd.recoilName || '' }); return; } catch (_) {} }
+        if (typeof window._clashFinish === 'function') { try { window._clashFinish(cmd.hint || '', done, { recoilName: cmd.recoilName || '', sub: cmd.sub || '' }); return; } catch (_) {} }
         done();
       });
       break;

@@ -2179,6 +2179,10 @@ export function consumeClashLoser(card) {
   return true;
 }
 const _CLASH_KW_LABEL = { evade: '【回避】', barrier: '【防壁】', armor_break: '【アーマー解除】', fragment: '【フラグメント】', separate: '【分離】', shield: '消滅しない！', jamming: 'ジャミング！', substitute: '身代わり！', scapegoat: '【スケープゴート】', indomitable: '【不屈】', recoil: '【道連れ】', to_hand: '手札へ', to_deck: 'デッキへ', to_security: 'セキュリティへ' };
+// ぶつかり合いの時刻（ミリ秒。12/26 テンポ改善で約半分に）。hit1〜3: ぶつかる時刻、hold: 3回目の押し合いの最低時間、
+// land: 吹き飛んだカードがトラッシュ等に着くまで、blow: 吹き飛びの演出の長さ。氷装の演出（battle-combat.js）も同じ時刻を使う
+const CLASH_T = { hit1: 200, start2: 380, hit2: 580, start3: 760, hit3: 1020, hold: 450, land: 800, blow: 1150 };
+if (typeof window !== 'undefined') window._CLASH_T = CLASH_T;
 export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk, onHold) {
   const noop = { finish: (o, cb) => { cb && cb(); }, close: () => {} };
   if (typeof document === 'undefined' || !stageEl || !atkEl || !defEl) { setTimeout(() => onHold && onHold(), 0); return noop; }
@@ -2277,19 +2281,20 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
   const label = (x, y, text, color) => el('position:absolute;left:' + x + 'px;top:' + y + 'px;white-space:nowrap;font-size:' + Math.min(30, W * 0.07) + 'px;font-weight:900;color:#fff;text-shadow:0 0 10px ' + color + ',0 0 22px ' + color + ',0 0 3px #000;animation:fcLabel 0.5s ease-out forwards;z-index:3;', text);
 
   const clashOnce = (at, power) => {
-    setTimeout(() => { setT(atkEl, AT(-16, -5), '0.16s ease-out'); setT(defEl, AT(16, 5), '0.16s ease-out'); }, at);
-    setTimeout(() => { setT(atkEl, AT(push, 7), '0.17s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -7), '0.17s cubic-bezier(.55,0,.9,.35)'); }, at + 170);
+    setTimeout(() => { setT(atkEl, AT(-16, -5), '0.09s ease-out'); setT(defEl, AT(16, 5), '0.09s ease-out'); }, at);
+    setTimeout(() => { setT(atkEl, AT(push, 7), '0.1s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -7), '0.1s cubic-bezier(.55,0,.9,.35)'); }, at + 95);
     setTimeout(() => {
       try { window._sfx && window._sfx('clashHit'); } catch (_) {} // 効果音: ぶつかる・火花（js/audio.js）
       flashAt(ix, iy, 0.6 + power * 0.25); sparks(55 + power * 35, 0.8 + power * 0.3); ringsAt(ix, iy, ['#ffffff', '#ffd84a'], 50 + power * 20); shake('fcShakeS', 260);
-      setT(atkEl, AT(-10, -2), '0.28s cubic-bezier(.2,.9,.3,1.3)'); setT(defEl, AT(10, 2), '0.28s cubic-bezier(.2,.9,.3,1.3)');
-    }, at + 340);
+      setT(atkEl, AT(-10, -2), '0.17s cubic-bezier(.2,.9,.3,1.3)'); setT(defEl, AT(10, 2), '0.17s cubic-bezier(.2,.9,.3,1.3)');
+    }, at + CLASH_T.hit1);
   };
   clashOnce(0, 0);
-  clashOnce(620, 1);
-  const T3 = 1300, MIN_HOLD = 1100;
-  setTimeout(() => { setT(atkEl, AT(-22, -7), '0.2s ease-out'); setT(defEl, AT(22, 7), '0.2s ease-out'); }, T3);
-  setTimeout(() => { setT(atkEl, AT(push, 5), '0.18s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -5), '0.18s cubic-bezier(.55,0,.9,.35)'); }, T3 + 210);
+  clashOnce(CLASH_T.start2, 1);
+  // DIM_AFTER: 決着しないまま（間に他の効果の処理が入った）と見なして、2枚を小さく・薄くするまで
+  const T3 = CLASH_T.start3, MIN_HOLD = CLASH_T.hold, DIM_AFTER = 1000;
+  setTimeout(() => { setT(atkEl, AT(-22, -7), '0.13s ease-out'); setT(defEl, AT(22, 7), '0.13s ease-out'); }, T3);
+  setTimeout(() => { setT(atkEl, AT(push, 5), '0.12s cubic-bezier(.55,0,.9,.35)'); setT(defEl, AT(-push, -5), '0.12s cubic-bezier(.55,0,.9,.35)'); }, T3 + 135);
   let glow = null, jitterTimer = null, holdStart = 0, pendingFinish = null, finished = false, _clashDimmed = false;
   setTimeout(() => {
     try { window._sfx && window._sfx('clashBig'); } catch (_) {} try { window._sfx && window._sfx('clashHold'); } catch (_) {} // 効果音: 3回目の大きな衝突・押し合いの火花
@@ -2300,7 +2305,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
       const u = Math.min(1, (performance.now() - holdStart) / MIN_HOLD);
       // 押し合いの最低時間を過ぎても決着しない＝間に他の効果の処理（確認・対象選び等）が入っている（12/6）:
       // 2枚を少し小さく・薄くし、火花と光を止めて、他の効果を見やすくする。決着に進むときに戻す（runFinish）
-      if (u >= 1 && !_clashDimmed && !finished) {
+      if (performance.now() - holdStart >= DIM_AFTER && !_clashDimmed && !finished) {
         _clashDimmed = true;
         holdSpark = false;
         const row = atkEl.parentElement;
@@ -2316,7 +2321,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     }, 50);
     try { onHold && onHold(); } catch (e) { console.error('[clash onHold]', e); }
     if (pendingFinish) { const pf = pendingFinish; pendingFinish = null; runFinish(pf.o, pf.cb); }
-  }, T3 + 390);
+  }, CLASH_T.hit3);
 
   // ---- 決着 ----
   const centerOf = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -2347,9 +2352,9 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     const info = dest === 'to_hand' ? ['🖐', '手札', '#4ad8ff', 'HAND!'] : dest === 'to_deck' ? ['🂠', 'デッキ', '#a8ff4a', 'DECK!'] : dest === 'to_security' ? ['🛡', 'セキュリティ', '#ffd84a', 'SECURITY!'] : ['🗑', 'トラッシュ', '#ff4d4d', 'TRASH!'];
     const { b, bx, by, vortex } = binAt(dir, info[0], info[1], info[2], area, dest);
     const fire = dest === 'trash' ? ['#ffffff', '#ffe27a', '#ff9a00', '#ff4d1f', '#ff2a2a'] : ['#ffffff', info[2], info[2], '#ffffff'];
-    // 効果音（js/audio.js）: 発射の「ドン」と風切り → 着弾（1.4秒）でトラッシュなら「スポッ」、ほかの場所は軽い音
+    // 効果音（js/audio.js）: 発射の「ドン」と風切り → 着弾（CLASH_T.land）でトラッシュなら「スポッ」、ほかの場所は軽い音
     try { window._sfx && window._sfx('blowLaunch'); } catch (_) {}
-    setTimeout(() => { try { window._sfx && window._sfx(dest === 'trash' ? 'trashIn' : 'flip'); } catch (_) {} }, dest === 'trash' ? 1280 : 1400);
+    setTimeout(() => { try { window._sfx && window._sfx(dest === 'trash' ? 'trashIn' : 'flip'); } catch (_) {} }, dest === 'trash' ? CLASH_T.land - 120 : CLASH_T.land);
     // 発射の爆発
     flashAt(cx0, cy0, 0.85, 'rgba(255,120,60,0.7)');
     ringsAt(cx0, cy0, ['#ffffff', fire[2]], 60);
@@ -2370,14 +2375,14 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     const im = area.querySelector('[id$="card-img"]');
     if (im) { im.style.transition = 'box-shadow 0.2s, filter 0.2s'; im.style.boxShadow = '0 0 30px ' + fire[3] + ',0 0 60px ' + fire[2]; im.style.filter = 'brightness(1.3) saturate(1.3)'; }
     // ① 大きくはね上がりながら高速回転
-    area.style.transition = 'transform 0.65s cubic-bezier(.12,.85,.3,1), opacity 0.65s';
-    area.style.transform = 'translate(' + (dir * W * 0.26) + 'px,' + (-H * 0.2) + 'px) rotate(' + (dir * 540) + 'deg) scale(0.85)';
+    area.style.transition = 'transform 0.36s cubic-bezier(.12,.85,.3,1), opacity 0.36s';
+    area.style.transform = 'translate(' + (dir * W * 0.26) + 'px,' + (-H * 0.2) + 'px) rotate(' + (dir * 360) + 'deg) scale(0.85)';
     // ② 渦へ急降下して吸い込まれる
     setTimeout(() => {
-      area.style.transition = 'transform 0.7s cubic-bezier(.65,0,.95,.55), opacity 0.7s';
-      area.style.transform = 'translate(' + (bx - cx0) + 'px,' + (by - cy0) + 'px) rotate(' + (dir * 1260) + 'deg) scale(0.1)';
+      area.style.transition = 'transform 0.42s cubic-bezier(.65,0,.95,.55), opacity 0.42s';
+      area.style.transform = 'translate(' + (bx - cx0) + 'px,' + (by - cy0) + 'px) rotate(' + (dir * 900) + 'deg) scale(0.1)';
       area.style.opacity = '0.3';
-    }, 700);
+    }, CLASH_T.land - 420);
     // ③ 着弾: 爆発・衝撃波・揺れ・「TRASH!」
     setTimeout(() => {
       trailOn = false;
@@ -2394,10 +2399,10 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
         setTimeout(() => sm.remove(), 1100);
       }
       const tl = el('position:absolute;left:' + bx + 'px;top:' + (by - 70) + 'px;white-space:nowrap;font-size:' + Math.min(30, W * 0.07) + 'px;font-weight:900;font-style:italic;color:#fff;text-shadow:0 0 10px ' + info[2] + ',0 0 24px ' + info[2] + ',0 0 3px #000;animation:fcLabel 0.45s ease-out forwards;z-index:3;', info[3]);
-      setTimeout(() => { vortex.style.transition = 'opacity 0.4s'; vortex.style.opacity = '0'; }, 500);
+      setTimeout(() => { vortex.style.transition = 'opacity 0.4s'; vortex.style.opacity = '0'; }, 300);
       void tl;
       after && after({ b, bx, by, cx0, cy0 });
-    }, 1400);
+    }, CLASH_T.land);
   };
   // 小さなカード（裏向き or 画像）を飛ばす（身代わり・進化元・リンク・セキュリティ）
   const miniCard = (x, y, img, border) => el('position:absolute;left:' + (x - 30) + 'px;top:' + (y - 42) + 'px;width:60px;height:84px;border-radius:5px;border:2px solid ' + border + ';box-shadow:0 0 14px ' + border + ';background:' + (img ? 'url(' + img + ') center/cover' : 'linear-gradient(135deg,#1b2a4a,#0b1020)') + ';z-index:2;transition:transform 0.5s cubic-bezier(.15,.8,.35,1),opacity 0.5s;',
@@ -2474,8 +2479,8 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
         setTimeout(() => { playOne(side, 'shield', area, dir); }, shieldAt);
         return shieldAt + 1800;
       }
-      case 'trash': blowTo(area, dir, 'trash'); return 2000;
-      case 'to_hand': case 'to_deck': case 'to_security': lbl(_CLASH_KW_LABEL[kind], '#4ad8ff'); blowTo(area, dir, kind); return 2000;
+      case 'trash': blowTo(area, dir, 'trash'); return CLASH_T.blow;
+      case 'to_hand': case 'to_deck': case 'to_security': lbl(_CLASH_KW_LABEL[kind], '#4ad8ff'); blowTo(area, dir, kind); return CLASH_T.blow;
       case 'indomitable': {
         lbl(_CLASH_KW_LABEL.indomitable, '#ff9a00');
         blowTo(area, dir, 'trash', ({ b, bx, by, cx0, cy0 }) => {
@@ -2498,7 +2503,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
             label(cx0, cy0 - 110, '復活！', '#ff9a00');
           }, 250);
         });
-        return 3000;
+        return CLASH_T.land + 1500;
       }
       case 'evade': {
         lbl(_CLASH_KW_LABEL.evade, '#00fbff');
@@ -2556,7 +2561,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
         }
         // ② はがれたカードが吹き飛ばされてトラッシュへ
         setTimeout(() => { peel.style.transition = ''; blowTo(peel, dir, 'trash'); }, 950);
-        return 950 + 2000;
+        return 950 + CLASH_T.blow;
       }
       case 'barrier': case 'fragment': case 'separate': case 'scapegoat': case 'substitute': {
         const colorOf = { barrier: '#ffd84a', scapegoat: '#ff8adf', substitute: '#ff8adf' };
@@ -2595,7 +2600,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
             gEl.style.transition = ''; blowTo(gEl, dir, 'trash');
           }, i * 220));
         }, hitAt);
-        return hitAt + ((curSubUnder && curSubUnder.to && (kind === 'scapegoat' || kind === 'substitute')) ? 3000 : 2000) + (imgs.length - 1) * 220;
+        return hitAt + ((curSubUnder && curSubUnder.to && (kind === 'scapegoat' || kind === 'substitute')) ? 3000 : CLASH_T.blow) + (imgs.length - 1) * 220;
       }
       case 'jamming':
       case 'shield': {
@@ -2647,7 +2652,7 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
         }
         const loserDir = -dir;
         const bxL = loserDir < 0 ? Math.max(56, W * 0.13) : Math.min(W - 56, W * 0.87), by = H - Math.max(80, H * 0.14);
-        const T0 = 1450; // 負けた側がトラッシュに着くまで（blowTo の着弾）
+        const T0 = CLASH_T.land + 50; // 負けた側がトラッシュに着くまで（blowTo の着弾）
         let aura = null, dim = null, big = null;
         // ①「【道連れ】」（画面中央に大きく）
         setTimeout(() => {
@@ -2770,10 +2775,15 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
           big.innerText = 'LOSE';
         }
         fx.appendChild(big);
-      }, Math.min(950, dur));
-      const total = Math.max(dur, 950) + 1300;
-      setTimeout(() => { alive = false; fx.style.transition = 'opacity 0.25s'; fx.style.opacity = '0'; }, total);
-      setTimeout(() => { fx.remove(); cb && cb(); }, total + 250);
+        // 何が起きたか（「〜」が撃破された 等）も、WIN / LOSE の下に一緒に出す（以前は演出の後に別の画面で出していた）
+        if (o._sub) {
+          const sb = el('position:absolute;left:50%;top:calc(42% + ' + Math.round(fs * 0.72 + 10) + 'px);width:92vw;text-align:center;font-size:clamp(0.9rem,3.6vw,1.15rem);font-weight:bold;color:#fff;text-shadow:0 0 4px #000,0 0 8px #000,0 0 14px #000;animation:fcLabel 0.35s ease-out forwards;z-index:4;');
+          sb.innerText = String(o._sub);
+        }
+      }, Math.min(450, dur));
+      const total = Math.max(dur, 700) + 650;
+      setTimeout(() => { alive = false; fx.style.transition = 'opacity 0.2s'; fx.style.opacity = '0'; }, total);
+      setTimeout(() => { fx.remove(); cb && cb(); }, total + 200);
     };
     // 押し合いは最低 MIN_HOLD は見せる
     const waited = performance.now() - holdStart;
@@ -2785,6 +2795,45 @@ export function fxBattleClashBegin(stageEl, atkEl, defEl, vsEl, winner, myIsAtk,
     close: () => { finished = true; alive = false; clearInterval(jitterTimer); try { fx.remove(); } catch (_) {} },
   };
 }
+
+// バトルに勝ったセキュリティのデジモンが、ぶつかり合いの場所からそのままトラッシュ（手札）へ飛んでいく（12/26）。
+// 以前は「セキュリティ → トラッシュ」の移動の画面（2.4秒）を別に出していた。from: 決着のときのカードの位置（getBoundingClientRect）
+// 出せないとき（位置や行き先が分からない）は false を返す（呼び元で従来の移動演出を出す）
+function _fxSecDigimonFly(card, from, side, toHand, callback) {
+  try {
+    if (typeof document === 'undefined' || !document.body || !from || !from.width) return false;
+    let to = null;
+    if (toHand) { const z = _boardZoneRect(side, 'hand'); if (z) to = [z.x, z.y]; }
+    else { const r = _boardTrashRect(side); if (r) to = [r.left + r.width / 2, r.top + r.height / 2]; }
+    if (!to) return false;
+    const col = toHand ? '#44dd88' : '#ff5566';
+    const src = cardImg(card);
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:' + from.left + 'px;top:' + from.top + 'px;width:' + from.width + 'px;height:' + from.height + 'px;border-radius:10px;overflow:hidden;border:2px solid ' + col + ';box-shadow:0 0 22px ' + col + ';background:#111;z-index:47600;pointer-events:none;box-sizing:border-box;';
+    if (src) { const im = document.createElement('img'); im.src = src; im.style.cssText = 'width:100%;height:100%;object-fit:cover;'; d.appendChild(im); }
+    else { d.innerText = (card && card.name) || ''; d.style.color = '#fff'; d.style.fontSize = '10px'; d.style.padding = '6px'; }
+    document.body.appendChild(d);
+    void d.offsetWidth;
+    const dx = to[0] - (from.left + from.width / 2), dy = to[1] - (from.top + from.height / 2);
+    d.style.transition = 'transform 0.45s cubic-bezier(.5,0,.8,.5), opacity 0.45s cubic-bezier(.8,0,1,.6)';
+    d.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + (dx < 0 ? -200 : 200) + 'deg) scale(0.2)';
+    d.style.opacity = '0.35';
+    setTimeout(() => {
+      d.remove();
+      try { window._sfx && window._sfx(toHand ? 'flip' : 'trashIn'); } catch (_) {}
+      // 行き先が光って、どこへ行ったかを小さく出す（次の処理は待たせない）
+      const g = document.createElement('div');
+      g.style.cssText = 'position:fixed;left:' + to[0] + 'px;top:' + to[1] + 'px;transform:translate(-50%,-50%);padding:3px 10px;white-space:nowrap;border-radius:999px;background:rgba(0,0,0,0.75);border:1px solid ' + col + ';box-shadow:0 0 20px ' + col + ';color:#fff;font-size:12px;font-weight:bold;z-index:47600;pointer-events:none;transition:opacity 0.3s;';
+      g.innerText = toHand ? '🖐 手札へ' : '🗑 トラッシュへ';
+      document.body.appendChild(g);
+      setTimeout(() => { g.style.opacity = '0'; }, 550);
+      setTimeout(() => g.remove(), 880);
+      callback && callback();
+    }, 460);
+    return true;
+  } catch (e) { console.error('[secDigimonFly]', e); return false; }
+}
+if (typeof window !== 'undefined') window._fxSecDigimonFly = _fxSecDigimonFly;
 
 // VS画面のカード枠を元に戻す（次の表示のため）
 export function fxBattleClashReset(atkEl, defEl, vsEl) {

@@ -672,9 +672,9 @@ const SFX = {
     nz(t, 'lowpass', 2500, 120, 0.7, 0.35, o, 0.7);
     crackle(t + 0.01, 1.0, 70, 1.8, o);
   },
-  // 押し合い: 低いうなり＋バチバチと鳴り続ける火花（約1.2秒）
+  // 押し合い: 低いうなり＋バチバチと鳴り続ける火花（約0.7秒。12/26 演出に合わせて短く）
   clashHold(t, o) {
-    const d = 1.2;
+    const d = 0.7;
     const g = envGain(t, 0.35, 0.08, 0.2, 0.75, d - 0.3, 0.3);
     const f = lp(t, 160, 160, 0, 1.5);
     const lfo = ctx.createOscillator(); lfo.frequency.value = 7; const lg = ctx.createGain(); lg.gain.value = 0.12;
@@ -683,7 +683,7 @@ const SFX = {
     // ジリジリ（高い帯域のこすれ）
     const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 5200; sf.Q.value = 0.6;
     chain([noiseSrc(t, d + 0.2), sf, envGain(t, 0.12, 0.05, 0.2, 0.7, d - 0.3, 0.25)], o);
-    crackle(t, d, 80, 1.4, o);
+    crackle(t, d, 50, 1.4, o);
   },
   // 負けたカードが吹き飛ばされる（発射の「ドン」と風切り）
   blowLaunch(t, o) {

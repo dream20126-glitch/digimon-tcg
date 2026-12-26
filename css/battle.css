@@ -310,6 +310,11 @@ html #battle-screen .h-card.h-zone-main { border-color: #ffd24a; box-shadow: 0 0
   opacity: 0;
 }
 
+/* アクティブ・ドローフェイズは小さく短く（背景を暗くしない。12/26） */
+#phase-announce-overlay.pa-mini { background: transparent !important; }
+#phase-announce-overlay.pa-mini #phase-announce-text { font-size: clamp(0.85rem, 3.4vw, 1.15rem) !important; letter-spacing: 2px !important; }
+#phase-announce-overlay.pa-mini .phase-highlight-bar { height: 34px; }
+
 /* ===== スキップ演出（フェードアップ） ===== */
 @keyframes skipFadeUp {
   0%   { opacity: 0; transform: translateY(20px); }

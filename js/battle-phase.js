@@ -95,6 +95,29 @@ export function setOnlineHandlers(online, myKey, handlers = {}) {
   _sendMemoryUpdate = handlers.sendMemoryUpdate || null;
 }
 
+// ===== 告知の長さ（12/26 テンポ改善） =====
+// チュートリアル中は、説明を読みながら進めるので今までの長さ・流れのまま
+function _isTut() { return !!(typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active); }
+function _yourTurnMs(text) {
+  if (_isTut()) return 1800;
+  if (/アタック/.test(text)) return 900;
+  if (/終了/.test(text)) return 700;
+  if (/移動/.test(text)) return 1000;
+  return 1200;
+}
+// フェイズ名の表示。アクティブ・ドローは小さく短く（mini）
+const PHASE_ANNOUNCE = { unsuspend: { ms: 600, mini: true }, draw: { ms: 500, mini: true }, breed: { ms: 700 }, main: { ms: 700 } };
+function _phaseAnnounceSpec(text, opts) {
+  if (_isTut()) return { ms: 1500 };
+  const p = opts && opts.phase && PHASE_ANNOUNCE[opts.phase];
+  if (p) return { ms: (opts && opts.ms) || p.ms, mini: !!p.mini };
+  if (/アタック/.test(text)) return { ms: 900 };
+  if (/移動/.test(text)) return { ms: 1000 };
+  return { ms: 1500 };
+}
+// 続けて表示したとき、前の表示のタイマーが後の表示を消さないようにする番号
+let _yourTurnTok = 0, _phaseAnnTok = 0;
+
 // ===== 演出: ターン開始オーバーレイ =====
 
 export function showYourTurn(text, sub, color, callback) {
@@ -112,6 +135,8 @@ export function showYourTurn(text, sub, color, callback) {
   const lineTop = document.getElementById('turn-line-top');
   const lineBottom = document.getElementById('turn-line-bottom');
 
+  const ms = _yourTurnMs(String(text || ''));
+  const animS = ms >= 1800 ? 1.5 : Math.max(0.5, (ms - 200) / 1000);
   let c = color || 'var(--main-cyan)';
   if (_onlineMode) {
     if (text.includes('自分のターン開始')) c = getMyTurnColor();
@@ -127,52 +152,65 @@ export function showYourTurn(text, sub, color, callback) {
 
   flashBg.style.background = c;
   flashBg.style.animation = 'none'; void flashBg.offsetWidth;
-  flashBg.style.animation = 'turnFlash 1.5s ease forwards';
+  flashBg.style.animation = 'turnFlash ' + animS + 's ease forwards';
 
   lineTop.style.background = `linear-gradient(90deg, transparent, ${c}, transparent)`;
   lineTop.style.animation = 'none'; void lineTop.offsetWidth;
-  lineTop.style.animation = 'turnLineExpand 1.5s ease forwards';
+  lineTop.style.animation = 'turnLineExpand ' + animS + 's ease forwards';
 
   lineBottom.style.background = `linear-gradient(90deg, transparent, ${c}, transparent)`;
   lineBottom.style.animation = 'none'; void lineBottom.offsetWidth;
-  lineBottom.style.animation = 'turnLineExpand 1.5s ease 0.1s forwards';
+  lineBottom.style.animation = 'turnLineExpand ' + animS + 's ease 0.1s forwards';
 
   overlay.style.display = 'flex';
+  const tok = ++_yourTurnTok;
   setTimeout(() => {
-    overlay.style.display = 'none';
+    if (tok === _yourTurnTok) overlay.style.display = 'none';
     if (bs._battleAborted) return;
     if (callback) callback();
-  }, 1800);
+  }, ms);
 }
 
 // ===== 演出: フェーズアナウンス =====
 
-export function showPhaseAnnounce(text, color, callback) {
+// opts.phase: フェイズ名（長さと大きさを PHASE_ANNOUNCE で決める）
+export function showPhaseAnnounce(text, color, callback, opts) {
   const overlay = document.getElementById('phase-announce-overlay');
   const textEl = document.getElementById('phase-announce-text');
   const bar = document.getElementById('phase-highlight-bar');
   const c = color || 'var(--main-cyan)';
 
+  const spec = _phaseAnnounceSpec(String(text || ''), opts);
+  const animS = spec.ms >= 1500 ? 1.4 : Math.max(0.4, (spec.ms - 50) / 1000);
+  overlay.classList.toggle('pa-mini', !!spec.mini);
   textEl.innerText = text;
   textEl.style.color = '#fff';
   textEl.style.textShadow = `0 0 20px ${c}`;
 
   bar.style.background = `linear-gradient(90deg, transparent, ${c}33, ${c}55, ${c}33, transparent)`;
   bar.style.animation = 'none'; void bar.offsetWidth;
-  bar.style.animation = 'phaseHighlight 1.4s ease forwards';
+  bar.style.animation = 'phaseHighlight ' + animS + 's ease forwards';
 
   textEl.style.animation = 'none'; void textEl.offsetWidth;
-  textEl.style.animation = 'phaseSlideIn 1.4s ease forwards';
+  textEl.style.animation = 'phaseSlideIn ' + animS + 's ease forwards';
 
   overlay.style.display = 'flex';
+  const tok = ++_phaseAnnTok;
   setTimeout(() => {
-    overlay.style.display = 'none';
+    if (tok === _phaseAnnTok) overlay.style.display = 'none';
     if (bs._battleAborted) return;
     if (callback) callback();
-  }, 1500);
+  }, spec.ms);
 }
 
 // ===== 演出: スキップアナウンス =====
+// 12/26: 「スキップ！」の表示はチュートリアル中だけ。ふだんは表示せずにすぐ次へ進む（_skipThen）
+function _skipThen(text, callback) {
+  if (_isTut()) { showSkipAnnounce(text, callback); return; }
+  setTimeout(() => { if (bs._battleAborted) return; callback && callback(); }, 0);
+}
+// フェイズの間の待ち（チュートリアル中は今までの長さ）
+const _gap = (normal, tutorial) => (_isTut() ? tutorial : normal);
 
 export function showSkipAnnounce(text, callback) {
   const overlay = document.getElementById('skip-announce-overlay');
@@ -318,7 +356,7 @@ export function showDrawEffect(card, isLv6Plus, callback, options) {
       };
       if (!options || !options.deferDismiss) dismiss();
       callback && callback(dismiss);
-    }, 1300);
+    }, (options && options.fast && !_isTut()) ? 800 : 1300);
   }
 }
 
@@ -348,9 +386,9 @@ export function getOppTurnColor() {
 
 // ===== プレイヤーターン開始 =====
 
-export function startPlayerTurn() {
+export function startPlayerTurn(sub) {
   bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
-  showYourTurn('自分のターン開始', '', '#00fbff', async () => {
+  showYourTurn('自分のターン開始', typeof sub === 'string' ? sub : '', '#00fbff', async () => {
     // チュートリアル: プレイヤーターンの AIスクリプト (block/select_target 意図セット)
     //   通算ターン番号 = 2 * bs.turn - 1 (プレイヤー N 回目 = 2N-1)
     const runner = window._tutorialRunner;
@@ -367,7 +405,7 @@ export function startPlayerTurn() {
       _hooks.applyPermanentEffects('player');
       _hooks.applyPermanentEffects('ai');
       renderAll();
-      setTimeout(() => startPhase('unsuspend'), 300);
+      setTimeout(() => startPhase('unsuspend'), _gap(100, 300));
     });
   });
 }
@@ -403,7 +441,7 @@ export function startFirstTurn() {
         if (initPhase === 'main' || initPhase === 'breed') bs.isFirstTurn = false;
         setTimeout(() => startPhase(initPhase), 300);
       } else {
-        setTimeout(() => startPhase('unsuspend'), 300);
+        setTimeout(() => startPhase('unsuspend'), _gap(100, 300));
       }
     });
   });
@@ -447,7 +485,9 @@ export async function startPhase(phase) {
     }
   } else {
     if (!info) { execPhase(phase); return; }
-    showPhaseAnnounce(`${info.icon} ${info.name}`, PHASE_COLORS[phase], () => execPhase(phase));
+    // 先攻1ターン目はドローが無いので、フェイズ名と一緒に知らせる（以前の「スキップ！」の代わり）
+    const _noDraw = phase === 'draw' && bs.isFirstTurn && bs.turn <= 1;
+    showPhaseAnnounce(`${info.icon} ${info.name}` + (_noDraw ? '（先攻1ターン目はドローなし）' : ''), PHASE_COLORS[phase], () => execPhase(phase), { phase, ms: _noDraw ? 1100 : 0 });
   }
 }
 
@@ -600,7 +640,7 @@ function execUnsuspend() {
       }
     };
     _fireOnActiveSeq(_onActiveCards, 0, () => {
-      setTimeout(() => startPhase('draw'), 500);
+      setTimeout(() => startPhase('draw'), _gap(200, 500));
     });
   } else {
     // レスト無しでもリセットは実行
@@ -610,9 +650,9 @@ function execUnsuspend() {
     // 前のターンに育成エリアへ登場したデジモンが、バトルエリアへ移動してもアタックできなかった）
     if (bs.player.ikusei) { bs.player.ikusei.summonedThisTurn = false; bs.player.ikusei._usedEffects = []; }
     renderAll();
-    showSkipAnnounce('🔄 アクティブフェイズ スキップ！', () => {
+    _skipThen('🔄 アクティブフェイズ スキップ！', () => {
       addLog('🔄 アクティブフェイズ スキップ');
-      setTimeout(() => startPhase('draw'), 300);
+      setTimeout(() => startPhase('draw'), _gap(50, 300));
     });
   }
 }
@@ -623,17 +663,17 @@ function execDraw() {
   // 先攻1ターン目はドローなし
   if (bs.isFirstTurn && bs.turn <= 1) {
     bs.isFirstTurn = false;
-    showSkipAnnounce('🃏 ドローフェイズ スキップ！（先攻1ターン目）', () => {
+    _skipThen('🃏 ドローフェイズ スキップ！（先攻1ターン目）', () => {
       addLog('🃏 先攻1ターン目：ドローなし');
-      setTimeout(() => startPhase('breed'), 300);
+      setTimeout(() => startPhase('breed'), _gap(50, 300));
     });
     return;
   }
 
   if (bs.player.deck.length > 0) {
     doDraw('player', 'ドロー', () => {
-      setTimeout(() => startPhase('breed'), 300);
-    });
+      setTimeout(() => startPhase('breed'), _gap(100, 300));
+    }, { fast: true });
   } else {
     _hooks.onDeckOut();
     return;
@@ -654,7 +694,7 @@ function execBreed() {
   const isTutorial = window._tutorialRunner && window._tutorialRunner.active;
   if (!canHatch && !canMove && !isTutorial) {
     addLog('🥚 育成フェイズ スキップ（' + (iku ? '育成エリアのデジモンが Lv.3 未満で移動できない' : 'デジタマなし') + '）');
-    setTimeout(() => startPhase('main'), 300);
+    setTimeout(() => startPhase('main'), _gap(100, 300));
     return;
   }
 
@@ -690,11 +730,13 @@ export function exitBreedPhase() {
 export function breedActionDone() {
   renderAll();
   exitBreedPhase();
-  setTimeout(() => startPhase('main'), 600);
+  setTimeout(() => startPhase('main'), _gap(150, 600));
 }
 
 export function skipBreedPhase() {
-  showSkipAnnounce('🥚 育成フェイズ スキップ！', () => {
+  // 続けて押されても1回だけ進む（表示を挟まずにボタンを消すので、2回目は押せない）
+  if (!_isTut()) exitBreedPhase();
+  _skipThen('🥚 育成フェイズ スキップ！', () => {
     addLog('🥚 育成フェイズをスキップ');
     breedActionDone();
   });
@@ -724,6 +766,28 @@ function execMain() {
   });
   // プレイヤーの操作を待つ（登場/進化/アタック/ターン終了）
 }
+
+// ----- オンライン: ターンを渡した側の切り替え -----
+// 「自分のターン終了」と「相手のターン」を1回の表示にまとめた（12/26）ので、表示の終わりではなく、相手の端末でターンが始まったとき
+// （turnStarted）に isPlayerTurn を切り替える。相手の「相手のターン終了時」の効果の間は、まだこちらのターンとして扱う。
+// 知らせが届かないとき（相手が読み込み直した・古い版）は、今までと同じ 1.8 秒で切り替える
+let _turnPassFn = null;
+function _armTurnPass() {
+  const gen = window._battleGen;
+  const fn = () => {
+    if (_turnPassFn !== fn) return;
+    _turnPassFn = null;
+    if (bs._battleAborted || window._battleGen !== gen) return;
+    bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
+    // ターン中アタック回数のリセット
+    bs._currentTurnAttackCount = 0;
+    bs._evolveCountThisTurn = 0;
+  };
+  _turnPassFn = fn;
+  setTimeout(fn, 1800);
+}
+// 相手の端末から「ターンを始めた」と届いた（battle-online.js turnStarted / phase）
+if (typeof window !== 'undefined') window._oppTurnStartedNow = () => { if (_turnPassFn) _turnPassFn(); };
 
 // ===== 手動ターン終了 =====
 
@@ -770,6 +834,9 @@ export function onEndTurn() {
     bs._endingTurn = true;
     bs.memory = -3;
     updateMemGauge();
+    // 相手の端末にも先に知らせる（ターン終了時の効果の間に相手から返ってくる memory_update が、終了前の値に戻してしまい、
+    // 相手のターンがメモリーマイナスで始まることがあった）
+    if (_sendMemoryUpdate) _sendMemoryUpdate();
     // 相手の端末で処理中の効果（消滅時効果等）が全て終わってから、ターン終了の処理に進む
     const _waitIdle = (cb) => (window._waitRemoteIdle ? window._waitRemoteIdle(cb) : cb());
     // 【自分のターン終了時】効果（≪急襲≫「自分のターン終了時、このデジモンでアタックできる」等）を
@@ -804,14 +871,9 @@ export function onEndTurn() {
       }
     });
     renderAll();
-    showYourTurn('自分のターン終了', '', '#555555', () => {
-      bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
-      // ターン中アタック回数のリセット
-      bs._currentTurnAttackCount = 0;
-      bs._evolveCountThisTurn = 0;
-      showYourTurn('相手のターン', '🎮 相手の操作を待っています...', '#ff00fb', () => {
-        addLog('⏳ 相手のターン（操作待ち）');
-      });
+    _armTurnPass();
+    showYourTurn('相手のターン', '自分のターン終了 ▶ 🎮 相手の操作待ち', '#ff00fb', () => {
+      addLog('⏳ 相手のターン（操作待ち）');
     });
     }))));
     return;
@@ -844,10 +906,13 @@ export function onEndTurn() {
     _hooks.expireBuffs('dur_next_own_turn', null, 'player');
     _hooks.expireBuffs('permanent', 'player');
     renderAll();
-    showYourTurn('自分のターン終了', '', '#555555', () => {
+    const _toAi = () => {
+      if (bs._battleAborted) return;
       bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
-      setTimeout(() => aiTurn(), 500);
-    });
+      setTimeout(() => aiTurn(), _gap(100, 500));
+    };
+    // 「自分のターン終了」はすぐ後の「相手のターン開始」とまとめる（12/26。チュートリアル中は今までどおり別々に出す）
+    if (_isTut()) showYourTurn('自分のターン終了', '', '#555555', _toAi); else _toAi();
   });
 }
 
@@ -1056,7 +1121,7 @@ export function checkAutoTurnEnd() {
       bs.memory = -over;
       applyTurnEndMemoryShift();
       updateMemGauge();
-      setTimeout(() => aiTurn(), 500);
+      setTimeout(() => aiTurn(), _gap(100, 500));
     }
   }));
   }));
@@ -1153,15 +1218,15 @@ function aiPhaseUnsuspend() {
         bs._onActivePhase = 'unsuspend';
         te('on_active', cards[idx], 'ai', null, () => { delete bs._onActivePhase; _fireOnActiveSeq(cards, idx + 1, done); });
       };
-      _fireOnActiveSeq(_onActiveCards, 0, () => setTimeout(() => aiPhaseDraw(), 500));
-    });
+      _fireOnActiveSeq(_onActiveCards, 0, () => setTimeout(() => aiPhaseDraw(), _gap(200, 500)));
+    }, { phase: 'unsuspend' });
   } else {
     renderAll();
-    showSkipAnnounce('🔄 アクティブフェイズ スキップ！', () => {
+    _skipThen('🔄 アクティブフェイズ スキップ！', () => {
       bs.ai.battleArea.forEach(c => { if (c) { c.summonedThisTurn = false; c._usedEffects = []; } });
       (bs.ai.tamerArea || []).forEach(c => { if (c) { c._usedEffects = []; c.summonedThisTurn = false; } });
       if (bs.ai.ikusei) { bs.ai.ikusei._usedEffects = []; bs.ai.ikusei.summonedThisTurn = false; }
-      setTimeout(() => aiPhaseDraw(), 300);
+      setTimeout(() => aiPhaseDraw(), _gap(50, 300));
     });
   }
 }
@@ -1173,8 +1238,8 @@ function aiPhaseDraw() {
   // 先攻プレイヤーの最初のターンはドローしない（公式ルール）
   if (bs._aiSkipFirstDraw) {
     bs._aiSkipFirstDraw = false;
-    showSkipAnnounce('🃏 ドローフェイズ スキップ！（先攻1ターン目）', () => {
-      setTimeout(() => aiPhaseBreed(), 300);
+    _skipThen('🃏 ドローフェイズ スキップ！（先攻1ターン目）', () => {
+      setTimeout(() => aiPhaseBreed(), _gap(50, 300));
     });
     return;
   }
@@ -1184,8 +1249,8 @@ function aiPhaseDraw() {
     showPhaseAnnounce('🃏 ドローフェイズ', '#00ff88', () => {
       addLog('🤖 AIがドロー');
       renderAll();
-      setTimeout(() => aiPhaseBreed(), 500);
-    });
+      setTimeout(() => aiPhaseBreed(), _gap(200, 500));
+    }, { phase: 'draw' });
   } else {
     addLog('⚠ AIのデッキ切れ！');
     // デッキが0枚でドローできない → 相手（AI）の敗北（公式ルール）
@@ -1246,8 +1311,8 @@ function aiPhaseBreed() {
         });
       });
     } else {
-      showSkipAnnounce('🥚 育成フェイズ スキップ！', () => {
-        setTimeout(() => aiPhaseMain(), 300);
+      _skipThen('🥚 育成フェイズ スキップ！', () => {
+        setTimeout(() => aiPhaseMain(), _gap(50, 300));
       });
     }
     return;
@@ -1276,10 +1341,10 @@ function aiPhaseBreed() {
       // プレイヤーの移動と同じく、移動後の継続効果を計算してから【移動時】へ
       try { _applyPermanent(bs, 'ai', { bs, side: 'ai' }); } catch (_) {}
       _hooks.checkAndTriggerEffect(moved, '【移動時】', () => {
-        setTimeout(() => aiPhaseMain(), 500);
+        setTimeout(() => aiPhaseMain(), _gap(200, 500));
       }, 'ai');
       });
-    });
+    }, { phase: 'breed' });
   }
   // 育成エリアが空でデジタマあり → 孵化
   else if (!bs.ai.ikusei && bs.ai.tamaDeck && bs.ai.tamaDeck.length > 0) {
@@ -1288,13 +1353,13 @@ function aiPhaseBreed() {
     showPhaseAnnounce('🥚 育成フェイズ', '#ff9900', () => {
       addLog('🤖 AIがデジタマを孵化！');
       renderAll();
-      setTimeout(() => aiPhaseMain(), 500);
-    });
+      setTimeout(() => aiPhaseMain(), _gap(300, 500));
+    }, { phase: 'breed' });
   }
   // スキップ
   else {
-    showSkipAnnounce('🥚 育成フェイズ スキップ！', () => {
-      setTimeout(() => aiPhaseMain(), 300);
+    _skipThen('🥚 育成フェイズ スキップ！', () => {
+      setTimeout(() => aiPhaseMain(), _gap(50, 300));
     });
   }
 }
@@ -1350,7 +1415,7 @@ function aiPhaseMain() {
         });
       });
     });
-  });
+  }, { phase: 'main' });
 }
 
 // ----- AI ターン終了 -----
@@ -1417,13 +1482,16 @@ async function endAiTurn() {
   applyTurnEndMemoryShift();
   updateMemGauge();
 
-  showYourTurn('相手のターン終了', '', '#555555', () => {
+  // 「相手のターン終了」は「自分のターン開始」とまとめて1回で出す（12/26。チュートリアル中は今までどおり別々）
+  const _toPlayer = () => {
+    if (bs._battleAborted) return;
     bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
     // ターン中アタック回数のリセット
     bs._currentTurnAttackCount = 0;
     bs._evolveCountThisTurn = 0;
-    startPlayerTurn();
-  });
+    startPlayerTurn(_isTut() ? '' : '相手のターン終了');
+  };
+  if (_isTut()) showYourTurn('相手のターン終了', '', '#555555', _toPlayer); else _toPlayer();
 }
 
 // ===== エクスポート: フェーズ定数 =====

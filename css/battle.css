@@ -191,6 +191,18 @@
   background: rgba(0, 0, 0, 0.85); color: #ffaa00;
   font-size: 8px; font-weight: bold; padding: 1px 3px; border-radius: 2px;
 }
+/* ［手札］【メイン】を今使えるカード（BT27-050 等）: 枠を光らせ、下端に「⚡ 効果」ボタン。手札を小さくしている間はボタンを隠す */
+html #battle-screen .h-card.h-zone-main { border-color: #ffd24a; box-shadow: 0 0 10px rgba(255, 210, 74, 0.85); }
+.h-zone-btn {
+  position: absolute; left: 2px; right: 2px; bottom: 2px; height: 24px; padding: 0;
+  background: rgba(120, 70, 0, 0.94); color: #ffe9a8; border: 1px solid #ffd24a; border-radius: 4px;
+  font-size: 11px; font-weight: bold; line-height: 1; white-space: nowrap; cursor: pointer;
+}
+.h-zone-btn:hover { background: #b87400; color: #fff; }
+#battle-screen.pc-hand:not(.hand-open) .h-zone-btn { display: none; }
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #battle-screen:not(.hand-open) .h-zone-btn { display: none; }
+}
 
 .phase-bar {
   display: flex; align-items: center; justify-content: space-between;

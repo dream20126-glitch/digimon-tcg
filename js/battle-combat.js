@@ -8286,14 +8286,16 @@ function _aiPlayAutoBody(callback) {
     return;
   }
 
-  // ③' ［トラッシュ］【メイン】（ゾンビプルートモン BT26-079「このカードを支払うコスト-4で登場させる」等）。
+  // ③' ［トラッシュ］【メイン】（ゾンビプルートモン BT26-079「このカードを支払うコスト-4で登場させる」等）と
+  // ［手札］【メイン】（モナークリザモン BT27-050「〜そのデジモンをこのカードに進化させる」等）。
   // 使える効果があり、支払うメモリーが足りるなら使う（同じカードはこのターン1回だけ試す＝無限ループ防止）
-  const zoneMain = (window._getUsableZoneMainEffects ? window._getUsableZoneMainEffects('ai', 'trash') : [])
+  const zoneMain = (window._getUsableZoneMainEffects ? ['trash', 'hand'] : [])
+    .flatMap(zone => window._getUsableZoneMainEffects('ai', zone).map(z => Object.assign({ zone }, z)))
     .find(z => z && z.card && z.payCost <= aiAvailableMemory(z.card) && z.card._aiZoneMainTurn !== bs.turn);
   if (zoneMain && window._activateZoneMainEffect) {
     zoneMain.card._aiZoneMainTurn = bs.turn;
-    addLog('🤖 AIがトラッシュの「' + zoneMain.card.name + '」の効果を使用！');
-    window._activateZoneMainEffect(zoneMain.card, 'ai', 'trash', () => {
+    addLog('🤖 AIが' + (zoneMain.zone === 'hand' ? '手札' : 'トラッシュ') + 'の「' + zoneMain.card.name + '」の効果を使用！');
+    window._activateZoneMainEffect(zoneMain.card, 'ai', zoneMain.zone, () => {
       _hooks.applyPermanentEffects('ai');
       renderAll(true);
       if (bs.memory > 0) { setTimeout(() => callback(), 500); return; }

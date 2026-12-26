@@ -19709,6 +19709,18 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
       const who = /^own_security/.test(tg) ? bs[side] : bs[side === 'player' ? 'ai' : 'player'];
       if (who && (who.security || []).length < want) return true;
     }
+    // 「〜を自分の『ゲッコーモン』の進化元の下に置くことで」で、置き先のデジモンがいない（モナークリザモン BT27-050。
+    // ゲッコーモンがいなくても［手札］【メイン】のボタンが出ていた）。置き先の決め方は支払い（place_under_digimon）と同じ
+    if (c.action === 'place_under_digimon' && c.condition && bs && bs[side]
+        && !(Array.isArray(c.alt_actions) && c.alt_actions.length > 0)) {
+      const m = String(c.target || '').match(/^(own_digimon|own|target_other_own|other_own)(?::\d+)?$/);
+      if (m) {
+        const conds = [];
+        try { conds.push(...parseRecipeCondition(c.condition)); if (c.when) conds.push(...parseRecipeCondition(c.when)); } catch (_) {}
+        const notSelf = /other_own/.test(m[1]) || c.from === 'self_card';
+        if (conds.length > 0 && !(bs[side].battleArea || []).some(x => x && !(notSelf && x === carrier) && checkConditions(conds, x, bs, side))) return true;
+      }
+    }
     // 「（レスト状態の他の）デジモンN体をデッキに戻すことで」で、戻せるデジモンが足りない（ロゼモン：バーストモード
     // BT26-050。発動しますか？を出してからコストを払えないで終わっていた）
     if (c.action === 'return_deck' && !c.from) {
@@ -30327,7 +30339,9 @@ export function cardHasKeyword(card, keywordCode) {
 // ===== ゾーンにあるカードの起動効果（［トラッシュ］【メイン】等） =====
 // ゾンビプルートモン BT26-079「［トラッシュ］【メイン】自分の手札が5枚以下なら、このカードを支払うコスト-4で
 // 登場させる」。自分のメインフェイズ中にトラッシュ一覧の「効果を使う」ボタンから発揮する（ユーザー決定事項）。
-// 発揮元（ctx.card）はトラッシュのカード自身
+// ［手札］【メイン】（モナークリザモン BT27-050「自分のトラッシュから「アルマリザモン」1枚を自分の「ゲッコーモン」の進化元の
+// 下に置くことで、そのデジモンをこのカードに〜進化させる」）は、手札のカードの「⚡ 効果」ボタンから発揮する。
+// 発揮元（ctx.card）はトラッシュ／手札のカード自身
 function _zoneMainSteps(card, zone) {
   return _withZoneScope(zone, () => getRecipeForTrigger(card, 'main'));
 }
@@ -30339,8 +30353,18 @@ export function canUseZoneMainEffect(card, side, bs, zone) {
   try { return !!recipeWillExecuteAnything(steps, { card, bs, side, block: null, _sourceCard: card }); }
   catch (_) { return false; }
 }
+// card の【メイン】ゾーン効果が、効果エンジン側で「効果を発動しますか？」の確認を出すか（_mainEffectConfirmsInEngine のゾーン版。
+// 画面側の確認と二重にならないように見る）
+export function zoneMainConfirmsInEngine(card, zone) {
+  try {
+    const steps = _zoneMainSteps(card, zone);
+    return Array.isArray(steps) && steps.some(s => s && (s.optional === true || (Array.isArray(s.cost) && s.cost.length > 0)))
+      && !_isInlineCostConfirmRecipe(steps);
+  } catch (_) { return false; }
+}
 // side の zone のうち【メイン】ゾーン効果が使えるカード一覧 [{ card, payCost }]。
-// payCost は「このカードを登場させる」(summon_appear self_card) で支払うメモリー（CPU の判断用。他は0）
+// payCost は「このカードを登場させる」(summon_appear self_card)／「このカードに進化させる」(evolve_into self_card) で
+// 支払うメモリー（CPU の判断用。他は0）
 export function getUsableZoneMainEffects(bs, side, zone) {
   const p = bs && bs[side];
   if (!p || !Array.isArray(p[zone])) return [];
@@ -30349,6 +30373,10 @@ export function getUsableZoneMainEffects(bs, side, zone) {
     if (!card || !_cardHasZoneSteps(card, zone) || !canUseZoneMainEffect(card, side, bs, zone)) return;
     let payCost = 0;
     (_zoneMainSteps(card, zone) || []).forEach((s) => {
+      if (s && s.action === 'evolve' && s.evolve_into === 'self_card' && !s.cost_free) {
+        payCost += Math.max(0, (parseInt(card.evolveCost, 10) || 0) + (parseInt(s.value, 10) || 0));
+        return;
+      }
       if (!s || !/^summon/.test(String(s.action || '')) || (s.target !== 'self_card' && s.target !== 'self')) return;
       if (s.cost_free || (Array.isArray(s.options) && s.options.includes('ignore_cost'))) return;
       payCost += Math.max(0, _cardPlayCostOf(card) + _effectPlayCostDelta(s, { card, bs, side }));

@@ -8,7 +8,7 @@
 import { bs, MEM_MIN, MEM_MAX } from './battle-state.js';
 import { updateScrollArrows, addLog, showConfirm } from './battle-ui.js';
 import { getCardImageUrl, getGoogleDriveDirectLink } from './cards.js';
-import { isTargetSelecting, hasRecipeTrigger, hasOwnMainEffect, mainEffectButtonState, evoSourceEffectLabel, hasTrainingKeyword, showHandSelection, canUseZoneMainEffect, placedOptionMainUsable } from './effect-engine.js';
+import { isTargetSelecting, hasRecipeTrigger, hasOwnMainEffect, mainEffectButtonState, evoSourceEffectLabel, hasTrainingKeyword, showHandSelection, canUseZoneMainEffect, zoneMainConfirmsInEngine, placedOptionMainUsable } from './effect-engine.js';
 
 // ===== カード画像ヘルパー =====
 export const cardBackUrl = getGoogleDriveDirectLink('https://drive.google.com/file/d/1NKWqHuWnKpBbfMY9OPPpuYDtJcsVy9i9/view');
@@ -1582,6 +1582,19 @@ export function renderHand() {
       : `<div style="font-size:8px;color:#aaa;padding:4px;height:100%;display:flex;align-items:center;justify-content:center;">${c.name}</div>`)
       + `<div class="h-cost">${costLabel}</div>`;
 
+    // ［手札］【メイン】（モナークリザモン BT27-050 等）: 自分のメインフェイズ中に今使えるなら「⚡ 効果」ボタンを出す
+    // （手札を小さくしている間はボタンを隠し、枠だけ光らせる。css/battle.css の .h-zone-main）
+    if (bs.phase === 'main' && bs.isPlayerTurn && canUseZoneMainEffect(c, 'player', bs, 'hand')) {
+      el.classList.add('h-zone-main');
+      const zb = document.createElement('button');
+      zb.className = 'h-zone-btn';
+      zb.innerText = '⚡ 効果';
+      // ボタンを押したときは、カードのドラッグ・選択を始めない
+      ['mousedown', 'touchstart'].forEach(ev => zb.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
+      zb.onclick = ((card) => e => { e.stopPropagation(); window.useHandZoneEffect(card); })(c);
+      el.appendChild(zb);
+    }
+
     // ドラッグ＆ドロップ + タップ
     let _dragDone = false;
     el.onclick = ((card, idx) => e => {
@@ -2434,7 +2447,7 @@ function _placeBattleTools() {
   // PC（マウス）の手札は右下に縮める（チュートリアル中は従来の形）
   { const sc = document.getElementById('battle-screen'); if (sc) { sc.classList.toggle('pc-hand', !tut && _isPcHand()); _placePcMiniHand(sc); } }
   // 設定メニューの一番下に版（スマホで新しい版が読み込まれているかの確認用）
-  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/17-2'; m.appendChild(v); } }
+  { const m = document.getElementById('battle-settings-menu'); if (m && !document.getElementById('_bver')) { const v = document.createElement('div'); v.id = '_bver'; v.style.cssText = 'font-size:9px;color:#667;text-align:right;padding:4px 6px 0;'; v.textContent = 'ver 12/26-1'; m.appendChild(v); } }
   const gear = document.getElementById('turn-settings-btn');
   if (gear) gear.style.display = tut ? 'none' : '';
 }
@@ -2706,18 +2719,35 @@ window.useTrashZoneEffect = function(idx) {
   if (!canUseZoneMainEffect(card, 'player', bs, 'trash')) return;
   const modal = document.getElementById('trash-modal');
   if (modal) modal.style.display = 'none';
+  _useZoneMainEffect(card, 'trash', 'トラッシュ');
+};
+
+// 手札のカードの［手札］【メイン】効果を使う（手札の「⚡ 効果」ボタン）
+window.useHandZoneEffect = function(card) {
+  if (!card || bs.phase !== 'main' || !bs.isPlayerTurn || isTargetSelecting()) return;
+  // 他の効果の処理中・アタック中は使えない
+  if (window._isEffectProcessing && window._isEffectProcessing()) return;
+  if (window._isAttackInProgress && window._isAttackInProgress()) return;
+  if (!canUseZoneMainEffect(card, 'player', bs, 'hand')) return;
+  if (window.closeBCD) window.closeBCD();
+  _useZoneMainEffect(card, 'hand', '手札');
+};
+
+// ゾーン（トラッシュ／手札）にあるカードの【メイン】効果を確認して発揮する
+function _useZoneMainEffect(card, zone, zoneLabel) {
   const overlay = document.getElementById('effect-confirm-overlay');
   const run = () => {
     if (!window._activateZoneMainEffect) { renderAll(); return; }
-    window._activateZoneMainEffect(card, 'player', 'trash', () => {
+    window._activateZoneMainEffect(card, 'player', zone, () => {
       renderAll();
       // 効果で支払ったコストでメモリーが相手側へ移ったらターン終了
       if (bs.memory < 0) bs._pendingTurnEnd = true;
       if (window._checkPendingTurnEndOnly) window._checkPendingTurnEndOnly();
     });
   };
-  if (!overlay) { run(); return; }
-  document.getElementById('effect-confirm-name').innerText = card.name + '（トラッシュ）';
+  // 任意の効果・コスト持ちの効果は効果エンジンが「発動しますか？」を確認するので、ここでは確認しない（確認が2回出る）
+  if (!overlay || zoneMainConfirmsInEngine(card, zone)) { run(); return; }
+  document.getElementById('effect-confirm-name').innerText = card.name + '（' + zoneLabel + '）';
   window._setConfirmImg(card);
   document.getElementById('effect-confirm-text').innerText = card.effect || '';
   overlay.style.display = 'flex';
@@ -2726,7 +2756,7 @@ window.useTrashZoneEffect = function(idx) {
     if (!yes) { renderAll(); return; }
     run();
   };
-};
+}
 
 // トラッシュカード選択
 window.selectTrashCard = function(side, idx) {

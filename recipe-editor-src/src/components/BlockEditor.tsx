@@ -4156,8 +4156,9 @@ const DISCARD_TRIGGER_FROM_OPTIONS = [
   // デッキ（上から破棄等）・セキュリティからの破棄は ⚠ エンジン未対応（破棄されたときのトリガーを誘発していない）
   { code: 'deck', label: 'デッキ' },
   { code: 'security', label: 'セキュリティ' },
+  { code: 'trash', label: 'トラッシュ' },
 ];
-const DISCARD_TRIGGER_FROM_UNIMPLEMENTED = new Set(['deck', 'security']);
+const DISCARD_TRIGGER_FROM_UNIMPLEMENTED = new Set(['deck', 'security', 'trash']);
 
 // ===== 「破棄」トリガーの発動主体（誰の・どこから・種類。12/8 ユーザー指定）=====
 // 保存の形は今までどおり（subject / subject の配列＝OR / trigger_from）。画面だけ「誰の」「どこから」「種類」に分けて見せる。
@@ -4167,19 +4168,20 @@ const DISCARD_WHO_OPTIONS = [{ code: 'self', label: 'このカード' }, { code:
 const DISCARD_ZONE_OPTIONS = [
   { code: 'hand', label: '手札' }, { code: 'battle_area', label: 'バトルエリア' }, { code: 'evo_source', label: '進化元' },
   { code: 'tamer', label: 'テイマーの下' }, { code: 'linked', label: 'リンクカード' }, { code: 'deck', label: 'デッキ' }, { code: 'security', label: 'セキュリティ' },
+  { code: 'trash', label: 'トラッシュ' },
 ];
 const DISCARD_TYPE_OPTIONS = [{ code: 'digimon', label: 'デジモン' }, { code: 'tamer', label: 'テイマー' }, { code: 'option', label: 'オプション' }];
 // trigger_from にも書く場所（手札・テイマーの下・リンクカードは subject だけで表す。今までのレシピの書き方に合わせる）
-const DISCARD_ZONE_WITH_FROM = new Set(['battle_area', 'evo_source', 'deck', 'security']);
+const DISCARD_ZONE_WITH_FROM = new Set(['battle_area', 'evo_source', 'deck', 'security', 'trash']);
 export function parseDiscardSubject(code: string): { who: DiscardWho; zone: string; type: string } | null {
   const c = String(code || '');
   if (c === '') return { who: '', zone: '', type: '' };
   if (c === 'self') return { who: 'self', zone: '', type: '' };
-  let m = c.match(/^self_(hand|deck|security|linked)$/); if (m) return { who: 'self', zone: m[1], type: '' };
+  let m = c.match(/^self_(hand|deck|security|trash|linked)$/); if (m) return { who: 'self', zone: m[1], type: '' };
   if (c === 'self_evo_card') return { who: 'self', zone: 'evo_source', type: '' };
   // このテイマーの下のカード（BT26-091 で確認済みの形）
   if (c === 'self_stack') return { who: 'self', zone: 'tamer', type: '' };
-  m = c.match(/^(own|opp)_(hand|deck|security)$/); if (m) return { who: m[1] as DiscardWho, zone: m[2], type: '' };
+  m = c.match(/^(own|opp)_(hand|deck|security|trash)$/); if (m) return { who: m[1] as DiscardWho, zone: m[2], type: '' };
   m = c.match(/^(own|opp)_evo_stack$/); if (m) return { who: m[1] as DiscardWho, zone: 'evo_source', type: '' };
   m = c.match(/^(own|opp)_tamer_stack$/); if (m) return { who: m[1] as DiscardWho, zone: 'tamer', type: '' };
   m = c.match(/^(own|opp|both)_linked$/); if (m) return { who: m[1] as DiscardWho, zone: 'linked', type: '' };
@@ -4216,7 +4218,7 @@ export function composeDiscardSubject(who: DiscardWho, zones: string[], type: st
   if (zones.length === 0) add(who === 'self' ? 'self' : who + '_card');
   zones.forEach((z) => {
     if (who === 'self') {
-      add(z === 'hand' ? 'self_hand' : z === 'deck' ? 'self_deck' : z === 'security' ? 'self_security' : z === 'evo_source' ? 'self_evo_card' : z === 'linked' ? 'self_linked' : z === 'tamer' ? 'self_stack' : 'self');
+      add(z === 'hand' ? 'self_hand' : z === 'deck' ? 'self_deck' : z === 'security' ? 'self_security' : z === 'trash' ? 'self_trash' : z === 'evo_source' ? 'self_evo_card' : z === 'linked' ? 'self_linked' : z === 'tamer' ? 'self_stack' : 'self');
       return;
     }
     if (z === 'linked') { add(who + '_linked'); return; }
@@ -4227,7 +4229,7 @@ export function composeDiscardSubject(who: DiscardWho, zones: string[], type: st
       return;
     }
     sides.forEach((s) => {
-      if (z === 'hand' || z === 'deck' || z === 'security') add(s + '_' + z);
+      if (z === 'hand' || z === 'deck' || z === 'security' || z === 'trash') add(s + '_' + z);
       else if (z === 'evo_source') add(s + '_evo_stack');
       else if (z === 'tamer') add(s + '_tamer_stack');
     });
@@ -4259,7 +4261,7 @@ function DiscardSubjectPicker({ who, zones, type, onChange }: { who: DiscardWho;
       {zones.includes('battle_area') && who !== 'self' && row('種類:', <ButtonGroup options={[{ code: '', label: '指定なし' }, ...DISCARD_TYPE_OPTIONS]} value={type} onChange={(v) => onChange(who, zones, v)} accentColor="#2e7d32" />)}
       <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>
         自分＋相手＝お互い／どこからを複数選ぶとどれか／どこから未選択＝場所を問わない
-        {zones.some((z) => DISCARD_TRIGGER_FROM_UNIMPLEMENTED.has(z)) && <span style={{ color: '#c62828' }}>　⚠ デッキ・セキュリティからの破棄は、エンジンは「このカードがデッキから破棄されたとき」だけ対応</span>}
+        {zones.some((z) => DISCARD_TRIGGER_FROM_UNIMPLEMENTED.has(z)) && <span style={{ color: '#c62828' }}>　⚠ デッキ・セキュリティ・トラッシュからの破棄は、エンジンは「このカードがデッキから破棄されたとき」だけ対応</span>}
       </div>
     </div>
   );
@@ -7410,7 +7412,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                               </div>
                               <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>未選択＝どこからでも／複数選ぶとどれか</div>
                               {tf.some((z) => DISCARD_TRIGGER_FROM_UNIMPLEMENTED.has(z)) && (
-                                <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジンが対応しているのは「このカードがデッキから破棄されたとき」（デッキの上から破棄）だけです。セキュリティからの破棄・他のカードのデッキからの破棄には反応しません</div>
+                                <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジンが対応しているのは「このカードがデッキから破棄されたとき」（デッキの上から破棄）だけです。セキュリティ・トラッシュからの破棄、他のカードのデッキからの破棄には反応しません</div>
                               )}
                             </div>
                           );

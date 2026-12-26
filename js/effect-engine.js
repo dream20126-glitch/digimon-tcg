@@ -20986,7 +20986,8 @@ function _summonCardFromEffect(c, ctx, opts, done) {
   // 「オプションカードを使用するとき」（when_option_use。天馬トモロウ BT25-090）のコスト軽減を確認する。
   // コストを支払わない登場/使用（payCost=null）は対象外
   if (opts.payCost != null && opts.payCost > 0 && !opts._whenPlayChecked && ctx && ctx.bs) {
-    const _isOpt = String(c.type || '') === 'オプション';
+    // デュアルカードを効果で使うときもオプションとしての使用（下の _useOptionCardFromEffect）
+    const _isOpt = ['オプション', 'デュアル'].includes(String(c.type || ''));
     (_isOpt ? checkWhenOptionUseDiscount : checkWhenPlayDiscount)(c, ctx.bs, ctx.side, (disc) => {
       const o2 = Object.assign({}, opts, { _whenPlayChecked: true });
       if (disc > 0) {

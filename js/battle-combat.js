@@ -2015,8 +2015,9 @@ function _offerCostedSummonDiscount(card, next) {
 
 function _offerWhenPlayThenPlayInner(card, handIdx, slotIdx) {
   // デジモン・テイマーの登場は「登場するとき」（when_play。テイマーは沢城キョウ BT25-088 のように条件で許すものだけ）、
-  // オプションの使用は「オプションカードを使用するとき」（when_option_use。天馬トモロウ BT25-090）
-  const _isOpt = card && card.type === 'オプション';
+  // オプションの使用は「オプションカードを使用するとき」（when_option_use。天馬トモロウ BT25-090）。
+  // デュアルカードを手札から使うのもオプションとしての使用なので同じ（以前は確認が出ず、アルマリザモン BT25-049 でコストを下げられなかった）
+  const _isOpt = card && (card.type === 'オプション' || card.type === 'デュアル');
   if (!card || bs.phase !== 'main' || _attackInProgress || !(card.type === 'デジモン' || card.type === 'テイマー' || _isOpt)
       || card.level === '2' || card.playCost === null) { doPlay(card, handIdx, slotIdx); return; }
   // 色条件で使えないオプションは確認しない（doPlay 側で使用不可になるため。_offerCostedSummonDiscount と同じ）
@@ -7237,7 +7238,8 @@ function aiPlayCard(c, handIdx, onDone) {
       // オプションは続けて「オプションカードを使用するとき、〇〇することで、支払うコスト-N」（天馬トモロウ BT25-090）。CPU は払えるなら使う
       const _go = (disc2) => { const _hi = bs.ai.hand.indexOf(c); _aiPlayCardMain(c, _hi !== -1 ? _hi : handIdx, onDone, (disc || 0) + (disc2 || 0)); };
       const _rest = Math.max(0, _aiPlayCost(c) - (disc || 0));
-      if (c.type !== 'オプション' || !(_rest > 0)) { _go(0); return; }
+      // （デュアルカードもここではオプションとして使う）
+      if ((c.type !== 'オプション' && c.type !== 'デュアル') || !(_rest > 0)) { _go(0); return; }
       let _called2 = false;
       _checkWhenOptionUseDiscount(c, bs, 'ai', (d2) => { if (_called2) return; _called2 = true; _go(d2); }, { addLog, baseCost: _rest, context: _hooks.makeEffectContext(c, 'ai') });
     }, { addLog, baseCost: _aiPlayCost(c) });

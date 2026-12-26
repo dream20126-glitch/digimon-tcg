@@ -1892,6 +1892,7 @@ function _consumePendingEvoCostReduction(evolved, base) {
   bs._pendingEvoCostReductions = bs._pendingEvoCostReductions.filter(r => r && !r._used);
   return total;
 }
+if (typeof window !== 'undefined') window._consumePendingEvoCostReduction = _consumePendingEvoCostReduction; // 効果による進化（effect-engine.js）用
 
 // ===== カード登場 =====
 

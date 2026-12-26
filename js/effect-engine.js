@@ -8786,6 +8786,49 @@ function _effectEvolveBaseCost(evoCard, baseCard, bs, side) {
   return cost;
 }
 
+// ===== 効果による進化の「進化するとき」の処理（支払うコストの軽減） =====
+// 手札からの進化（battle-combat.js の doEvolve / _aiEvolveInBattleArea）と同じ順で、「進化するとき」の効果・軽減を反映してから cb(支払うコスト)。
+//   次の進化の軽減（スマッシュポテト BT1-109）→「進化するとき」のコスト軽減ではない効果（P-074/P-075）→
+//   「進化するとき、支払うコスト-N」（ゲッコーモン BT27-044 等）→【吸収進化-N】
+// 以前は効果による進化（モナークリザモン BT27-050 の［手札］【メイン】等）ではどれも効かず、元のコストのまま払っていた。
+// free: 「コストを支払わずに進化」。支払うコストが無いので軽減は行わず、「進化するとき」のほかの効果だけを発揮する。
+// 育成エリアのデジモンの進化では、手札からの進化（doEvolveIku）と同じく行わない。進化先は手札/トラッシュから取り除く前に渡すこと
+function _applyEvolvingEffects(evoCard, baseCard, cost, free, ctx, cb) {
+  const bs = ctx.bs;
+  const side = ctx.side === 'ai' ? 'ai' : 'player';
+  if (!bs || !evoCard || !baseCard || !((bs[side] && bs[side].battleArea) || []).includes(baseCard)) { cb(cost); return; }
+  // ここで処理する効果が書き換える「直前に選んだカード」等を、元の効果の続きのために戻す
+  const _keepKeys = ['_lastPickedCard', '_samePickRef', '_lastAttemptedTarget', '_lastCostCards', '_lastActionCount'];
+  const _kept = _keepKeys.map((k) => [k, Object.prototype.hasOwnProperty.call(bs, k), bs[k]]);
+  const finish = () => {
+    _kept.forEach(([k, had, v]) => { if (had) bs[k] = v; else delete bs[k]; });
+    cb(cost);
+  };
+  const cut = (n, label) => {
+    if (!(n > 0)) return;
+    cost = Math.max(0, cost - n);
+    ctx.addLog && ctx.addLog('💠 ' + label + '進化コスト-' + n + '（コスト' + cost + 'で進化）');
+  };
+  if (!free && side === 'player' && typeof window !== 'undefined' && typeof window._consumePendingEvoCostReduction === 'function') {
+    try { cut(window._consumePendingEvoCostReduction(evoCard, baseCard), ''); } catch (e) { console.error('[applyEvolvingEffects]', e); }
+  }
+  fireBeforeEvolveEffects(evoCard, bs, side, { base: baseCard, noCost: free }, (pre) => {
+    if (free) { finish(); return; }
+    cut(pre, '効果で');
+    checkBeforeEvolveDiscount(evoCard, bs, side, (n) => {
+      cut(n, '効果で');
+      // 【吸収進化】は「手札のこのカードに進化するとき」
+      if (!(bs[side].hand || []).includes(evoCard)) { finish(); return; }
+      checkAbsorbEvolveDiscount(evoCard, bs, side, (m) => {
+        cut(m, '吸収進化で');
+        if (!(m > 0)) { finish(); return; }
+        try { fireWhenOppRestTriggers(side, bs, { bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge }, finish); }
+        catch (e) { console.error('[applyEvolvingEffects/rest]', e); finish(); }
+      });
+    }, { base: baseCard, context: ctx });
+  });
+}
+
 // ===== 進化コストの常在の増減（レシピの evo_cost。エディタの「💰 コスト軽減 → 進化」） =====
 // 例: ガサモン EX12-020「【自分のターン】このデジモンが特徴『TB』を持つデジモンカードに進化するとき、支払うコスト-1」
 //   {"evo_cost":[{"trigger_conditions":["cond_during_own_turn"],"value":1,"from_filter":{"type":"デジモン","feature":"TB"}}]}
@@ -8869,8 +8912,11 @@ function _deckOpenPlayCard(card, sel, kind, slotIdx, ctx, done) {
   const cost = _deckOpenPlayCost(card, sel, kind, _evoBaseCard, ctx.bs, ctx.side);
   if (kind === 'evolve') {
     if (sel.cost_free) ctx.addLog && ctx.addLog('💾 コストを支払わずに進化');
-    if (window.doEvolveFromEffect && slotIdx != null && slotIdx >= 0) {
-      window.doEvolveFromEffect(card, -1, slotIdx, cost, ctx.side, () => done());
+    if (window.doEvolveFromEffect && _evoBaseCard) {
+      _applyEvolvingEffects(card, _evoBaseCard, cost, !!sel.cost_free, ctx, (finalCost) => {
+        const at = (ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai).battleArea.indexOf(_evoBaseCard);
+        window.doEvolveFromEffect(card, -1, at === -1 ? slotIdx : at, finalCost, ctx.side, () => done());
+      });
     } else { done(); }
     return;
   }
@@ -23459,6 +23505,14 @@ function executeRecipeStep(step, ctx, store, callback) {
           callback((_evoIsCost || step._andHead) ? false : undefined);
           return;
         }
+        // 「進化するとき」の効果・コストの軽減を先に処理する（進化先が手札/トラッシュにあるうちに）
+        const _evoBase = _evoBaseAt(slotIdx);
+        _applyEvolvingEffects(chosen, _evoBase, _evoCostFor(chosen, slotIdx), !!step.cost_free, ctx, (_cost) => {
+        // その間に進化させるデジモンが場を離れていたら進化できない。並びが変わっていれば位置を取り直す
+        if (slotIdx !== -1) {
+          slotIdx = player.battleArea.indexOf(_evoBase);
+          if (slotIdx === -1) { callback(_evoIsCost ? false : undefined); return; }
+        }
         // 進化先を取り出す（トラッシュから進化する場合はここで除去。手札は doEvolveFromEffect が除去する）
         const _hIdx = player.hand.indexOf(chosen);
         if (_hIdx === -1) {
@@ -23466,7 +23520,6 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (_tIdx === -1) { callback(_evoIsCost ? false : undefined); return; }
           player.trash.splice(_tIdx, 1);
         }
-        const _cost = _evoCostFor(chosen, slotIdx);
         if (step.cost_free) ctx.addLog && ctx.addLog('💾 コストを支払わずに進化');
         if (window.doEvolveFromEffect) {
           // この効果にまだ続きがある（「さらに〜」「その後〜」）なら、進化したデジモンの【進化時】は効果が全て終わってから
@@ -23477,6 +23530,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             callback();
           });
         } else { callback(); }
+        });
       };
       // 進化先を選ぶ（CPUは先頭、プレイヤーはピッカー。候補1枚かつ必須なら自動）
       const _pickEvoCard = (slotIdx) => {
@@ -31027,6 +31081,8 @@ export function fireBeforeEvolveEffects(evoCard, bs, side, opts, callback) {
     const add = (steps, sourceCard) => (Array.isArray(steps) ? steps : []).forEach((step) => {
       if (!step || typeof step !== 'object' || !step.action) return;
       if (_COST_DISCOUNT_ACTIONS.has(step.action) || step.action === 'evolve') return;
+      // コストを支払わない進化（opts.noCost）では、コストを減らすための効果（バウトモン P-074）は使わない
+      if (opts.noCost && Array.isArray(step.alt_actions) && step.alt_actions.some((a) => a && a.action === 'evolve')) return;
       const subj = String(_resolveStepSubject(step, 'before_evolve') || '');
       if (subj === 'opp' || subj.indexOf('opp_') === 0 || subj === 'opponent') return;
       if ((subj === '' || subj === 'self' || subj === 'self_card') && opts.base && opts.base !== card) return;

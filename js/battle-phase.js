@@ -569,7 +569,7 @@ function execUnsuspend() {
       if (c) { if (!c.cantBeActive && !_hasPreventUnsuspend(c) && !_skipAllHits(c)) c.suspended = false; c._usedEffects = []; c.summonedThisTurn = false; }
     });
     // 育成エリアのデジモンもアクティブにする（【トレーニング】でレストしたもの）
-    { const _ik = bs.player.ikusei; if (_ik) { if (!_ik.cantBeActive && !_hasPreventUnsuspend(_ik) && !_skipAllUnsuspend) _ik.suspended = false; _ik._usedEffects = []; } }
+    { const _ik = bs.player.ikusei; if (_ik) { if (!_ik.cantBeActive && !_hasPreventUnsuspend(_ik) && !_skipAllUnsuspend) _ik.suspended = false; _ik._usedEffects = []; _ik.summonedThisTurn = false; } }
     // prevent_unsuspend バフを本フェーズ（＝このプレイヤーのアクティブフェイズ）で失効。
     // 「次のアクティブフェイズではアクティブにならない」効果は、その対象カードの
     // 持ち主のアクティブフェイズで1回スキップした後に消費される。execUnsuspend は
@@ -606,6 +606,9 @@ function execUnsuspend() {
     // レスト無しでもリセットは実行
     bs.player.battleArea.forEach(c => { if (c) { c.summonedThisTurn = false; c._usedEffects = []; } });
     bs.player.tamerArea.forEach(c => { if (c) { c.suspended = false; c.summonedThisTurn = false; } });
+    // 育成エリアに登場したデジモンも、次の自分のターンには「登場したターン」ではなくなる（公式Q2568。以前は育成エリアだけ印が残り、
+    // 前のターンに育成エリアへ登場したデジモンが、バトルエリアへ移動してもアタックできなかった）
+    if (bs.player.ikusei) { bs.player.ikusei.summonedThisTurn = false; bs.player.ikusei._usedEffects = []; }
     renderAll();
     showSkipAnnounce('🔄 アクティブフェイズ スキップ！', () => {
       addLog('🔄 アクティブフェイズ スキップ');
@@ -1136,7 +1139,7 @@ function aiPhaseUnsuspend() {
         if (!c.cantBeActive && !_hasPU(c) && !_aiSkipAllHits(c)) c.suspended = false;
         c._usedEffects = []; c.summonedThisTurn = false;
       });
-      { const _ik = bs.ai.ikusei; if (_ik) { if (!_ik.cantBeActive && !_hasPU(_ik) && !_aiSkipAllUnsuspend) _ik.suspended = false; _ik._usedEffects = []; } }
+      { const _ik = bs.ai.ikusei; if (_ik) { if (!_ik.cantBeActive && !_hasPU(_ik) && !_aiSkipAllUnsuspend) _ik.suspended = false; _ik._usedEffects = []; _ik.summonedThisTurn = false; } }
       // 期間を持たない「次のアクティブフェイズでアクティブにならない」だけをここで使い切る（期間つきはこのターンの終了まで残す）
       [...bs.ai.battleArea, ...(bs.ai.tamerArea || [])].forEach(c => {
         if (c && Array.isArray(c.buffs)) c.buffs = c.buffs.filter(b => !(b && b.type === 'prevent_unsuspend' && !/^dur_(this_turn|next_opp_turn|next_own_turn)$/.test(String(b.duration || ''))));
@@ -1157,7 +1160,7 @@ function aiPhaseUnsuspend() {
     showSkipAnnounce('🔄 アクティブフェイズ スキップ！', () => {
       bs.ai.battleArea.forEach(c => { if (c) { c.summonedThisTurn = false; c._usedEffects = []; } });
       (bs.ai.tamerArea || []).forEach(c => { if (c) { c._usedEffects = []; c.summonedThisTurn = false; } });
-      if (bs.ai.ikusei) bs.ai.ikusei._usedEffects = [];
+      if (bs.ai.ikusei) { bs.ai.ikusei._usedEffects = []; bs.ai.ikusei.summonedThisTurn = false; }
       setTimeout(() => aiPhaseDraw(), 300);
     });
   }

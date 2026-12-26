@@ -157,14 +157,18 @@ window.joinRoom = function() {
   diceRolling = false;
   onValue(ref(rtdb, 'rooms/' + roomId), (snapshot) => {
     const data = snapshot.val();
-    // 対戦中のルーム（片方が読み込み直して接続を待っている間も）には、新しく入れない。退出済み（closed）のルームも
-    if (data && (data.inBattle || data.closed)) { alert(data.closed ? 'このルームは終了しています' : 'このルームは対戦中です'); return; }
+    // 対戦中のルーム（片方が読み込み直して接続を待っている間も）には、新しく入れない。
+    // 終了したルーム（closed）と、強制終了等で誰もいなくなった対戦のルームは、前の対戦のデータを消して新しいルームとして使う
+    // （以前は印だけが残り、同じルームIDがずっと使えなかった）。前の対戦の人は battleTokens が無くなるので戻れない（online-resume.js）
+    const reuse = !!data && (!!data.closed || (!!data.inBattle && !data.player1 && !data.player2));
+    if (data && data.inBattle && !reuse) { alert('このルームは対戦中です。\n（強制終了した直後は、1分ほど待つと入れるようになります）'); return; }
     let assignedKey = null;
-    if (!data || !data.player1) assignedKey = 'player1';
+    if (!data || reuse || !data.player1) assignedKey = 'player1';
     else if (!data.player2) assignedKey = 'player2';
     else { alert('このルームは満員です'); return; }
     myPlayerKey = assignedKey; currentRoomId = roomId;
     const myRef = ref(rtdb, `rooms/${roomId}/${myPlayerKey}`);
+    if (reuse) set(ref(rtdb, `rooms/${roomId}`), null);
     onDisconnect(myRef).remove();
     set(myRef, { name: playerName, active: true, dice: 0, ready: false, deckName: '', enterBattle: false });
     update(ref(rtdb, `rooms/${roomId}`), { phase: 'dice', gameStarted: false, diceResult: null }).then(() => {

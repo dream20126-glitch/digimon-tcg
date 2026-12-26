@@ -73,7 +73,10 @@ function applySnapshot(bs, s, makeCard) {
 }
 
 let _saveTimer = null;
-let _active = null; // 対戦中の情報 { roomId, myKey, oppKey, ... }
+let _active = null; // 対戦中の情報 { roomId, myKey, oppKey, token, ... }
+// 同じルームIDで別の対戦が始まっていないか: 対戦の開始時に自分の印（battleTokens/<自分>）をルームに残し、違っていれば別の対戦
+let _roomReused = false;
+const _tokenOk = (room, a) => !a || !a.token || !!(room && room.battleTokens && room.battleTokens[a.myKey] === a.token);
 function saveSnapshotNow() {
   if (!_active || !window.bs || window.bs._battleAborted) return;
   if (!(window._isOnlineMode && window._isOnlineMode())) return;
@@ -126,14 +129,19 @@ function startPresence() {
   // 自分の通信が一度切れて戻ったとき（onDisconnect で自分の参加情報が消えている）に、参加情報を戻す
   _unsubConn = onValue(ref(rtdb, '.info/connected'), (snap) => {
     if (snap.val() !== true || _active !== a) return;
-    try { onDisconnect(myRef).remove(); } catch (_) {}
-    update(myRef, a.myNode || { name: a.myName || '', active: true }).catch(() => {});
+    // ルームが別の対戦に使われていたら、参加情報を書かない
+    readRoomOnce(a.roomId).then((room) => {
+      if (_active !== a || !_tokenOk(room, a)) return;
+      try { onDisconnect(myRef).remove(); } catch (_) {}
+      update(myRef, a.myNode || { name: a.myName || '', active: true }).catch(() => {});
+    }).catch(() => {});
   });
   // 相手の参加情報: 無ければ「接続中…」、ルームごと無ければ「退出しました」、戻ったら消す
   let _seen = false;
   _unsubRoom = onValue(ref(rtdb, `rooms/${a.roomId}`), (snap) => {
     if (_active !== a) return;
     const d = snap.val();
+    if (d && _seen && !_tokenOk(d, a)) { _roomReused = true; showWaitOverlay('left'); return; }
     if (!d || d.closed) { if (_seen || (d && d.closed)) showWaitOverlay('left'); return; }
     _seen = true;
     if (!d[a.oppKey]) showWaitOverlay('wait');
@@ -143,9 +151,9 @@ function startPresence() {
 
 // 「ルームを退出する」: ルームを閉じて（ルームを消す）入口へ。相手は戻ろうとしても入れない
 window._leaveDisconnectedRoom = function() {
-  const roomId = _active && _active.roomId;
-  onBattleEnded();
+  const roomId = !_roomReused && _active && _active.roomId;
   try { if (window._cleanupOnline) window._cleanupOnline(); } catch (_) {}
+  onBattleEnded();
   // 対戦の処理が止まっていてルームが残っていた場合も消す
   if (roomId) { try { update(ref(rtdb, `rooms/${roomId}`), { closed: true }).catch(() => {}); } catch (_) {} }
   if (typeof window.showScreen === 'function') window.showScreen('room-entrance-screen');
@@ -154,14 +162,18 @@ window._leaveDisconnectedRoom = function() {
 // ===== 対戦の開始・終了（battle.js / battle-online.js から呼ぶ） =====
 function onBattleStarted(info) {
   const a = Object.assign({}, info, { oppKey: info.myKey === 'player1' ? 'player2' : 'player1' });
+  a.token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   _active = a;
+  _roomReused = false;
   _ls.set(RESUME_KEY, Object.assign({}, a, { savedAt: Date.now() }));
   // 対戦中は他の人が空いた枠に入れないようにする（online.js joinRoom が見る）
-  update(ref(rtdb, `rooms/${a.roomId}`), { inBattle: true }).catch(() => {});
+  update(ref(rtdb, `rooms/${a.roomId}`), { inBattle: true, ['battleTokens/' + a.myKey]: a.token }).catch(() => {});
   startPresence();
   saveSnapshotSoon();
 }
 function onBattleEnded() {
+  // 「切断したら自分の参加情報を消す」の予約を取り消す（後で同じルームIDを使う別の人の参加情報を消さないように）
+  if (_active) { try { onDisconnect(ref(rtdb, `rooms/${_active.roomId}/${_active.myKey}`)).cancel(); } catch (_) {} }
   _active = null;
   stopPresence();
   _ls.del(RESUME_KEY);
@@ -189,7 +201,7 @@ function readRoomOnce(roomId) {
 async function resumeNow(p) {
   const { info, snap } = p;
   const room = await readRoomOnce(info.roomId);
-  if (!room || room.closed) {
+  if (!room || room.closed || !_tokenOk(room, info)) {
     onBattleEnded();
     alert('相手がルームを退出したため、対戦に戻れません。');
     return;
@@ -206,6 +218,7 @@ async function resumeNow(p) {
   try { onDisconnect(myRef).remove(); } catch (_) {}
   await update(myRef, info.myNode || { name: info.myName || '', active: true }).catch(() => {});
   _active = Object.assign({}, info);
+  _roomReused = false;
   if (typeof window.resumeOnlineBattle !== 'function') { alert('対戦に戻れませんでした（画面の読み込み前）。'); return; }
   try {
     await window.resumeOnlineBattle(info, snap, (bs, s, makeCard) => applySnapshot(bs, s, makeCard));
@@ -233,11 +246,12 @@ function promptResume() {
   document.getElementById('_resume-no').onclick = () => {
     box.remove();
     // 戻らないならルームを閉じる（相手の画面に「相手がルームを退出しました」が出る）
-    update(ref(rtdb, `rooms/${p.info.roomId}`), { closed: true }).catch(() => {});
+    // （同じルームIDで別の対戦が始まっていたら触らない）
+    readRoomOnce(p.info.roomId).then((room) => { if (room && _tokenOk(room, p.info)) return update(ref(rtdb, `rooms/${p.info.roomId}`), { closed: true }); }).catch(() => {});
     onBattleEnded();
   };
 }
 if (window._appPagesLoaded) promptResume();
 else window.addEventListener('app-pages-loaded', promptResume, { once: true });
 
-window._onlineResume = { onBattleStarted, onBattleEnded, saveSnapshotSoon, applySnapshot };
+window._onlineResume = { roomReused: () => _roomReused, onBattleStarted, onBattleEnded, saveSnapshotSoon, applySnapshot };

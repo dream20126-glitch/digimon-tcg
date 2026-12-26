@@ -395,6 +395,15 @@ function _applyContinuousKeywordBlock(card, block, actualSide) {
   } catch (e) { console.error('[continuousKeyword]', e); return false; }
 }
 
+// 発揮待ちの二重登録の判定用: 同じ1体か。カードの写しが渡ってくる経路があるので、カードNo・名前が同じなら同じカードとみなすが、
+// 両方とも場にいる別々のカードなら、同じカードNoでも別の1体（同時誘発でそれぞれ発揮する。アルファモン EX13-060 が2体いるとき、
+// 【自分のターン終了時】が1体分しか誘発しなかった）
+function _sameQueuedCard(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.name !== b.name || a.cardNo !== b.cardNo) return false;
+  const bs = (typeof window !== 'undefined' && window._lastBattleState) || null;
+  return !(bs && _cardOnField(bs, a) && _cardOnField(bs, b));
+}
 function addToQueue(card, block, side, priority, actualSide) {
   if (_applyContinuousKeywordBlock(card, block, actualSide)) return;
   const triggerCode = block.trigger?.code;
@@ -410,7 +419,7 @@ function addToQueue(card, block, side, priority, actualSide) {
   const blockGrantedSteps = block._grantedSteps || null;
   const isDuplicate = _effectQueue.some(e =>
     e.block.trigger?.code === triggerCode &&
-    (e.card === card || (e.card.name === card.name && e.card.cardNo === card.cardNo)) &&
+    _sameQueuedCard(e.card, card) &&
     (e.block.raw || '') === blockRaw &&
     (e.block._recipeCard || null) === blockRecipeCard &&
     (e.block._grantedSteps || null) === blockGrantedSteps

@@ -448,7 +448,7 @@ function _resetOnlineLeftovers() {
   _nonTurnPlayerReactionDraining = false;
   if (_deferStuckWatchdog) { clearTimeout(_deferStuckWatchdog); _deferStuckWatchdog = null; }
   _recentlyEvoModified = []; _recentlySuspendChanged = []; _recentlyExpiredBuffs = [];
-  _blkSubjSides = []; _blkBattleCards = null; _pendingIdleCheck = null;
+  _blkSubjSides = []; _blkBattleCards = null; _pendingIdleChecks.clear();
 }
 
 export async function initOnline(roomId, myKey) {
@@ -1721,7 +1721,7 @@ function onRemoteCommand(cmd) {
       break;
     }
     case 'fx_idleAck': {
-      if (_pendingIdleCheck && _pendingIdleCheck.id === cmd.id) _pendingIdleCheck.finish();
+      { const _fin = _pendingIdleChecks.get(cmd.id); if (_fin) _fin(); }
       break;
     }
     case 'fx_ownDestroyReady': {
@@ -3476,6 +3476,8 @@ function resolveOnlineBlock(blockerIdx, cmd) {
 // ===== クリーンアップ =====
 
 export function cleanupOnline() {
+  // 同じルームIDで別の対戦が始まっていたら、そのルームは消さない
+  const _roomReused = !!(window._onlineResume && window._onlineResume.roomReused && window._onlineResume.roomReused());
   // 対戦を終える（勝敗・退出）: 再接続の見張りと端末の保存をやめる
   try { if (window._onlineResume) window._onlineResume.onBattleEnded(); } catch (_) {}
   bs._battleAborted = true;
@@ -3493,7 +3495,7 @@ export function cleanupOnline() {
   if (_onlineCmdListener) { _onlineCmdListener(); _onlineCmdListener = null; }
   // ルームデータ削除
   if (_onlineMode && _onlineRoomId) {
-    try { remove(ref(rtdb, `rooms/${_onlineRoomId}`)); } catch (e) {}
+    if (!_roomReused) { try { remove(ref(rtdb, `rooms/${_onlineRoomId}`)); } catch (e) {} }
     _onlineRoomId = null;
   }
   _onlineMode = false;
@@ -3581,7 +3583,10 @@ function _localBusyForRemote() {
       || _fxRunning || _fxQueue.length > 0 || (window._fxAnimActive > 0));
   } catch (_) { return false; }
 }
-let _pendingIdleCheck = null;
+// 返事待ちの fx_idleCheck（id → 続き）。待ちは同時に2つ以上重なることがある（効果の終わりの待ちと、アタック・ターン終了の待ち等）ので
+// 全て覚える（以前は1つだけで、後の待ちが前の待ちを上書きし、前の処理が二度と再開せずに止まっていた。DP0 のレナモン ST26-02 が
+// 消滅せずゲームが進まなくなった件）
+const _pendingIdleChecks = new Map();
 // 相手の端末の効果処理が全て終わってから cb()。待っている間は「相手の効果処理を待っています」を出す
 window._waitRemoteIdle = (cb) => {
   if (!_onlineMode || !_onlineRoomId) { cb && cb(); return; }
@@ -3598,12 +3603,12 @@ window._waitRemoteIdle = (cb) => {
     if (done) return; done = true;
     clearTimeout(showTimer); clearTimeout(safety);
     if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
-    if (_pendingIdleCheck && _pendingIdleCheck.id === id) _pendingIdleCheck = null;
+    _pendingIdleChecks.delete(id);
     cb && cb();
   };
   // 時間切れは設けない（相手が効果を選んでいる途中で先へ進んでしまうため。ユーザー決定事項 2026-10-25）
   const safety = null;
-  _pendingIdleCheck = { id, finish };
+  _pendingIdleChecks.set(id, finish);
   sendCommand({ type: 'fx_idleCheck', id });
 };
 // 相手のデジモンの≪防壁≫を持ち主に確認してもらう（cb(false) 使わない / cb({remaining}) 使った）。待つ間は待機表示

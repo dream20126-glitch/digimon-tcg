@@ -1288,28 +1288,49 @@ html #battle-screen [onclick^="showTrash"]:hover #ai-trash-count::before { filte
 #battle-screen .b-slot.vs-away > * { visibility: hidden !important; }
 #battle-screen .b-slot.vs-away { border: 1px dashed rgba(255, 255, 255, 0.25) !important; box-shadow: none !important; background: transparent !important; }
 
-/* 進化元（テイマーは下に置かれたカード）を、枚数ぶんカードの後ろに重ねて見せる（12/26 ユーザー指定）。
-   1枚ごとに --u-step ずつ右へずらす。枚数が多いときは合計が --u-max を超えないように詰める。
-   はみ出すぶんは margin で空けて、となりのカードに重ならないようにする。--un（枚数）と --k（何枚目か）は battle-render.js が付ける */
-#battle-screen { --u-base: 5px; --u-max: 18px; }
-#battle-screen .iku-slot { --u-base: 4px; --u-max: 11px; } /* 育成エリアは横にテイマーの段があるので控えめに */
-@media (min-width: 641px) and (min-height: 541px) {
-  #battle-screen { --u-base: 8px; --u-max: 36px; }
-  #battle-screen .iku-slot { --u-base: 6px; --u-max: 24px; }
+/* 進化元（テイマーは下に置かれたカード）を、枚数ぶんカードの下に重ねて見せる（12/26 ユーザー指定。縦＝カードの下側に見せる）。
+   1枚ごとに --u-step ずつ下へずらす。枚数が多いときは合計が --u-max を超えないように詰める。
+   --un（枚数）と --k（何枚目か）は battle-render.js が付ける。カード本体の枠の大きさは変えない（対象選択・演出が枠の位置を使う） */
+#battle-screen .battle-zone { --u-base: 4px; --u-max: 16px; }
+#battle-screen .tamer-slot { --u-base: 4px; --u-max: 9px; } /* テイマー・育成エリアは下の空きが少ないので控えめに */
+#battle-screen .iku-slot { --u-base: 3px; --u-max: 8px; }
+.has-under {
+  --u-step: min(var(--u-base, 4px), calc(var(--u-max, 16px) / var(--un, 1)));
+  --u-len: calc(var(--u-step) * var(--un, 1)); /* はみ出す長さの合計 */
 }
-.has-under { --u-step: min(var(--u-base, 5px), calc(var(--u-max, 18px) / var(--un, 1))); }
-.b-slot.has-under, .tamer-slot.has-under { margin-right: calc(var(--u-step) * var(--un)); }
-/* レスト中は重なりが下に出るので、束の真ん中が枠の真ん中に来るように上へ寄せる（スマホで下が切れないように） */
-.b-slot.suspended.has-under { transform: translateY(calc(var(--u-step) * var(--un) / -2)) rotate(90deg); }
-/* 右どなりがレスト中（横向き）だと、横にはみ出したカードが重なりを隠してしまうので、そのぶん離す */
-.b-slot.has-under + .b-slot.suspended { margin-left: calc((var(--card-h, 75px) - var(--card-w, 54px)) / 2); }
-.tamer-slot.has-under + .tamer-slot[style*="rotate(90deg)"] { margin-left: calc((var(--sub-h, 66px) - var(--sub-w, 48px)) / 2); }
-.iku-slot.has-under, .tamer-slot.has-under { overflow: visible !important; }
 .has-under .u-card {
-  position: absolute; top: 0; left: calc(var(--u-step) * var(--k)); width: 100%; height: 100%;
+  position: absolute; left: 0; top: calc(var(--u-step) * var(--k)); width: 100%; height: 100%;
   border-radius: 4px; overflow: hidden; background: #1b2530 center / cover no-repeat;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 1px 0 3px rgba(0, 0, 0, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 1px 3px rgba(0, 0, 0, 0.8);
 }
-#ai-iku-slot.has-under .u-card { left: calc(var(--u-step) * var(--k) * -1); } /* 相手の育成エリアは画面の右端にあるので左へずらす */
 .b-slot.has-under > img, .tamer-slot.has-under > img, .has-under > .iku-pile > img { position: relative; box-shadow: 0 0 4px rgba(0, 0, 0, 0.9); }
-.iku-pile { position: relative; width: 100%; height: 100%; transition: transform 0.3s; }
+.iku-slot.has-under, .tamer-slot.has-under { overflow: visible !important; }
+/* レスト中（時計回りに横向き）は、重なりが左に出る。左どなりのカードの下に入れる（重なりの順は battle-render.js の layerRestedPiles）。
+   カード本体（DP等）が左どなりに隠れず、重なりの端が少し見えるだけの間を空ける */
+.b-slot.suspended.has-under { margin-left: calc((var(--card-h, 75px) - var(--card-w, 54px)) / 2 + 2px); }
+.b-slot.suspended + .b-slot.suspended.has-under { margin-left: calc(var(--card-h, 75px) - var(--card-w, 54px) + 2px); }
+.b-slot.suspended.has-under:first-child { margin-left: calc((var(--card-h, 75px) - var(--card-w, 54px)) / 2 + var(--u-len)); }
+.tamer-slot.t-rest.has-under { margin-left: calc((var(--sub-h, 66px) - var(--sub-w, 48px)) / 2 + 2px); }
+.tamer-slot.t-rest + .tamer-slot.t-rest.has-under { margin-left: calc(var(--sub-h, 66px) - var(--sub-w, 48px) + 2px); }
+.tamer-slot.t-rest.has-under:first-child { margin-left: calc((var(--sub-h, 66px) - var(--sub-w, 48px)) / 2 + var(--u-len)); }
+/* スマホ: バトルエリアの段は横スクロールのため下が切れるので、見える範囲だけ下へ広げる（段の高さは変えない） */
+#pl-battle-row, #ai-battle-row { padding-bottom: 18px; margin-bottom: -18px; }
+/* 育成エリア: 横向き（【トレーニング】等）は重なりごと回す。左にはみ出すぶんは真ん中へ寄せる */
+.iku-pile { position: relative; width: 100%; height: 100%; }
+.iku-pile.iku-rest { transform: rotate(90deg) scale(0.73); }
+.has-under > .iku-pile.iku-rest { transform: translateX(calc(var(--u-len) * 0.36)) rotate(90deg) scale(0.73); }
+.iku-slot.has-under { margin-bottom: var(--u-len); }
+@media (min-width: 641px) and (min-height: 541px) {
+  #battle-screen .battle-zone { --u-base: 7px; --u-max: min(34px, calc(var(--card-h, 90px) * 0.4)); }
+  #battle-screen .tamer-slot { --u-base: 5px; --u-max: 10px; }
+  #battle-screen .iku-slot { --u-base: 5px; --u-max: 18px; }
+  #pl-battle-row, #ai-battle-row { padding-bottom: 0; margin-bottom: 0; }
+  /* テイマーの段のすぐ下はメモリーの行なので、重なりの長さだけ上へ寄せて下の端が隠れないようにする */
+  .tamer-slot.has-under:not(.t-rest) { margin-top: calc(var(--u-len) * -1); margin-bottom: var(--u-len); }
+}
+/* スマホ横向き: 縦の空きがほとんど無いので控えめに */
+@media (orientation: landscape) and (max-height: 540px) {
+  #battle-screen .battle-zone { --u-max: 10px; }
+  #battle-screen .tamer-slot, #battle-screen .iku-slot { --u-base: 4px; --u-max: 6px; }
+  #ai-iku-slot.has-under, #pl-iku-slot.has-under { margin-top: calc(2px - var(--u-len)) !important; }
+}

@@ -9,7 +9,7 @@
   <title>エフェクトテスト - デジモンTCG</title>
   <!-- 本番（index.html）と同じスタイル。テーマ（盤面・リボン・ターン表示）とフォントも読み込む -->
   <link rel="stylesheet" href="css/common.css?v=20261004-11">
-  <link rel="stylesheet" href="css/battle.css?v=20261226-2">
+  <link rel="stylesheet" href="css/battle.css?v=20261226-3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Orbitron:wght@600;800&display=swap">
@@ -340,7 +340,7 @@
             <button class="scroll-arrow scroll-arrow-right" onclick="scrollBattleRow('ai',1)" aria-label="相手バトルを右へ">▶</button>
           </div>
           <div style="margin-top:4px; border-top:1px dashed #ffaa0033; padding-top:3px;">
-            <span style="font-size:7px; color:#ffaa0066; letter-spacing:1px;">TAMER</span>
+            <!-- 「TAMER」の文字は消した（本番の対戦画面 pages/battle.html と同じ） -->
             <div id="ai-tamer-row" style="display:flex; gap:4px; flex-wrap:wrap; min-height:20px;"></div>
           </div>
         </div>
@@ -388,7 +388,7 @@
             <button class="scroll-arrow scroll-arrow-right" onclick="scrollBattleRow('pl',1)" aria-label="自分バトルを右へ">▶</button>
           </div>
           <div style="margin-top:4px; border-top:1px dashed #ffaa0033; padding-top:3px;">
-            <span style="font-size:7px; color:#ffaa0066; letter-spacing:1px;">TAMER</span>
+            <!-- 「TAMER」の文字は消した（本番の対戦画面 pages/battle.html と同じ） -->
             <div id="pl-tamer-row" style="display:flex; gap:4px; flex-wrap:wrap; min-height:20px;"></div>
           </div>
         </div>

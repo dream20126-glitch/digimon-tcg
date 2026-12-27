@@ -1544,6 +1544,8 @@ function onRemoteCommand(cmd) {
         bs.player.trash.push(c);
         moved.push(c);
       }
+      // 落ちたカード自身の「デッキから破棄されたとき」は、続けて届く fx_reactionDelegate（deck_discard・byRequest）で発揮する
+      bs._requestedDeckTrash = (bs._requestedDeckTrash || []).concat(moved);
       if (moved.length > 0) addLog('🗑 デッキ上から「' + moved.map(c => c.name).join('」「') + '」をトラッシュへ（' + (cmd.cardName ? '「' + cmd.cardName + '」の効果' : '相手の効果') + '）');
       else addLog('⚠ デッキが無いため破棄できません');
       renderAll();

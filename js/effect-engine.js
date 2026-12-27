@@ -9445,8 +9445,17 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     let pickedCount = 0;
     const _autoAll = sel.count === 'all' && !isOptional && !sel.action && dest !== 'play' && !_slots;
     let _autoTok = null;
+    // 1枚選んでから、その移動（演出）が終わるまでは、ほかのカードもボタンも受け付けない。
+    // （以前は移動演出の間に別のカードを選べてしまい、「1枚」の効果でも2枚手札に加えられた）
+    let _picking = false;
+    const _lockPick = () => {
+      _picking = true;
+      clearButtons();
+      cardEls.forEach(e => { if (!e.removed) { e.wrap.onclick = null; e.wrap.style.cursor = 'default'; } });
+    };
 
     function refreshSelectUI() {
+      _picking = false;
       stepEl.innerText = 'ステップ ' + selIdx + '/' + selections.length + ': '
         + (_slots ? _slots.map(sl => describeFilter(sl.filter) + ' ' + sl.count + '枚').join(' と ') : describeFilter(sel._descFilter || filter)) + ' を ' + maxCount + '枚選択 (' + pickedCount + '/' + maxCount + ')'
         + (sel._orChoices ? '（' + sel._orChoices.map(_deckOpenDestLabel).join(' か ') + '）' : '');
@@ -9476,7 +9485,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
         // 選べないカードもタップで詳細を見られる
         if (!selMatch(entry.card)) { entry.wrap.onclick = () => { if (!entry.removed) _showOpenCardDetail(entry.card, null); }; entry.wrap.style.cursor = 'pointer'; return; }
         const _pick = () => {
-          if (entry.removed) return;
+          if (entry.removed || _picking) return;
           // 行き先を選ぶグループ（_orChoices）: 選んだカードを置ける行き先が2つ以上ならどちらにするかを選ぶ
           if (sel._orChoices) {
             const _chs = sel._orChoices.filter(x => cardMatchesFilter(entry.card, x.filter || {}));
@@ -9491,6 +9500,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
             const _base = ctx.card;
             const _slot = _base ? player.battleArea.indexOf(_base) : -1;
             if (_slot < 0) { ctx.addLog && ctx.addLog('⚠ 進化元がバトルエリアにいません'); return; }
+            _lockPick();
             // base を選んだカードに進化させる（コスト無し・特殊進化）
             const _evolved = Object.assign({}, entry.card, {
               suspended: _base.suspended,
@@ -9604,6 +9614,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
               refreshSelectUI();
             }
           };
+          _lockPick();
           // 相手画面にもどこへ移動したか通知（カード移動演出付き）
           sendRemote({ type: 'fx_remoteDeckOpenAct', cardNo: entry.card.cardNo, name: entry.card.name, to: dest });
           // 「カード移動演出」を挟む（hand / trash のみ。fxCardMove が無い環境ではフォールバック）。CPU は受け取り側が演出を出す
@@ -13190,7 +13201,7 @@ if (typeof _fireWhenHandDiscardTriggersQueuedWithCause === 'function') _COLLECTA
 if (typeof _fireWhenSecurityDecreaseQueuedWithCause === 'function') _COLLECTABLE_REACTION_FNS.add(_fireWhenSecurityDecreaseQueuedWithCause);
 if (typeof _fireWhenHandIncreaseQueued === 'function') _COLLECTABLE_REACTION_FNS.add(_fireWhenHandIncreaseQueued);
 // デッキが破棄されたとき・このカードがデッキ／セキュリティから破棄されたとき（同時に誘発するので順番を選べる）
-[_fireWhenDeckDiscardQueued, _fireSelfDiscardQueued, _delegateSelfDiscardQueued].forEach((f) => _COLLECTABLE_REACTION_FNS.add(f));
+[_fireWhenDeckDiscardQueued, _fireRequestedDeckDiscardQueued, _fireSelfDiscardQueued, _delegateSelfDiscardQueued].forEach((f) => _COLLECTABLE_REACTION_FNS.add(f));
 
 // fireDestroyChain をキュー経由で保留発火する際のラッパー。_lastDestroyCause は
 // キューに積んだ時点の値をargsとして保持しておき、実際に発火する直前（＝他の保留反応と
@@ -16232,7 +16243,14 @@ export function fireDelegatedReactionTriggers(recipeKey, bs, ctxBase, done, cmd)
     return fireWhenSecurityIncreaseTriggers(cmd.increasedSide, bs, ctxBase, done, { cause: cmd.cause || null, onlySide: 'player' });
   }
   if (kind === 'deck_discard') {
-    return _fireWhenDeckDiscardTriggers(cmd.discardedSide, bs, ctxBase, done, { cause: cmd.cause || null, onlySide: 'player' });
+    // byRequest: 相手の依頼（fx_deckTrashRequest）でこちらのデッキから落ちたカード自身の「デッキから破棄されたとき」も一緒に発揮する
+    let extraReactions = null;
+    if (cmd.byRequest) {
+      const fell = (bs._requestedDeckTrash || []).filter((c) => bs.player.trash.includes(c));
+      bs._requestedDeckTrash = [];
+      extraReactions = _selfDiscardReactions(fell, 'player', 'deck', cmd.cause || null, bs);
+    }
+    return _fireWhenDeckDiscardTriggers(cmd.discardedSide, bs, ctxBase, done, { cause: cmd.cause || null, onlySide: 'player', extraReactions });
   }
   if (kind === 'self_discard') {
     // 相手の効果でこちらのセキュリティから破棄されたカード自身の効果（もうトラッシュにある。新しいものから探す）
@@ -16927,6 +16945,12 @@ function _selfDiscardSteps(card, fromZone) {
 function _fireSelfDiscardQueued(cards, side, fromZone, cause, bs, ctxBase, callback) {
   const finish = () => { try { callback && callback(); } catch (_) {} };
   if (!bs) { finish(); return; }
+  const extra = _selfDiscardReactions(cards, side, fromZone, cause, bs);
+  if (extra.length === 0) { finish(); return; }
+  // 場のカードは探さず（stepFilter が常に false）、用意した反応だけを発揮する。「自分のデッキが破棄されたとき」等と同時に誘発したら順番を選べる
+  _fireSidedReactionTriggers(side, 'when_evo_discard', bs, ctxBase, finish, () => false, { cause: cause || null, extraReactions: extra });
+}
+function _selfDiscardReactions(cards, side, fromZone, cause, bs) {
   const extra = [];
   const prev = bs._lastDestroyCause;
   bs._lastDestroyCause = cause || null;
@@ -16937,9 +16961,7 @@ function _fireSelfDiscardQueued(cards, side, fromZone, cause, bs, ctxBase, callb
       if (steps.length > 0) extra.push({ card, sourceCard: card, recipe: steps, triggerCode: 'when_evo_discard', eventSourceCard: card, _selfEvoDiscard: true });
     });
   } finally { bs._lastDestroyCause = prev; }
-  if (extra.length === 0) { finish(); return; }
-  // 場のカードは探さず（stepFilter が常に false）、用意した反応だけを発揮する。「自分のデッキが破棄されたとき」等と同時に誘発したら順番を選べる
-  _fireSidedReactionTriggers(side, 'when_evo_discard', bs, ctxBase, finish, () => false, { cause: cause || null, extraReactions: extra });
+  return extra;
 }
 // 相手のセキュリティから破棄したカード自身の効果は、持ち主の端末で発揮してもらう（オンライン）
 function _delegateSelfDiscardQueued(refs, fromZone, cause, callback) {
@@ -16952,7 +16974,7 @@ function _noteSelfDiscard(ctx, side, cards, fromZone) {
   if (hit.length === 0) return;
   const cause = { type: 'effect', causerSide: ctx.side, causerCard: ctx.card };
   if (side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) {
-    // 相手のデッキは相手の端末が破棄し、そこで発揮する
+    // 相手のデッキの中身は相手の端末にしかないので、_noteDeckDiscard の byRequest で相手に任せる
     if (fromZone !== 'security') return;
     enqueueReaction(ctx.bs, _delegateSelfDiscardQueued, [hit.map((c) => ({ cardNo: c.cardNo || '', name: c.name || '' })), fromZone, cause]);
     return;
@@ -16994,11 +17016,14 @@ function _fireWhenDeckDiscardTriggers(discardedSide, bs, ctxBase, done, opts) {
     if (opts.onlySide && opts.onlySide !== sd) { next(); return; }
     if (sd === 'ai' && isOnline) {
       // 相手のカードの反応は相手の端末で発揮してもらう（反応するカードが無ければ送らない）
-      if (!_anyBoardCardHasStep({ ai: bs.ai }, 'when_evo_discard', (s) => _deckDiscardStepMatches(s, 'ai', discardedSide))) { next(); return; }
-      _delegateReactionToOpponent({ recipeKey: 'when_evo_discard', kind: 'deck_discard', discardedSide: _flipSide(discardedSide), cause: _causeForOpponent(cause) }, next);
+      // byRequest: 相手の端末に破棄してもらったとき。落ちたカードはこちらから見えないので必ず送り、そのカード自身の
+      // 「デッキから破棄されたとき」も相手の端末で発揮してもらう
+      if (!opts.byRequest && !_anyBoardCardHasStep({ ai: bs.ai }, 'when_evo_discard', (s) => _deckDiscardStepMatches(s, 'ai', discardedSide))) { next(); return; }
+      _delegateReactionToOpponent({ recipeKey: 'when_evo_discard', kind: 'deck_discard', discardedSide: _flipSide(discardedSide), cause: _causeForOpponent(cause), byRequest: !!opts.byRequest }, next);
       return;
     }
-    _fireSidedReactionTriggers(sd, 'when_evo_discard', bs, ctxBase, next, (step, rs) => _deckDiscardStepMatches(step, rs, discardedSide), { cause });
+    _fireSidedReactionTriggers(sd, 'when_evo_discard', bs, ctxBase, next, (step, rs) => _deckDiscardStepMatches(step, rs, discardedSide),
+      { cause, extraReactions: sd === discardedSide ? opts.extraReactions : null });
   };
   const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
   scanSide(turnSide, () => scanSide(_flipSide(turnSide), finish));
@@ -17006,9 +17031,18 @@ function _fireWhenDeckDiscardTriggers(discardedSide, bs, ctxBase, done, opts) {
 function _fireWhenDeckDiscardQueued(cause, discardedSide, bs, ctxBase, callback) {
   _fireWhenDeckDiscardTriggers(discardedSide, bs, ctxBase, callback, { cause });
 }
-// 効果でデッキの上から破棄したときに呼ぶ（side＝破棄されたデッキの持ち主）
-function _noteDeckDiscard(ctx, side) {
+function _fireRequestedDeckDiscardQueued(cause, discardedSide, bs, ctxBase, callback) {
+  _fireWhenDeckDiscardTriggers(discardedSide, bs, ctxBase, callback, { cause, byRequest: true });
+}
+// 効果でデッキの上から破棄したときに呼ぶ（side＝破棄されたデッキの持ち主）。
+// byRequest: オンラインで相手の端末に破棄してもらったとき（fx_deckTrashRequest）
+function _noteDeckDiscard(ctx, side, byRequest) {
   if (!ctx || !ctx.bs || !side) return;
+  if (byRequest) {
+    enqueueReaction(ctx.bs, _fireRequestedDeckDiscardQueued, [{ type: 'effect', causerSide: ctx.side, causerCard: ctx.card }, side, ctx.bs,
+      { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge }]);
+    return;
+  }
   if (!_anyBoardCardHasStep(ctx.bs, 'when_evo_discard', (s) => _deckDiscardStepMatches(s, 'player', side) || _deckDiscardStepMatches(s, 'ai', side))) return;
   const pend = ctx.bs._pendingReactions || [];
   if (pend.some((r) => r && r.fn === _fireWhenDeckDiscardQueued && r.args[1] === side && r.args[0] && r.args[0].causerCard === ctx.card)) return;
@@ -26315,7 +26349,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _k = Math.min(n, (opponent.deck || []).length);
         for (let j = 0; j < _k; j++) opponent.deck.shift();
         ctx.addLog && ctx.addLog('🗑 相手がデッキの上から' + _k + '枚破棄');
-        if (_k > 0) _noteDeckDiscard(ctx, 'ai');
+        if (_k > 0) _noteDeckDiscard(ctx, 'ai', true);
       }
       // 相手（CPU）側の破棄（オンライン以外）。自分の破棄の後に行う
       const _dtOppLocal = (done) => {

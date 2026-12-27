@@ -7318,6 +7318,16 @@ if (typeof window !== 'undefined') {
     if (_idleTicks >= 2) { _idleTicks = 0; _cpuCloseAnnounce(); }
   }, 400);
 }
+// 一覧の演出で見せたカードは、続く1枚ずつの移動演出を省略する（印を付ける）
+function _armMoveBatchSkip(list) {
+  window._fxMoveBatchSkip = (window._fxMoveBatchSkip || 0) + list.length;
+  window._fxMoveBatchSkipAt = Date.now();
+  // 省略するのは一覧に出したカードだけ（枚数だけで数えると、一覧のカードの一部が動かなかったときに残った分で、
+  // 無関係な次の移動演出まで省略していた。マスティモン P-187 の相手のセキュリティ破棄の演出が出ていなかった）
+  const _sk = (window._fxMoveBatchSkipCards instanceof Set) ? window._fxMoveBatchSkipCards : new Set();
+  list.forEach(c => _sk.add(c));
+  window._fxMoveBatchSkipCards = _sk;
+}
 function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
   opts = opts || {};
   const list = (cards || []).filter(Boolean);
@@ -7326,7 +7336,9 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
   if (_cpuHeadless(ctx) && !opts.noRemote) {
     const hide = !!(opts.faceDown || opts.remoteFaceDown);
     const batchId = 'cpu' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
-    window._cpuWaitBatchAck(batchId, () => start());
+    // 一覧のあと、同じカードを1枚ずつもう一度見せない（CPU が3枚以上破棄すると二重に出ていた）。
+    // 続きで1枚ずつ動かさない呼び出し元（opts.noEach）は印を残さない
+    window._cpuWaitBatchAck(batchId, () => { if (!opts.noEach) _armMoveBatchSkip(list); start(); });
     window._cpuLoopback({
       type: 'fx_moveBatch',
       cards: list.map(c => hide ? { name: '', imgSrc: '' } : { name: c.name || '', cardNo: c.cardNo || '', imgSrc: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '' }),
@@ -7353,16 +7365,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
   }
   // 自分が「OK」を押し、オンラインなら相手も「OK」を押してから（fx_moveBatchAck）先へ進む
   window._showMoveBatch(list, fromLabel, toLabel, () => {
-    const go = () => {
-      window._fxMoveBatchSkip = (window._fxMoveBatchSkip || 0) + list.length;
-      window._fxMoveBatchSkipAt = Date.now();
-      // 省略するのは一覧に出したカードだけ（枚数だけで数えると、一覧のカードの一部が動かなかったときに残った分で、
-      // 無関係な次の移動演出まで省略していた。マスティモン P-187 の相手のセキュリティ破棄の演出が出ていなかった）
-      const _sk = (window._fxMoveBatchSkipCards instanceof Set) ? window._fxMoveBatchSkipCards : new Set();
-      list.forEach(c => _sk.add(c));
-      window._fxMoveBatchSkipCards = _sk;
-      start();
-    };
+    const go = () => { _armMoveBatchSkip(list); start(); };
     if (_batchId && typeof window._waitMoveBatchAck === 'function') window._waitMoveBatchAck(_batchId, go);
     else go();
   }, !!opts.faceDown);
@@ -9726,7 +9729,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       });
       ctx.renderAll && ctx.renderAll();
       // CPU: 移動演出は受け取り側が出す（3枚以上は一覧を受け取り側に出し、OK を押したら次へ）
-      if (_cpu) { if (many) _moveBatchIntro(ctx, cards, 'オープンしたカード', ownLbl + 'トラッシュ', finishReturnPhase); else finishReturnPhase(); return; }
+      if (_cpu) { if (many) _moveBatchIntro(ctx, cards, 'オープンしたカード', ownLbl + 'トラッシュ', finishReturnPhase, { noEach: true }); else finishReturnPhase(); return; }
       if (typeof window === 'undefined' || typeof window._fxCardMove !== 'function') { finishReturnPhase(); return; }
       overlay.style.display = 'none';
       const runMoves = () => {
@@ -9764,7 +9767,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       const done = () => { ctx.renderAll && ctx.renderAll(); finishReturnPhase(); };
       // CPU: 移動演出は受け取り側が出す（3枚以上は一覧を受け取り側に出し、OK を押したら置く）
       if (_cpu) {
-        if (many) _moveBatchIntro(ctx, _order, 'オープンしたカード', toLabel, () => { placeList.forEach((c) => placeFn(c, pos, true)); done(); });
+        if (many) _moveBatchIntro(ctx, _order, 'オープンしたカード', toLabel, () => { placeList.forEach((c) => placeFn(c, pos, true)); done(); }, { noEach: true });
         else { placeList.forEach((c) => placeFn(c, pos, false)); done(); }
         return;
       }
@@ -26340,36 +26343,47 @@ function executeRecipeStep(step, ctx, store, callback) {
         callback && callback(false);
         break;
       }
-      // 「お互いのデッキの上からN枚破棄する」（target が both 系）: 相手のデッキも同じ枚数破棄する。
-      // オンラインでは相手の端末に依頼を先に送り、両方の画面で同時に破棄演出する（デッキの中身は持ち主の端末にしかない）
+      // 「お互いのデッキの上からN枚破棄する」（target が both 系）: 自分の分を見せ終わってから、相手のデッキも同じ枚数破棄する。
+      // 何が破棄されたか、相手の分も両方の画面で見せる（以前オンラインでは、効果を使った側に相手の分が出ず、相手側では
+      // お互いの分が重なって出ていた）。オンラインの相手のデッキの中身は相手の端末にしかないので、相手の端末に破棄してもらい、
+      // 落ちたカードを返してもらう（_waitDeckTrashed）
       const _dtMutual = /^both/.test(String(step.target || ''));
       const _dtMutualRemote = _dtMutual && _isMutualRemote(ctx);
-      if (_dtMutualRemote) {
-        try { window._onlineSendCommand({ type: 'fx_deckTrashRequest', count: n, cardName: (ctx.card && ctx.card.name) || '' }); } catch (_) {}
-        const _k = Math.min(n, (opponent.deck || []).length);
-        for (let j = 0; j < _k; j++) opponent.deck.shift();
-        ctx.addLog && ctx.addLog('🗑 相手がデッキの上から' + _k + '枚破棄');
-        if (_k > 0) _noteDeckDiscard(ctx, 'ai', true);
-      }
-      // 相手（CPU）側の破棄（オンライン以外）。自分の破棄の後に行う
-      const _dtOppLocal = (done) => {
-        if (!_dtMutual || _dtMutualRemote) { done(); return; }
-        const k = Math.min(n, (opponent.deck || []).length);
-        const moved = [];
-        for (let j = 0; j < k; j++) { const c = opponent.deck.shift(); opponent.trash.push(c); moved.push(c); }
-        if (moved.length > 0) { _noteSelfDiscard(ctx, _flipSide(ctx.side), moved, 'deck'); _noteDeckDiscard(ctx, _flipSide(ctx.side)); }
-        if (moved.length > 0) ctx.addLog && ctx.addLog('🗑 ' + (ctx.side === 'player' ? '相手' : '自分') + 'のデッキ上から「' + moved.map(c => c.name || '?').join('」「') + '」をトラッシュへ');
+      const _dtOppPre = ctx.side === 'player' ? '相手の' : '';
+      const _dtShowOpp = (cards, done) => {
+        if (cards.length === 0) { done(); return; }
+        ctx.addLog && ctx.addLog('🗑 ' + (ctx.side === 'player' ? '相手' : '自分') + 'のデッキ上から「' + cards.map(c => c.name || '?').join('」「') + '」をトラッシュへ');
         ctx.renderAll && ctx.renderAll();
+        if (cards.length >= 3 && typeof window._showMoveBatch === 'function') { window._showMoveBatch(cards, _dtOppPre + 'デッキ', _dtOppPre + 'トラッシュ', done); return; }
         let q = 0;
         const nx = () => {
-          if (q >= moved.length || !window._fxCardMove) { done(); return; }
-          const c = moved[q++];
-          try { window._fxCardMove(c, (ctx.side === 'player' ? '相手の' : '') + 'デッキ', (ctx.side === 'player' ? '相手の' : '') + 'トラッシュ', nx); } catch (_) { nx(); }
+          if (q >= cards.length || !window._fxCardMove) { done(); return; }
+          const c = cards[q++];
+          try { window._fxCardMove(c, _dtOppPre + 'デッキ', _dtOppPre + 'トラッシュ', nx); } catch (_) { nx(); }
         };
         nx();
       };
+      const _dtOpp = (done) => {
+        if (!_dtMutual) { done(); return; }
+        const k = Math.min(n, (opponent.deck || []).length);
+        if (_dtMutualRemote) {
+          const reqId = 'dt' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+          try { window._onlineSendCommand({ type: 'fx_deckTrashRequest', count: n, cardName: (ctx.card && ctx.card.name) || '', reqId }); } catch (_) {}
+          for (let j = 0; j < k; j++) opponent.deck.shift();
+          if (k > 0) _noteDeckDiscard(ctx, 'ai', true);
+          if (k === 0 || typeof window._waitDeckTrashed !== 'function') { done(); return; }
+          window._waitDeckTrashed(reqId, (cards) => _dtShowOpp(cards, done));
+          return;
+        }
+        const moved = [];
+        for (let j = 0; j < k; j++) { const c = opponent.deck.shift(); opponent.trash.push(c); moved.push(c); }
+        if (moved.length > 0) { _noteSelfDiscard(ctx, _flipSide(ctx.side), moved, 'deck'); _noteDeckDiscard(ctx, _flipSide(ctx.side)); }
+        _dtShowOpp(moved, done);
+      };
       const _dtCallback = callback;
-      callback = (...a) => _dtOppLocal(() => _dtCallback(...a));
+      callback = (...a) => _dtOpp(() => _dtCallback(...a));
+      // CPU のデッキは「相手のデッキ → 相手のトラッシュ」と出す（以前は自分のデッキのように出ていた）
+      const _dtPre = ctx.side === 'player' ? '' : '相手の';
       let i = 0;
       const _dtBatch = Math.min(n, (player.deck || []).length) >= 3;
       const trashOne = () => {
@@ -26398,7 +26412,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           } catch(_) {}
         }
         // 3枚以上は一覧の演出を出し済み（_moveBatchIntro）なので、1枚ずつの表示は省略する
-        if (_dtBatch) { if (window._fxCardMove) window._fxCardMove(top, 'デッキ', 'トラッシュ', trashOne); else trashOne(); return; }
+        if (_dtBatch) { if (window._fxCardMove) window._fxCardMove(top, _dtPre + 'デッキ', _dtPre + 'トラッシュ', trashOne); else trashOne(); return; }
         // 一瞬カード画像を中央表示してから移動（簡易演出）
         const overlay = document.createElement('div');
         overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:62000;display:flex;align-items:center;justify-content:center;animation:fadeIn 0.15s ease;pointer-events:none;';
@@ -26407,14 +26421,14 @@ function executeRecipeStep(step, ctx, store, callback) {
         card.style.cssText = 'background:#0a0a0a;border:2px solid #ff5577;border-radius:10px;padding:14px;max-width:240px;text-align:center;box-shadow:0 0 30px rgba(255,85,119,0.5);';
         card.innerHTML = (src ? '<img src="'+src+'" style="width:160px;border-radius:6px;margin-bottom:8px;">' : '')
           + '<div style="color:#fff;font-size:13px;font-weight:bold;">' + (top.name || '?') + '</div>'
-          + '<div style="color:#ff5577;font-size:10px;margin-top:4px;">→ トラッシュへ</div>';
+          + '<div style="color:#ff5577;font-size:10px;margin-top:4px;">→ ' + _dtPre + 'トラッシュへ</div>';
         overlay.appendChild(card);
         document.body.appendChild(overlay);
         setTimeout(() => {
           if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
           // カード移動演出（あれば）
           if (window._fxCardMove) {
-            try { window._fxCardMove(top, 'デッキ', 'トラッシュ', () => setTimeout(trashOne, 200)); }
+            try { window._fxCardMove(top, _dtPre + 'デッキ', _dtPre + 'トラッシュ', () => setTimeout(trashOne, 200)); }
             catch(_) { setTimeout(trashOne, 200); }
           } else {
             setTimeout(trashOne, 200);

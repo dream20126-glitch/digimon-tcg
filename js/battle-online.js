@@ -1399,7 +1399,8 @@ function onRemoteCommand(cmd) {
             try { window._flushNonTurnDeferred(() => { renderAll(); sendStateSync(); _fireDelegated(); }); } catch (_) { _fireDelegated(); }
           } else _fireDelegated();
         }));
-      } else if (cmd.kind === 'destroy_subject') {
+      } else if (cmd.kind === 'destroy_subject' || cmd.byRequest) {
+        // byRequest: こちらのデッキから落ちたカードの演出を見せ終わってから、そのカードの効果を発揮する
         // 「デジモンが消滅したとき」の反応: 相手から届いた消滅の演出を見せ終わってから発揮する
         // （ラストティラノモン P-173「相手のデジモンがバトルで消滅したとき」の確認が、相手のデジモンの消滅演出より先に出ていた）
         _waitFxIdle(_fireDelegated);
@@ -1535,7 +1536,7 @@ function onRemoteCommand(cmd) {
       break;
     }
     // --- デッキの上から破棄の依頼（相手の効果「お互いのデッキの上からN枚破棄する」等の、こちら側の破棄） ---
-    // 依頼した側と同時に、こちらの画面で自分のデッキの上から破棄する演出をする
+    // 落ちたカードを相手に返し（fx_deckTrashed）、両方の画面で同じカードの移動を見せる
     case 'fx_deckTrashRequest': {
       const n = Math.max(0, parseInt(cmd.count, 10) || 0);
       const moved = [];
@@ -1546,20 +1547,31 @@ function onRemoteCommand(cmd) {
       }
       // 落ちたカード自身の「デッキから破棄されたとき」は、続けて届く fx_reactionDelegate（deck_discard・byRequest）で発揮する
       bs._requestedDeckTrash = (bs._requestedDeckTrash || []).concat(moved);
+      if (cmd.reqId) sendCommand({ type: 'fx_deckTrashed', reqId: cmd.reqId, cards: moved.map((c) => ({ name: c.name || '', cardNo: c.cardNo || '', imgSrc: cardImg(c) || '' })) });
       if (moved.length > 0) addLog('🗑 デッキ上から「' + moved.map(c => c.name).join('」「') + '」をトラッシュへ（' + (cmd.cardName ? '「' + cmd.cardName + '」の効果' : '相手の効果') + '）');
       else addLog('⚠ デッキが無いため破棄できません');
       renderAll();
       sendStateSync();
+      // 相手から届いた演出（相手のデッキの分）が終わってから出す（重ならないように演出キューに入れる）
       if (moved.length > 0 && window._fxCardMove) {
-        const _restorePopup = _hideRemoteAnnounceWhile();
-        let q = 0;
-        const nx = () => {
-          if (q >= moved.length) { _restorePopup(); renderAll(); return; }
-          const c = moved[q++];
-          try { window._fxCardMove(c, 'デッキ', 'トラッシュ', nx); } catch (_) { nx(); }
-        };
-        nx();
+        enqueueFx((done) => {
+          const _restorePopup = _hideRemoteAnnounceWhile();
+          const fin = () => { _restorePopup(); renderAll(); done(); };
+          if (moved.length >= 3 && typeof window._showMoveBatch === 'function') { window._showMoveBatch(moved, 'デッキ', 'トラッシュ', fin); return; }
+          let q = 0;
+          const nx = () => {
+            if (q >= moved.length) { fin(); return; }
+            const c = moved[q++];
+            try { window._fxCardMove(c, 'デッキ', 'トラッシュ', nx); } catch (_) { nx(); }
+          };
+          nx();
+        });
       }
+      break;
+    }
+    case 'fx_deckTrashed': {
+      const w = _deckTrashedWaiters[cmd.reqId];
+      if (w) w(Array.isArray(cmd.cards) ? cmd.cards : []);
       break;
     }
     // --- 相手のアタックのバトルで、こちらのデジモンが消滅するとき: ≪防壁≫を使うか（持ち主のこちらが決めて破棄する） ---
@@ -3563,6 +3575,14 @@ window._waitMoveBatchAck = (batchId, cb) => {
   waitOv.innerHTML = '<div style="color:#ffaa00;font-size:14px;font-weight:bold;text-align:center;text-shadow:0 0 10px #ffaa00;">⏳ 相手の確認待ち...</div>';
   document.body.appendChild(waitOv); _autoHideWhileLocalEffect(waitOv);
   _moveBatchAckWaiters[batchId] = () => { if (waitOv.parentNode) waitOv.parentNode.removeChild(waitOv); cb(); };
+};
+// 相手の端末に破棄してもらったカード（fx_deckTrashRequest の返事）を待つ。cb(cards)
+// 相手が何かを選ぶ処理ではなく端末が自動で返すので、届かないとき（相手の画面が古い版のまま等）は、見せるのを省いて先へ進む
+const _deckTrashedWaiters = {};
+window._waitDeckTrashed = (reqId, cb) => {
+  const t = setTimeout(() => fin([]), 8000);
+  const fin = (cards) => { if (!_deckTrashedWaiters[reqId]) return; delete _deckTrashedWaiters[reqId]; clearTimeout(t); cb(cards); };
+  _deckTrashedWaiters[reqId] = fin;
 };
 // 攻撃側: 防御側のブロックのバトル解決の完了（block_battle_done）を待つ
 window._waitForBlockBattleDone = (cb) => {

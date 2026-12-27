@@ -4377,6 +4377,27 @@ export function fxEffectHit(kind, p, callback) {
       }
       return { x, it, after, layers, rem, pre2 };
     });
+    // 剥がれたカードは、そのまま盤面の持ち主のトラッシュへ飛び込む（2026-12-27）。盤面のトラッシュが見えるよう幕を薄くする
+    const bins = {};
+    cols.forEach((col) => {
+      const sd = col.it.remote ? 'ai' : 'player';
+      if (!(sd in bins)) { const br = _boardTrashRect(sd); bins[sd] = br ? { r: br, x: br.left + br.width / 2, y: br.top + br.height / 2, n: 0 } : null; }
+      col.bin = bins[sd];
+    });
+    const binList = Object.values(bins).filter(Boolean);
+    if (binList.length) {
+      ov.dataset.mvLayer = '1';
+      ov.style.background = 'rgba(4,4,16,0.45)';
+      _mvPeekStart(binList.map((b) => ({ x: b.x, y: b.y })));
+      binList.forEach((b) => {
+        b.el = document.createElement('div');
+        b.el.style.cssText = 'position:absolute;left:' + (b.r.left - 3) + 'px;top:' + (b.r.top - 3) + 'px;width:' + b.r.width + 'px;height:' + b.r.height + 'px;border:3px solid #ff5566;border-radius:8px;box-shadow:0 0 14px #ff5566,inset 0 0 10px #ff556688;opacity:0;transition:opacity 0.2s;';
+        b.plus = document.createElement('div');
+        b.plus.style.cssText = 'position:absolute;left:0;top:0;padding:1px 9px;border-radius:999px;background:rgba(0,0,0,0.85);border:1px solid #ff5566;font-size:13px;font-weight:900;color:#fff;white-space:nowrap;opacity:0;z-index:60;';
+        ov.appendChild(b.el); ov.appendChild(b.plus);
+      });
+    }
+    const PEEL = 320, FLY = 440;
     const T0 = 650, STEP = 620;
     for (let j = 0; j < maxLayers; j++) {
       setTimeout(() => {
@@ -4384,11 +4405,37 @@ export function fxEffectHit(kind, p, callback) {
           const d = col.layers[j];
           if (!d) return;
           const r = d.getBoundingClientRect();
-          // めくれる: 上の辺を軸に手前へ倒れながら上へ飛んでいく
-          d.style.transition = 'transform 0.55s cubic-bezier(.5,0,.8,.5),opacity 0.55s,filter 0.3s';
-          d.style.filter = 'brightness(1.6)';
-          d.style.transform = 'perspective(700px) translateY(' + (-DH * 0.35) + 'px) rotateX(-115deg) rotateZ(' + ((Math.random() - 0.5) * 16) + 'deg)';
-          d.style.opacity = '0';
+          const bin = col.bin;
+          if (bin && d.animate) {
+            // めくれる: 上の辺を軸に手前へ倒れて剥がれ、起き上がりながらトラッシュへ飛び込む
+            const pose = (x, y, rx, rz, sc) => 'perspective(700px) translate(' + x + 'px,' + y + 'px) rotateX(' + rx + 'deg) rotateZ(' + rz + 'deg) scale(' + sc + ')';
+            const S = Math.max(0.15, Math.min(0.6, bin.r.width / DW * 0.7));
+            const tx = bin.x - (col.x - j * OFF), ty = bin.y - (cy - j * OFF - DH / 2) - DH * S / 2;
+            const tilt = (Math.random() - 0.5) * 16;
+            d.style.zIndex = '50';
+            d.animate([
+              { transform: pose(0, 0, 0, 0, 1), filter: 'brightness(1)', easing: 'cubic-bezier(.4,0,.6,1)' },
+              { transform: pose(0, -DH * 0.35, -78, tilt, 1), filter: 'brightness(1.6)', offset: PEEL / (PEEL + FLY), easing: 'cubic-bezier(.45,0,.8,.7)' },
+              { transform: pose(tx, ty, 0, 360, S), filter: 'brightness(1)' },
+            ], { duration: PEEL + FLY, fill: 'forwards' });
+            bin.el.style.opacity = '1';
+            setTimeout(() => {
+              d.style.visibility = 'hidden';
+              bin.n++;
+              bin.plus.innerText = '🗑 +' + bin.n;
+              bin.plus.style.opacity = '1';
+              bin.plus.style.left = Math.max(4, Math.min(W - bin.plus.offsetWidth - 4, bin.x - bin.plus.offsetWidth / 2)) + 'px';
+              bin.plus.style.top = Math.max(4, bin.r.top - 24) + 'px';
+              bin.el.animate([{ transform: 'scale(1.18)', background: '#ff556666' }, { transform: 'scale(1)', background: 'transparent' }], { duration: 260, easing: 'ease-out' });
+              if (col === cols.find((c) => c.layers[j])) { try { window._sfx && window._sfx('trashIn'); } catch (_) {} }
+            }, PEEL + FLY);
+          } else {
+            // トラッシュの場所が分からないとき: 手前へ倒れながら上へ消える（従来）
+            d.style.transition = 'transform 0.55s cubic-bezier(.5,0,.8,.5),opacity 0.55s,filter 0.3s';
+            d.style.filter = 'brightness(1.6)';
+            d.style.transform = 'perspective(700px) translateY(' + (-DH * 0.35) + 'px) rotateX(-115deg) rotateZ(' + ((Math.random() - 0.5) * 16) + 'deg)';
+            d.style.opacity = '0';
+          }
           for (let q = 0; q < 7; q++) {
             const sp = document.createElement('div');
             sp.style.cssText = 'position:absolute;left:' + (r.left + Math.random() * r.width) + 'px;top:' + (r.top + 4) + 'px;width:6px;height:6px;border-radius:50%;background:#e2c8ff;box-shadow:0 0 8px #aa66ff;'
@@ -4411,6 +4458,7 @@ export function fxEffectHit(kind, p, callback) {
       }
     }, tGlow - 150);
     total = tGlow + 1000;
+    if (binList.length) setTimeout(_mvPeekEnd, total);
   } else if (kind === 'evo_discard') {
     const holder = p.holder || p.card;
     _hitTitle(ov, Math.max(14, cy - CH / 2 - 80), '📤 進化元を破棄', '#ff9933');

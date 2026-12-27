@@ -4362,6 +4362,12 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if (craFilter && !cardMatchesFilter(c, craFilter)) continue;
         craTargets.push(i);
       }
+      // 「このデジモンのアタック対象は変更されない」（EX14-055）は自分自身だけ。ほかの自分のデジモンは選ばせない（場にいなければ何もしない）
+      if (defaultTarget && defaultTarget.code === 'target_self') {
+        const _craSelf = craTargets.filter((i) => player.battleArea[i] === ctx.card);
+        craTargets.length = 0;
+        craTargets.push(..._craSelf);
+      }
       if (craTargets.length === 0) { callback(); break; }
       const craDur = (ctx.block && ctx.block.duration ? ctx.block.duration.code : 'dur_this_turn');
       const craApply = (idx) => {
@@ -4370,7 +4376,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         addBuffDirect(c, 'cant_redirect_attack', 0, craDur, ctx);
         ctx.addLog('🛡 「' + c.name + '」のアタックの対象は変更されない');
       };
-      if (effectiveSide === 'ai') {
+      if (effectiveSide === 'ai' || (defaultTarget && defaultTarget.code === 'target_self')) {
         craApply(ctx._forceTargetIdx ?? craTargets[0]);
         ctx.renderAll(); callback(); break;
       }

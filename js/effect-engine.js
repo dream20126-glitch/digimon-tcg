@@ -348,7 +348,13 @@ function _entryStillValid(e, bs) {
 function _reactionStillValid(r, bs, recipeKey) {
   if (!r || !bs || r.zone) return true; // ゾーン効果（トラッシュ等）は別途 _cardStillInZone で判定
   // 「進化元にあるこのカードが破棄されたとき」（P-167）は、破棄されてトラッシュにあるカード自身の効果なので、場にいなくても発揮する
-  if (r._selfEvoDiscard) return true;
+  // ただし発揮する前にトラッシュから離れていたら（ほかの効果で登場した・手札に戻った等）、新しいカードになっているので発揮できない
+  // （公式ルール 3-1-3-1 / 15-4-4-3。ベルゼブモン EX2-044 の効果で、一緒に破棄されたインプモン EX10-037 を登場させた後も、
+  // そのインプモンの「デッキから破棄されたとき」が発揮していた）
+  if (r._selfEvoDiscard) {
+    const _d = r.eventSourceCard || r.sourceCard || r.card;
+    return ['player', 'ai'].some((sd) => bs[sd] && (bs[sd].trash || []).includes(_d));
+  }
   if (_LEAVING_TRIGGER_CODES.has(recipeKey)) return true;
   if (r.sourceCard && r.sourceCard !== r.card) return _evoSourceOnField(bs, r.sourceCard);
   return _cardOnField(bs, r.card);

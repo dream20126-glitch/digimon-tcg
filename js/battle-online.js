@@ -1583,7 +1583,7 @@ function onRemoteCommand(cmd) {
         addLog('🛡 【防壁】「' + card.name + '」がセキュリティ1枚破棄で消滅回避！（残り' + bs.player.security.length + '枚）');
         renderAll();
         // 防壁でセキュリティが減った →「セキュリティが減ったとき」（効果による減少）
-        if (typeof window._fireSecurityDecreaseByEffect === 'function') window._fireSecurityDecreaseByEffect('player', card, () => reply(true));
+        if (typeof window._fireSecurityDecreaseByEffect === 'function') window._fireSecurityDecreaseByEffect('player', card, () => reply(true), t);
         else reply(true);
       });
       break;

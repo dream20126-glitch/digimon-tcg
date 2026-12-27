@@ -732,9 +732,11 @@ function _showEvadeDodge(card, remote, done) {
   setTimeout(() => { ov.remove(); done(); }, 2500);
 }
 // 効果（≪防壁≫等）で自分のセキュリティが減ったとき →「セキュリティが減ったとき」（battle-online.js の fx_barrierRequest から）
-if (typeof window !== 'undefined') window._fireSecurityDecreaseByEffect = (side, card, cb) => {
+if (typeof window !== 'undefined') window._fireSecurityDecreaseByEffect = (side, card, cb, discarded) => {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
-  try { _fireWhenSecurityDecrease(side, bs, ctxBase, () => cb && cb(), { cause: { type: 'effect', causerSide: side, causerCard: card } }); }
+  // discarded: 破棄されたカード（自身の「セキュリティから効果で破棄されたとき」用。EX10-041）
+  const _next = () => { if (discarded && typeof window._fireSelfSecurityDiscard === 'function') window._fireSelfSecurityDiscard([discarded], side, card, ctxBase, () => cb && cb()); else cb && cb(); };
+  try { _fireWhenSecurityDecrease(side, bs, ctxBase, _next, { cause: { type: 'effect', causerSide: side, causerCard: card } }); }
   catch (e) { console.error('[secDecreaseByEffect]', e); cb && cb(); }
 };
 function _tryCancelDestroyAsync(card, ownerSidePlayer, side, onlyBattle, callback0) {
@@ -800,7 +802,9 @@ function _tryCancelDestroyAsync(card, ownerSidePlayer, side, onlyBattle, callbac
         if (_onlineMode && _sendCommand) { try { _sendCommand({ type: 'fx_effectClose' }); } catch (_) {} }
         callback({ canceled: true, reason: 'barrier' });
       };
-      try { _fireWhenSecurityDecrease(side, bs, ctxBase, _fin, { cause }); } catch (e) { console.error('[barrier secDecrease]', e); _fin(); }
+      // 続けて、破棄されたカード自身の「セキュリティから効果で破棄されたとき」（EX10-041）
+      const _fin2 = () => { if (trashed && typeof window._fireSelfSecurityDiscard === 'function') window._fireSelfSecurityDiscard([trashed], side, card, ctxBase, _fin); else _fin(); };
+      try { _fireWhenSecurityDecrease(side, bs, ctxBase, _fin2, { cause }); } catch (e) { console.error('[barrier secDecrease]', e); _fin(); }
     });
     return;
   }
@@ -1670,9 +1674,11 @@ const _EVO_TOKENS = [
     const cards = [...(p.battleArea || []), ...(p.tamerArea || [])].filter(Boolean);
     return cards.some((c) => _cardHasEvolveName(c, m[1], !m[2]));
   } }) },
-  { re: /^自分のセキュリティが(\d+)枚(以下|以上)?の間、/, fn: (m) => ({ kind: 'cond', test: (b, ctx) => {
+  // セキュリティ・トラッシュ（ベルゼブモンACE EX10-074「自分のトラッシュが20枚以上の間、」）・手札・デッキの枚数
+  { re: /^自分の(セキュリティ|トラッシュ|手札|デッキ)が(\d+)枚(以下|以上)?の間、/, fn: (m) => ({ kind: 'cond', test: (b, ctx) => {
     const p = bs && bs[ctx.side]; if (!p) return false;
-    return _evoCmp((p.security || []).length, Number(m[1]), m[2]);
+    const zone = { 'セキュリティ': 'security', 'トラッシュ': 'trash', '手札': 'hand', 'デッキ': 'deck' }[m[1]];
+    return _evoCmp((p[zone] || []).length, Number(m[2]), m[3]);
   } }) },
   // --- 進化元の下のカード ---
   { re: /^進化元に「(.+?)」(を含むカード)?がある/, fn: (m) => ({ kind: 'stack', test: (b) =>

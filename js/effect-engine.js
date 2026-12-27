@@ -3193,6 +3193,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       if (ctx.bs && opponent === (ctx.side === 'player' ? ctx.bs.ai : ctx.bs.player)) _sendOppSecurityMovesNow(ctx, _sttCards.map((c, i) => ({ card: c, idx: i, to: 'trash' })));
       if (ctx.bs) ctx.bs._lastActionCount = _discardedCount;
       _noteSecurityDecrease(ctx, opponent, _discardedCount);
+      _noteSelfDiscard(ctx, _sideOfPlayer(ctx, opponent), _sttCards, 'security');
       ctx.renderAll();
       // セキュリティ→トラッシュの移動演出。破棄されたカードは公開情報なので、自分・相手どちらの画面も表向き
       // （オオクワモン BT26-042 進化元「相手のセキュリティを上から1枚破棄する」で演出が無かった）
@@ -4440,12 +4441,14 @@ function runOneAction(action, defaultTarget, ctx, callback) {
     case 'security_trash_bottom': {
       const n = action.value || 1;
       let _discardedCount = 0;
+      const _stbCards = [];
       const opponent = /^own_security/.test(String(action._stepTarget || '')) ? player : _sttOppPlayer;
       for(let i = 0; i < n; i++) {
-        if(opponent.security.length > 0) { opponent.trash.push(opponent.security.pop()); ctx.addLog('🛡 セキュリティ（下から）破棄'); _discardedCount++; }
+        if(opponent.security.length > 0) { const _sbc = opponent.security.pop(); opponent.trash.push(_sbc); _stbCards.push(_sbc); ctx.addLog('🛡 セキュリティ（下から）破棄'); _discardedCount++; }
       }
       if (ctx.bs) ctx.bs._lastActionCount = _discardedCount;
       _noteSecurityDecrease(ctx, opponent, _discardedCount);
+      _noteSelfDiscard(ctx, _sideOfPlayer(ctx, opponent), _stbCards, 'security');
       ctx.renderAll(); callback();
       break;
     }
@@ -10766,6 +10769,11 @@ function _purgeOffFieldGrants(bs) {
 // 相手のデジモンはレスト（アタック等）できていた。効果を受ける側（side）の継続効果を計算し直すたびに、両方の場のカードの
 // 継続効果から引いてきて印を立てる（オンラインでは持ち主の端末が自分のカードに付ける）
 const _CONT_CANT_FLAGS = { cant_rest: ['cantRest'], cant_attack: ['cantAttack'], cant_block: ['cantBlock'], cant_attack_block: ['cantAttack', 'cantBlock'] };
+// 「アタックできない」のうち、アタック先を限るもの（options の player_only / digimon_only）の状態の種類。無ければ ''
+function _contCantAttackKind(step) {
+  if (!step || step.action !== 'cant_attack' || !Array.isArray(step.options)) return '';
+  return step.options.includes('digimon_only') ? 'cant_attack_digimon' : step.options.includes('player_only') ? 'cant_attack_player' : '';
+}
 function _applyIncomingContinuousCants(bs, side) {
   if (!bs || !bs[side]) return;
   const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
@@ -10798,6 +10806,8 @@ function _applyIncomingContinuousCants(bs, side) {
           if ((scope === 'other_own' || scope === 'target_other_own') && c === src) return;
           if (st.filter && !cardMatchesFilter(c, st.filter, bs, srcSide, src)) return;
           if (srcSide !== side && hasActiveImmuneEffects(c, srcSide, srcType, st.action)) return;
+          const _cpKind = _contCantAttackKind(st);
+          if (_cpKind) { if (!c.buffs) c.buffs = []; if (!c.buffs.some((b) => b && b.type === _cpKind)) c.buffs.push({ type: _cpKind, value: 0, duration: 'permanent', source: 'recipe_perm' }); return; }
           flags.forEach((f) => { c[f] = true; });
         };
         if (wantDigi) tgtBattle.forEach(apply);
@@ -11109,6 +11119,10 @@ function _applyPermanentEffectsImpl(bs, side, context) {
             && (!step.target || /^self(_card)?$/.test(String(step.target)))) {
             // ガードロモン等「【自分のターン】このデジモンはアタックできない」
             // （「相手のデジモン全ては〜」等、ほかのカードが対象のものは _applyIncomingContinuousCants）
+            // 「【自分のターン】このデジモンはプレイヤーにアタックできない」（ファスコモン ST14-04。player_only）/「デジモンに〜」（digimon_only）:
+            // アタックできない印は立てず、アタック先だけを制限する状態を付ける（以前はデジモンにもアタックできなかった）
+            const _cpKind = _contCantAttackKind(step);
+            if (_cpKind) { if (!card.buffs) card.buffs = []; card.buffs.push({ type: _cpKind, value: 0, duration: 'permanent', source: 'recipe_perm' }); return; }
             if (step.action !== 'cant_block') card.cantAttack = true;
             if (step.action !== 'cant_attack') card.cantBlock = true;
           } else if (step.action === 'cant_redirect_attack' && (!step.target || step.target === 'self_card' || step.target === 'self')) {
@@ -13175,6 +13189,8 @@ if (typeof _fireWhenEvoDiscardTriggersQueued === 'function') _COLLECTABLE_REACTI
 if (typeof _fireWhenHandDiscardTriggersQueuedWithCause === 'function') _COLLECTABLE_REACTION_FNS.add(_fireWhenHandDiscardTriggersQueuedWithCause);
 if (typeof _fireWhenSecurityDecreaseQueuedWithCause === 'function') _COLLECTABLE_REACTION_FNS.add(_fireWhenSecurityDecreaseQueuedWithCause);
 if (typeof _fireWhenHandIncreaseQueued === 'function') _COLLECTABLE_REACTION_FNS.add(_fireWhenHandIncreaseQueued);
+// デッキが破棄されたとき・このカードがデッキ／セキュリティから破棄されたとき（同時に誘発するので順番を選べる）
+[_fireWhenDeckDiscardQueued, _fireSelfDiscardQueued, _delegateSelfDiscardQueued].forEach((f) => _COLLECTABLE_REACTION_FNS.add(f));
 
 // fireDestroyChain をキュー経由で保留発火する際のラッパー。_lastDestroyCause は
 // キューに積んだ時点の値をargsとして保持しておき、実際に発火する直前（＝他の保留反応と
@@ -16215,6 +16231,21 @@ export function fireDelegatedReactionTriggers(recipeKey, bs, ctxBase, done, cmd)
   if (kind === 'security_increase') {
     return fireWhenSecurityIncreaseTriggers(cmd.increasedSide, bs, ctxBase, done, { cause: cmd.cause || null, onlySide: 'player' });
   }
+  if (kind === 'deck_discard') {
+    return _fireWhenDeckDiscardTriggers(cmd.discardedSide, bs, ctxBase, done, { cause: cmd.cause || null, onlySide: 'player' });
+  }
+  if (kind === 'self_discard') {
+    // 相手の効果でこちらのセキュリティから破棄されたカード自身の効果（もうトラッシュにある。新しいものから探す）
+    const tr = (bs.player && bs.player.trash) || [];
+    const found = [];
+    (Array.isArray(cmd.cards) ? cmd.cards : []).forEach((ref) => {
+      for (let i = tr.length - 1; i >= 0; i--) {
+        const c = tr[i];
+        if (c && !found.includes(c) && (c.cardNo || '') === ((ref && ref.cardNo) || '') && (c.name || '') === ((ref && ref.name) || '')) { found.push(c); break; }
+      }
+    });
+    return _fireSelfDiscardQueued(found, 'player', cmd.fromZone || 'security', cmd.cause || null, bs, ctxBase, done);
+  }
   if (kind === 'option_used') {
     return fireOptionUsedTriggers(cmd.usedSide, bs, ctxBase, done, { onlySide: 'player' });
   }
@@ -16873,35 +16904,117 @@ function _noteSecurityIncrease(ctx, owner) {
   enqueueReaction(ctx.bs, _fireWhenSecurityIncreaseQueued, [cause, side, ctx.bs, ctxBase]);
 }
 
-// ===== 「このカードがデッキから破棄されたとき」（ウィザーモン P-077） =====
-// レシピ: discard ＋ trigger_from:'deck'（どこから：デッキ）＋ in_zone:'deck' ＋ 発動主体 self_deck（このカード＞デッキ）。
-// デッキの上から破棄したカードのうち、この効果を持つものを、破棄されたカード自身の効果として発揮する（保留キュー）
-function _selfDeckDiscardSteps(card) {
+// ===== 「このカードがデッキ／セキュリティから破棄されたとき」（ウィザーモン P-077・ウィザーモン EX10-041） =====
+// レシピ: discard ＋ trigger_from（どこから：デッキ／セキュリティ）＋ in_zone:'deck'（発動領域。セキュリティなら 'security' でもよい）
+// ＋ 発動主体 self_deck / self_security（このカード＞デッキ／セキュリティ）。
+// 破棄されたカードのうち、この効果を持つものを、破棄されたカード自身の効果として発揮する（保留キュー）
+// fromZone: 'deck' | 'security'
+function _selfDiscardSteps(card, fromZone) {
   const r = _parseCardRecipe(card);
   if (!r) return [];
-  // in_zone:'deck' のステップは場のスコープ（null）では除外されるので、デッキのスコープで探す
+  // in_zone 付きのステップは場のスコープ（null）では除外されるので、そのゾーンのスコープで探す
   // （以前は場のスコープで探していて見つからず、P-017 でデッキから破棄されても発揮しなかった）
-  const steps = _withZoneScope('deck', () => _lookupTriggerSteps(r, 'when_evo_discard', card)) || [];
-  return steps.filter((st) => {
+  const pick = (scope) => _filterStepChains(_withZoneScope(scope, () => _lookupTriggerSteps(r, 'when_evo_discard', card)) || [], (st) => {
     if (!st || typeof st !== 'object') return false;
     const tf = Array.isArray(st.trigger_from) ? st.trigger_from : (st.trigger_from ? [st.trigger_from] : []);
-    const fromDeck = tf.includes('deck') || st.in_zone === 'deck';
-    if (!fromDeck) return false;
+    if (tf.length > 0 ? !tf.includes(fromZone) : st.in_zone !== fromZone) return false;
     const subs = _resolveStepSubjectList(st, 'when_evo_discard');
-    return subs.length === 0 || subs.some((x) => { const v = String(x || ''); return v === '' || v === 'self' || v === 'self_deck' || v === 'self_card'; });
+    return subs.length === 0 || subs.some((x) => ['', 'self', 'self_card', 'self_' + fromZone].includes(String(x || '')));
+  });
+  return pick('deck').concat(pick('security'));
+}
+// cause: 破棄の原因（「効果で破棄されたとき」「『EX2-039 インプモン』の効果以外で」の判定用）
+function _fireSelfDiscardQueued(cards, side, fromZone, cause, bs, ctxBase, callback) {
+  const finish = () => { try { callback && callback(); } catch (_) {} };
+  if (!bs) { finish(); return; }
+  const extra = [];
+  const prev = bs._lastDestroyCause;
+  bs._lastDestroyCause = cause || null;
+  try {
+    (cards || []).forEach((card) => {
+      const steps = _filterStepChains(_selfDiscardSteps(card, fromZone), (st) => _destroyCauseMatches(st, bs, side, card, 'when_evo_discard')
+        && _evalTriggerConditionsArray(st.trigger_conditions, st.trigger_conditions_op, card, bs, side, st.trigger_conditions_chain));
+      if (steps.length > 0) extra.push({ card, sourceCard: card, recipe: steps, triggerCode: 'when_evo_discard', eventSourceCard: card, _selfEvoDiscard: true });
+    });
+  } finally { bs._lastDestroyCause = prev; }
+  if (extra.length === 0) { finish(); return; }
+  // 場のカードは探さず（stepFilter が常に false）、用意した反応だけを発揮する。「自分のデッキが破棄されたとき」等と同時に誘発したら順番を選べる
+  _fireSidedReactionTriggers(side, 'when_evo_discard', bs, ctxBase, finish, () => false, { cause: cause || null, extraReactions: extra });
+}
+// 相手のセキュリティから破棄したカード自身の効果は、持ち主の端末で発揮してもらう（オンライン）
+function _delegateSelfDiscardQueued(refs, fromZone, cause, callback) {
+  _delegateReactionToOpponent({ recipeKey: 'when_evo_discard', kind: 'self_discard', fromZone, cards: refs, cause: _causeForOpponent(cause) }, callback);
+}
+// 効果でデッキ／セキュリティのカードを破棄したときに呼ぶ（side＝カードの持ち主 'player'/'ai'）
+function _noteSelfDiscard(ctx, side, cards, fromZone) {
+  if (!ctx || !ctx.bs || !side) return;
+  const hit = (Array.isArray(cards) ? cards : [cards]).filter((c) => c && _selfDiscardSteps(c, fromZone).length > 0);
+  if (hit.length === 0) return;
+  const cause = { type: 'effect', causerSide: ctx.side, causerCard: ctx.card };
+  if (side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) {
+    // 相手のデッキは相手の端末が破棄し、そこで発揮する
+    if (fromZone !== 'security') return;
+    enqueueReaction(ctx.bs, _delegateSelfDiscardQueued, [hit.map((c) => ({ cardNo: c.cardNo || '', name: c.name || '' })), fromZone, cause]);
+    return;
+  }
+  const ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge };
+  enqueueReaction(ctx.bs, _fireSelfDiscardQueued, [hit, side, fromZone, cause, ctx.bs, ctxBase]);
+}
+function _sideOfPlayer(ctx, owner) {
+  if (!ctx || !ctx.bs) return null;
+  return owner === ctx.bs.player ? 'player' : (owner === ctx.bs.ai ? 'ai' : null);
+}
+// ≪防壁≫で破棄したセキュリティ（battle-combat.js から）。効果の処理の途中ではないので、その場で発揮する
+if (typeof window !== 'undefined') window._fireSelfSecurityDiscard = (cards, side, causerCard, ctxBase, cb) => {
+  try { _fireSelfDiscardQueued((cards || []).filter(Boolean), side, 'security', { type: 'effect', causerSide: side, causerCard }, ctxBase && ctxBase.bs, ctxBase, cb); }
+  catch (e) { console.error('[selfSecurityDiscard]', e); cb && cb(); }
+};
+
+// ===== 「自分の／相手のデッキが破棄されたとき」（ベルゼブモン ST14-08・BT19-071 等） =====
+// レシピ: discard ＋ trigger_from:'deck' ＋ 発動主体 own_deck（自分＞デッキ）/ opp_deck / both_deck。
+// 場のカード（進化元効果も含む）が反応する。デッキの上から何枚破棄しても、1つの効果につき誘発は1回（公式ルール 5-2）
+function _deckDiscardStepMatches(step, reactSide, discardedSide) {
+  if (!step) return false;
+  const tf = Array.isArray(step.trigger_from) ? step.trigger_from : (step.trigger_from ? [step.trigger_from] : []);
+  if (tf.length > 0 && !tf.includes('deck')) return false;
+  return _resolveStepSubjectList(step, 'when_evo_discard').some((x) => {
+    const m = /^(own|opp|opponent|both)(_deck)?$/.exec(String(x || ''));
+    if (!m || (!m[2] && tf.length === 0)) return false;
+    if (m[1] === 'both') return true;
+    return (m[1] === 'own') === (reactSide === discardedSide);
   });
 }
-function _fireSelfDeckDiscardQueued(card, side, bs, ctxBase, callback) {
-  const steps = _selfDeckDiscardSteps(card).filter((st) => _evalTriggerConditionsArray(st.trigger_conditions, st.trigger_conditions_op, card, bs, side, st.trigger_conditions_chain));
-  if (steps.length === 0) { try { callback && callback(); } catch (_) {} return; }
-  _runReactionEffect({ card, sourceCard: card, recipe: steps, triggerCode: 'when_evo_discard', eventSourceCard: card }, side, bs, ctxBase, () => { try { callback && callback(); } catch (_) {} });
+function _fireWhenDeckDiscardTriggers(discardedSide, bs, ctxBase, done, opts) {
+  opts = opts || {};
+  const finish = () => { try { done && done(); } catch (_) {} };
+  if (!bs) { finish(); return; }
+  const cause = opts.cause || null;
+  const isOnline = !!(window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand);
+  const scanSide = (sd, next) => {
+    if (opts.onlySide && opts.onlySide !== sd) { next(); return; }
+    if (sd === 'ai' && isOnline) {
+      // 相手のカードの反応は相手の端末で発揮してもらう（反応するカードが無ければ送らない）
+      if (!_anyBoardCardHasStep({ ai: bs.ai }, 'when_evo_discard', (s) => _deckDiscardStepMatches(s, 'ai', discardedSide))) { next(); return; }
+      _delegateReactionToOpponent({ recipeKey: 'when_evo_discard', kind: 'deck_discard', discardedSide: _flipSide(discardedSide), cause: _causeForOpponent(cause) }, next);
+      return;
+    }
+    _fireSidedReactionTriggers(sd, 'when_evo_discard', bs, ctxBase, next, (step, rs) => _deckDiscardStepMatches(step, rs, discardedSide), { cause });
+  };
+  const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
+  scanSide(turnSide, () => scanSide(_flipSide(turnSide), finish));
 }
-function _noteSelfDeckDiscard(ctx, side, card) {
-  if (!ctx || !ctx.bs || !card) return;
-  if (side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) return;
-  if (_selfDeckDiscardSteps(card).length === 0) return;
+function _fireWhenDeckDiscardQueued(cause, discardedSide, bs, ctxBase, callback) {
+  _fireWhenDeckDiscardTriggers(discardedSide, bs, ctxBase, callback, { cause });
+}
+// 効果でデッキの上から破棄したときに呼ぶ（side＝破棄されたデッキの持ち主）
+function _noteDeckDiscard(ctx, side) {
+  if (!ctx || !ctx.bs || !side) return;
+  if (!_anyBoardCardHasStep(ctx.bs, 'when_evo_discard', (s) => _deckDiscardStepMatches(s, 'player', side) || _deckDiscardStepMatches(s, 'ai', side))) return;
+  const pend = ctx.bs._pendingReactions || [];
+  if (pend.some((r) => r && r.fn === _fireWhenDeckDiscardQueued && r.args[1] === side && r.args[0] && r.args[0].causerCard === ctx.card)) return;
+  const cause = { type: 'effect', causerSide: ctx.side, causerCard: ctx.card };
   const ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge };
-  enqueueReaction(ctx.bs, _fireSelfDeckDiscardQueued, [card, side, ctx.bs, ctxBase]);
+  enqueueReaction(ctx.bs, _fireWhenDeckDiscardQueued, [cause, side, ctx.bs, ctxBase]);
 }
 
 // ===== 「カードが戻ったとき」（deck_bounce） =====
@@ -17544,7 +17657,11 @@ function _discardToLegacyStep(step) {
     return out;
   }
   if (zone === 'own_deck' || zone === 'both_deck') {
-    const out = Object.assign(base, { action: 'deck_trash_top', value: hasVal ? step.value : (sufN || 1), target: zone === 'both_deck' ? 'both' : 'own' });
+    // 「3枚まで破棄できる」（own_deck:up_to_3。バアルモン BT10-081・インプモン EX2-039）: 枚数は deck_trash_top で選ぶ（_deckUpTo）
+    // （以前は「まで」を読めず、いつも1枚だけ破棄していた）
+    const upM = /^up_to_(\d+)$/.exec(suf);
+    const out = Object.assign(base, { action: 'deck_trash_top', value: hasVal ? step.value : (upM ? parseInt(upM[1], 10) : (sufN || 1)), target: zone === 'both_deck' ? 'both' : 'own',
+      _deckUpTo: !!upM || step.value_mode === 'up_to' || undefined });
     delete out.filter;
     return out;
   }
@@ -17848,6 +17965,7 @@ function _runSecurityDiscard(secSide, spec, ctx, done) {
     const cause = { type: 'effect', causerSide: ctx.side, causerCard: ctx.card };
     const ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge };
     enqueueReaction(ctx.bs, _fireWhenSecurityDecreaseQueuedWithCause, [cause, secSide, ctx.bs, ctxBase]);
+    _noteSelfDiscard(ctx, secSide, removed, 'security');
   }
   ctx.renderAll && ctx.renderAll();
   // トラッシュは公開領域なので、破棄したセキュリティは表向きにして1枚ずつ見せる（両者の画面）
@@ -17866,14 +17984,15 @@ function _runSecurityDiscard(secSide, spec, ctx, done) {
 }
 
 // セキュリティを何枚破棄するか（1〜max枚）を選ぶ。cb(枚数)
-function _askSecurityDiscardCount(max, cb) {
+function _askSecurityDiscardCount(max, cb) { _askDiscardCount('🛡 セキュリティを何枚破棄しますか？（' + max + '枚まで）', max, cb); }
+function _askDiscardCount(title, max, cb) {
   const ov = document.createElement('div');
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:60000;display:flex;align-items:center;justify-content:center;padding:16px;';
   const box = document.createElement('div');
   box.style.cssText = 'background:rgba(0,10,20,0.96);border:1px solid #00fbff;border-radius:12px;padding:18px 20px;max-width:360px;width:100%;text-align:center;box-shadow:0 0 24px #00fbff44;';
   const t = document.createElement('div');
   t.style.cssText = 'color:#00fbff;font-size:14px;font-weight:bold;margin-bottom:14px;';
-  t.innerText = '🛡 セキュリティを何枚破棄しますか？（' + max + '枚まで）';
+  t.innerText = title;
   box.appendChild(t);
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap;';
@@ -18380,6 +18499,8 @@ if (typeof window !== 'undefined') window._battleMichizureRivalTriggers = battle
 // 個別「原因」設定。when_rest,discardのような統合stepで、片方のコードだけ原因チェックを
 // 効かせたい場合に使う）を優先して解決する。cause_by_codeが使われているstepでは
 // 該当コードが無ければ「原因チェックなし」（常にtrue）とする
+// カードNo（イラスト違いの _P1 等を除く）
+function _baseCardNo(c) { return String((c && c.cardNo) || '').replace(/_P\d+$/, ''); }
 function _destroyCauseMatches(step, bs, carrierSide, carrier, triggerCode) {
   // *_by_code はトリガーコード、無ければその辞書上の別名（when_evo_discard/when_hand_discard → discard）で引く
   // （藤枝淑乃 BT26-091 の cause_by_code:{discard:'effect'} を when_evo_discard の発火で効かせる）
@@ -18403,7 +18524,7 @@ function _destroyCauseMatches(step, bs, carrierSide, carrier, triggerCode) {
   const matches = (type) => {
     if (!dc || dc.type !== type) return false;
     if (!cs || cs === 'both') return true;
-    if (cs === 'self') return dc.causerCard ? (dc.causerCard === carrier || (!!carrier && dc.causerCard.cardNo === carrier.cardNo && dc.causerCard.name === carrier.name && dc.causerSide === carrierSide)) : dc.causerSide === carrierSide;
+    if (cs === 'self') return dc.causerCard ? (dc.causerCard === carrier || (!!carrier && _baseCardNo(dc.causerCard) === _baseCardNo(carrier) && dc.causerCard.name === carrier.name && dc.causerSide === carrierSide)) : dc.causerSide === carrierSide;
     if (cs === 'own') return dc.causerSide === carrierSide;
     if (cs === 'opp') return dc.causerSide !== carrierSide;
     return true;
@@ -20695,6 +20816,7 @@ function _securityOpenPick(step, ctx, callback) {
     }
     // オープンしただけ（戻した分）は減ったことにならない（公式ルール 15-3-1）。移した1枚だけ「セキュリティが減ったとき」
     if (pick) _noteSecurityDecrease(ctx, owner, 1);
+    if (pick && dest === 'trash') _noteSelfDiscard(ctx, _sideOfPlayer(ctx, owner), pick, 'security');
     if (pick && dest === 'hand') _noteHandIncrease(ctx, owner);
     ctx.renderAll && ctx.renderAll();
     if (online) {
@@ -23446,7 +23568,10 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _evoBaseAt = (slot) => slot === -1 ? player.ikusei : player.battleArea[slot];
       let _evoBaseIdxs = [];
       if (ctx._forceTargetIdx !== undefined && _evoTgtBase === 'own') {
-        if (player.battleArea[ctx._forceTargetIdx]) _evoBaseIdxs = [ctx._forceTargetIdx];
+        // 「そのデジモン」に決まっていても、進化させるデジモンの条件（filter。from_filter と両方あるとき）は見る
+        // （アイ＆マコト EX2-065「アタックしているのが『ベルゼブモン』なら」。以前はどのデジモンでも進化できた）
+        const _evoFd = player.battleArea[ctx._forceTargetIdx];
+        if (_evoFd && (!_evoBaseFilter || cardMatchesFilter(_evoFd, _evoBaseFilter, ctx.bs, ctx.side, ctx.card))) _evoBaseIdxs = [ctx._forceTargetIdx];
       } else if (_evoChooseOwn) {
         const _evoBaseOk = (c) => {
           if (!c) return false;
@@ -24204,6 +24329,17 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (/^self(_card)?(:|$)/.test(String(step.target || '')) && !step.from) {
         const _rsCard = ctx.card;
         const _rsIdx = _rsCard ? (player.battleArea || []).indexOf(_rsCard) : -1;
+        // 「このカードが（デッキ等から）破棄されたとき、このカードを手札に戻す」（デス・ザ・キャノン BT10-108）: 破棄されてトラッシュにある
+        // このカードを戻す（以前はバトルエリアだけを探し、戻せなかった）
+        const _rsCode = String((ctx.block && ctx.block.trigger && ctx.block.trigger.code) || '');
+        if (_rsIdx === -1 && _rsCard && /(^|_)discard$/.test(_rsCode) && (player.trash || []).includes(_rsCard)) {
+          player.trash.splice(player.trash.indexOf(_rsCard), 1);
+          player.hand.push(_rsCard); _noteHandIncrease(ctx, player);
+          ctx.addLog && ctx.addLog('🃏 「' + _rsCard.name + '」をトラッシュから手札に戻した');
+          ctx.renderAll && ctx.renderAll();
+          _fxMoveSync(ctx, _rsCard, (ctx.side === 'player' ? '' : '相手の') + 'トラッシュ', (ctx.side === 'player' ? '' : '相手の') + '手札', () => callback(), { faceUp: true, remoteFrom: '相手のトラッシュ', remoteTo: '相手の手札' });
+          break;
+        }
         if (_rsIdx === -1) { ctx.addLog && ctx.addLog('💨 「' + ((_rsCard && _rsCard.name) || '') + '」はバトルエリアにいないので手札に戻せない'); callback(); break; }
         if (_rsCard.buffs && _rsCard.buffs.some(b => b && b.type === 'cant_return_hand')) { ctx.addLog && ctx.addLog('🛡 「' + _rsCard.name + '」は手札に戻らない'); callback(); break; }
         doBounce(player, _rsIdx, ctx, () => callback());
@@ -26144,6 +26280,26 @@ function executeRecipeStep(step, ctx, store, callback) {
     // === デッキの上からN枚破棄（自分側）1枚ずつ表示+カード移動演出 ===
     case 'deck_trash_top': {
       const n = step.value || 1;
+      // 「N枚まで」: 先に枚数（1〜N枚。デッキの残りまで）を選ぶ。使うかどうかは発揮の確認で選んでいるので0枚は出さない
+      // （公式Q&A: 発揮したら必ず1枚は破棄する）。CPU は、デッキが5枚残る範囲でできるだけ多く
+      if (step._deckUpTo && !step._deckCountChosen) {
+        const _duMax = Math.min(n, (player.deck || []).length);
+        if (_duMax <= 0) {
+          if (ctx.bs) ctx.bs._lastActionCount = 0;
+          ctx.addLog && ctx.addLog('💨 デッキのカードが無く、破棄できない');
+          callback && callback(_COST_STEP_SET.has(step) ? false : undefined);
+          break;
+        }
+        const _duGo = (k) => {
+          const st2 = Object.assign({}, step, { value: k, _deckCountChosen: true });
+          if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(st2);
+          executeRecipeStep(st2, ctx, store, callback);
+        };
+        if (_duMax === 1) _duGo(1);
+        else if (ctx.side !== 'player' || typeof document === 'undefined') _duGo(Math.max(1, Math.min(_duMax, player.deck.length - 5)));
+        else _askDiscardCount('🗑 デッキの上から何枚破棄しますか？（' + _duMax + '枚まで）', _duMax, _duGo);
+        break;
+      }
       // コスト（「デッキの上から3枚破棄することで」）はデッキが足りなければ支払えない
       if (_COST_STEP_SET.has(step) && (player.deck || []).length < n) {
         ctx.addLog && ctx.addLog('💨 デッキのカードが足りず、破棄できない');
@@ -26159,6 +26315,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _k = Math.min(n, (opponent.deck || []).length);
         for (let j = 0; j < _k; j++) opponent.deck.shift();
         ctx.addLog && ctx.addLog('🗑 相手がデッキの上から' + _k + '枚破棄');
+        if (_k > 0) _noteDeckDiscard(ctx, 'ai');
       }
       // 相手（CPU）側の破棄（オンライン以外）。自分の破棄の後に行う
       const _dtOppLocal = (done) => {
@@ -26166,6 +26323,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const k = Math.min(n, (opponent.deck || []).length);
         const moved = [];
         for (let j = 0; j < k; j++) { const c = opponent.deck.shift(); opponent.trash.push(c); moved.push(c); }
+        if (moved.length > 0) { _noteSelfDiscard(ctx, _flipSide(ctx.side), moved, 'deck'); _noteDeckDiscard(ctx, _flipSide(ctx.side)); }
         if (moved.length > 0) ctx.addLog && ctx.addLog('🗑 ' + (ctx.side === 'player' ? '相手' : '自分') + 'のデッキ上から「' + moved.map(c => c.name || '?').join('」「') + '」をトラッシュへ');
         ctx.renderAll && ctx.renderAll();
         let q = 0;
@@ -26190,7 +26348,8 @@ function executeRecipeStep(step, ctx, store, callback) {
         i++;
         const top = player.deck.shift();
         player.trash.push(top);
-        _noteSelfDeckDiscard(ctx, ctx.side, top);
+        _noteSelfDiscard(ctx, ctx.side, top, 'deck');
+        if (i === 1) _noteDeckDiscard(ctx, ctx.side);
         ctx.addLog && ctx.addLog('🗑 デッキ上から「' + (top.name || '?') + '」をトラッシュへ');
         ctx.renderAll && ctx.renderAll();
         // オンライン: 相手画面にも「デッキ → トラッシュ」のカード移動演出を送る
@@ -26855,7 +27014,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       //   特徴『セブンコード』を持つデジモンカード6枚を、自分のデジモン1体の進化元の下に置くことで」
       // 置き先を先に決め（置き先自身を置くカードの候補から外すため）、続けて置くカードを選ぶ
       const _pudIsCost = _COST_STEP_SET.has(step);
-      const _pudContainerFilter = step.from_filter ? (step.filter || null) : null;
+      const _pudContainerFilter = (step.from_filter && step.filter) ? Object.assign({}, step.filter) : null;
       const _pudContainerConds = (_pudIsCost && step.condition)
         ? [...parseRecipeCondition(step.condition), ...(step.when ? parseRecipeCondition(step.when) : [])] : [];
       // 「『ガオガモン』と『マッハガオガモン』1枚ずつを〜の進化元の下に置く」（designated_groups。蜃気楼の獣騎士 BT25-096・
@@ -26882,7 +27041,11 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _slotMatch = (card, f) => (f && f.__dg)
           ? (cardMatchesFilter(card, step.from_filter || {}, ctx.bs, ctx.side, ctx.card) && _evalStepConditionGate(f.__dg, card, ctx.bs, ctx.side))
           : cardMatchesFilter(card, f || {}, ctx.bs, ctx.side, ctx.card);
-        const _containers = player.battleArea.map((c, i) => ({ c, i })).filter(({ c }) => c
+        // 置き先の条件の場所が育成エリア（filter.zone:'breed'。「育成エリアの自分の『大罪の門』の進化元の下に置く」EX6-056）なら、
+        // 育成エリアのカードだけ（i:-1）。以前はバトルエリアだけを探し、置き先が見つからなかった
+        const _pudBreed = !!(_pudContainerFilter && _pudContainerFilter.zone === 'breed');
+        if (_pudBreed) delete _pudContainerFilter.zone;
+        const _containers = (_pudBreed ? [{ c: player.ikusei, i: -1 }] : player.battleArea.map((c, i) => ({ c, i }))).filter(({ c }) => c
           && (!_pudContainerFilter || cardMatchesFilter(c, _pudContainerFilter, ctx.bs, ctx.side, ctx.card))
           && (_pudContainerConds.length === 0 || checkConditions(_pudContainerConds, c, ctx.bs, ctx.side)));
         // 置き先ごとに置けるカードの候補（手札/トラッシュ/場のデジモン・テイマー/リンクカード）
@@ -26949,6 +27112,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (window._isOnlineMode && window._isOnlineMode() && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
           const _ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge };
           _pudAnim(digi, placed, _pmFrom, () => {
+            // 育成エリアのカードはバトルエリアの効果に反応しない
+            if (digi === player.ikusei) { callback(true); return; }
             fireWhenEvoSourceIncreaseTriggers(digi, ctx.side, ctx.bs, _ctxBase, () => callback(true), placed, { type: 'effect', causerSide: ctx.side, causerCard: ctx.card });
           });
         };
@@ -28270,7 +28435,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const selectedIdx = _stsPos === 'top' ? 0 : owner.security.length - 1;
         const c = owner.security.splice(selectedIdx, 1)[0];
         if (c && owner !== player) _sendOppSecurityMovesNow(ctx, [{ card: c, idx: selectedIdx, to: 'trash' }]);
-        if (c) { owner.trash.push(c); _noteSecurityDecrease(ctx, owner, 1); }
+        if (c) { owner.trash.push(c); _noteSecurityDecrease(ctx, owner, 1); _noteSelfDiscard(ctx, _sideOfPlayer(ctx, owner), c, 'security'); }
         if (ctx.bs) ctx.bs._lastActionCount = c ? 1 : 0;
         ctx.addLog('🗑 セキュリティ（' + (_stsPos === 'top' ? '上から' : '下から') + '）破棄' + (c ? '：' + c.name : ''));
         ctx.renderAll();
@@ -28284,7 +28449,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (selectedIdx == null) { if (ctx.bs) ctx.bs._lastActionCount = 0; callback(); return; }
         const c = owner.security.splice(selectedIdx, 1)[0];
         if (c && owner !== player) _sendOppSecurityMovesNow(ctx, [{ card: c, idx: selectedIdx, to: 'trash' }]);
-        if (c) { owner.trash.push(c); _noteSecurityDecrease(ctx, owner, 1); }
+        if (c) { owner.trash.push(c); _noteSecurityDecrease(ctx, owner, 1); _noteSelfDiscard(ctx, _sideOfPlayer(ctx, owner), c, 'security'); }
         if (ctx.bs) ctx.bs._lastActionCount = c ? 1 : 0;
         ctx.addLog('🗑 セキュリティから「' + (c ? c.name : '?') + '」を破棄');
         ctx.renderAll();

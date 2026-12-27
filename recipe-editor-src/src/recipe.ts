@@ -127,7 +127,7 @@ function buildConditionChainSegments(chain: ConditionChainEntry[]): ConditionPai
 // 「参照+属性フィルタ」は単独使用前提の特殊なグループとして識別・展開する
 export const REF_EXISTS_FILTER_MARKER = '__ref_exists_filter__';
 // cond_lv / cond_cost: 一致（「Lv4かLv5」= cond_lv:4,5）。cond_attr_or: 値なしの印。属性どうしを「どれか1つに合えばよい」（OR）にする
-export const REF_EXISTS_FILTER_CODES = new Set(['cond_color', 'cond_lv_le', 'cond_lv_ge', 'cond_lv', 'cond_feature', 'cond_cost_le', 'cond_cost_ge', 'cond_cost', 'cond_has_evo', 'cond_name', 'cond_name_contains', 'cond_name_each', 'cond_attr_or', 'cond_description_contains',
+export const REF_EXISTS_FILTER_CODES = new Set(['cond_color', 'cond_color_not', 'cond_lv_le', 'cond_lv_ge', 'cond_lv', 'cond_feature', 'cond_cost_le', 'cond_cost_ge', 'cond_cost', 'cond_has_evo', 'cond_name', 'cond_name_contains', 'cond_name_each', 'cond_attr_or', 'cond_description_contains',
   // cond_include_breed: 値なしの印。「エリアの〜」＝バトルエリアに加えて育成エリアも含める
   'cond_include_breed']);
 // 参照「手札/トラッシュ」の枚数＋属性＝「自分のトラッシュに名称に『デビモン』を含むデジモンカードが7枚以上あるとき」。
@@ -739,7 +739,7 @@ const DP_REF_MARKERS = new Set<string | undefined>(['self', 'own', 'opp', 'other
 // 入れ子オブジェクトに分離する（対象自身の条件filterへ誤って混ざらないようにするため）。
 // ⚠ エンジン未実装（保存はできるが、dp_ref_filterを読んでDP参照先を絞り込む処理がまだ無い）
 export const DP_REF_FILTER_MARKER = '__dp_ref_filter__';
-const DP_REF_FILTER_CODES = new Set(['cond_color', 'cond_lv_le', 'cond_lv_ge', 'cond_feature', 'cond_cost_le', 'cond_cost_ge']);
+const DP_REF_FILTER_CODES = new Set(['cond_color', 'cond_color_not', 'cond_lv_le', 'cond_lv_ge', 'cond_feature', 'cond_cost_le', 'cond_cost_ge']);
 // Lv参照（自分/相手のデジモン。own_lv / own_pick_lv 等）に付ける「属性で絞り込む」の目印。保存は filter.lv_ref_filter
 // （「『シードラモン』の記述がある自分のデジモン1体のLv.以下の相手のデジモン」= lv_le:'own_pick_lv' ＋ lv_ref_filter:{description_contains:'シードラモン'}）。⚠ エンジン未対応
 export const LV_REF_FILTER_MARKER = '__lv_ref_filter__';

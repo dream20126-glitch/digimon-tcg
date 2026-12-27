@@ -666,7 +666,15 @@ function RefExistsAttributeFilterPanel({
   const attrOr = !!getAttr('cond_attr_or');
   const featureVal = getAttr('cond_feature');
   const feats = (featureVal?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const colorVal = getAttr('cond_color');
+  // 色: 含む（cond_color）／以外（cond_color_not。「白以外の自分のデジモン」ルーチェモン：ラルバ EX14-065）
+  const colorNotVal = getAttr('cond_color_not');
+  const colorVal = getAttr('cond_color') || colorNotVal;
+  const [colorNotMode, setColorNotMode] = useState(!!colorNotVal);
+  const colorBase = (colorVal ? colorVal.base === 'cond_color_not' : colorNotMode) ? 'cond_color_not' : 'cond_color';
+  const setColor = (base: string, value: string) => {
+    const rest = conditions.filter((cc) => !(cc.subject === marker && (cc.base === 'cond_color' || cc.base === 'cond_color_not')));
+    onChange(value ? [...rest, { base, value, subject: marker }] : rest);
+  };
   // タイプ（手札/トラッシュの参照のみ。デジモン/テイマー/オプション/デジタマ。複数はOR）
   const typeVal = getAttr('cond_type');
   // 記述（「『シードラモン』の記述がある」。カンマ区切りはどれか）
@@ -695,7 +703,7 @@ function RefExistsAttributeFilterPanel({
   });
   const toggleSub = (key: string) => {
     if (activeSub.has(key)) {
-      if (key === 'color') setAttr('cond_color', undefined);
+      if (key === 'color') { setColor(colorBase, ''); setColorNotMode(false); }
       else if (key === 'type') setAttr('cond_type', undefined);
       else if (key === 'lv') onChange(conditions.filter((cc) => !(cc.subject === marker && (cc.base === 'cond_lv_ge' || cc.base === 'cond_lv_le' || cc.base === 'cond_lv'))));
       else if (key === 'cost') onChange(conditions.filter((cc) => !(cc.subject === marker && (cc.base === 'cond_cost_ge' || cc.base === 'cond_cost_le' || cc.base === 'cond_cost'))));
@@ -799,18 +807,29 @@ function RefExistsAttributeFilterPanel({
             </div>
           )}
           {activeSub.has('color') && (
-            <div style={{ marginBottom: 4 }}>
-              <span style={{ fontSize: 10, color: '#666', marginRight: 4 }}>色:</span>
+            <div style={{ marginBottom: 4, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 10, color: '#666' }}>色:</span>
+              <ButtonGroup
+                options={[{ code: 'cond_color', label: '含む' }, { code: 'cond_color_not', label: '以外' }]}
+                value={colorBase}
+                onChange={(v) => { setColorNotMode(v === 'cond_color_not'); if (colorVal) setColor(v, colorVal.value || ''); }}
+                accentColor="#946200"
+              />
               <MultiButtonGroup
                 options={RULE_COLOR_OPTS.filter((o) => o.value).map((o) => ({ code: o.value, label: o.label }))}
                 values={(colorVal?.value || '').split(',').filter(Boolean)}
                 onToggle={(code, on) => {
                   const cur = (colorVal?.value || '').split(',').filter(Boolean);
                   const next = on ? [...cur, code] : cur.filter((x) => x !== code);
-                  setAttr('cond_color', next.join(','));
+                  setColorNotMode(colorBase === 'cond_color_not');
+                  setColor(colorBase, next.join(','));
                 }}
                 accentColor="#946200"
               />
+              {/* DP/Lvの参照先の絞り込み（dp_ref_filter / lv_ref_filter）は filter.color_not として判定できる */}
+              {colorBase === 'cond_color_not' && marker === REF_EXISTS_FILTER_MARKER && (
+                <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠「以外」はエンジン未対応です（保存はできますが、今は色の条件だけ無視されます）</div>
+              )}
             </div>
           )}
           {activeSub.has('lv') && (

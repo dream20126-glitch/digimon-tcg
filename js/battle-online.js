@@ -1639,7 +1639,7 @@ function onRemoteCommand(cmd) {
         const mk = (o) => o ? { name: o.name || '', imgSrc: o.imgSrc || '', _remoteFx: true } : null;
         // slot: 盤面上の演出（手札/デッキに戻す）用の、カードがいた場所（送る側で側を入れ替え済み）
         const p = { card: mk(cmd.card), after: mk(cmd.after), holder: mk(cmd.holder), removed: (cmd.removed || []).map(mk).filter(Boolean),
-          top: !!cmd.top, bottom: !!cmd.bottom, faceUp: !!cmd.faceUp, remote: !!cmd.remote, slot: cmd.slot || null,
+          top: !!cmd.top, bottom: !!cmd.bottom, faceUp: !!cmd.faceUp, remote: !!cmd.remote, slot: cmd.slot || null, fromSpot: cmd.fromSpot || null,
           cards: Array.isArray(cmd.cards) ? cmd.cards.map(it => ({ card: mk(it.c), remote: !!it.remote, slot: it.slot || null })).filter(it => it.card) : null,
           // 退化（複数体まとめて）: [{ c, a, r:[...], remote }]
           items: Array.isArray(cmd.items) ? cmd.items.map(it => ({ card: mk(it.c), after: mk(it.a), removed: (it.r || []).map(mk).filter(Boolean), remote: !!it.remote })).filter(it => it.card) : null };
@@ -2227,7 +2227,7 @@ function onRemoteCommand(cmd) {
         const from = cmd.rawLabels ? (cmd.fromLabel || '') : '相手の' + (cmd.fromLabel || '');
         const to = cmd.rawLabels ? (cmd.toLabel || '') : '相手の' + (cmd.toLabel || '');
         enqueueFx((done) => {
-          try { window._fxCardMove(dummy, from, to, done, cmd.faceUp ? false : (cmd.faceDown ? true : undefined)); } catch (_) { done(); }
+          try { window._fxCardMove(dummy, from, to, done, cmd.faceUp ? false : (cmd.faceDown ? true : undefined), cmd.spots || undefined); } catch (_) { done(); }
         });
       }
       break;
@@ -2326,7 +2326,7 @@ function onRemoteCommand(cmd) {
           }
         }
         if (window._fxCardMove) {
-          window._fxCardMove(card, targetName + 'の進化元', 'トラッシュ', next);
+          window._fxCardMove(card, '相手の「' + targetName + '」の進化元', '相手のトラッシュ', next, undefined, cmd.spots || undefined);
         } else { setTimeout(next, 500); }
       }
       if (discardedNames.length > 0 && !cmd.hitFx) next(); // hitFx: 演出は fx_effectHit で届く
@@ -2676,7 +2676,7 @@ function onRemoteCommand(cmd) {
         if (cmd.batchId && _cpuBatchAckWaiters[cmd.batchId]) { const w = _cpuBatchAckWaiters[cmd.batchId]; delete _cpuBatchAckWaiters[cmd.batchId]; w(); }
       };
       if (typeof window._showMoveBatch === 'function') {
-        enqueueFx((done) => window._showMoveBatch(cmd.cards || [], cmd.fromLabel || '', cmd.toLabel || '', () => { _ack(); done(); }, !!cmd.faceDown));
+        enqueueFx((done) => window._showMoveBatch(cmd.cards || [], cmd.fromLabel || '', cmd.toLabel || '', () => { _ack(); done(); }, !!cmd.faceDown, cmd.spots || undefined));
       } else _ack();
       break;
     }
@@ -3903,12 +3903,14 @@ function handleRemoteDeckOpenAct(cmd) {
   const _fxDest = _fxPre + (({ hand: '手札', trash: 'トラッシュ', deck_top: 'デッキ(上)', deck_bottom: 'デッキ(下)', play: 'バトルエリア', evolve: '進化元', evo_source: '進化元', tamer: 'テイマーの下' })[cmd.to] || '???');
   const _fxCardObj = () => { const im = ent.wrap.querySelector('img'); return { name: cmd.name, cardNo: cmd.cardNo, imgSrc: im ? im.src : (ent.imgSrc || '') }; };
   const _playMove = (after) => enqueueFx((done) => {
+    // オープンした画面の、そのカードの場所から飛ばす
+    const _fxFrom = ent.wrap.isConnected ? ent.wrap.getBoundingClientRect() : null;
     ent.wrap.style.transition = 'opacity 0.15s, transform 0.15s';
     ent.wrap.style.opacity = '0.25';
     ent.wrap.style.transform = 'scale(0.92)';
     const fin = () => { done(); after && after(); };
     if (!window._fxCardMove) { fin(); return; }
-    try { window._fxCardMove(_fxCardObj(), '相手のオープンしたカード', _fxDest, fin, false); } catch (_) { fin(); }
+    try { window._fxCardMove(_fxCardObj(), '相手のオープンしたカード', _fxDest, fin, false, _fxFrom ? { from: { rect: _fxFrom } } : undefined); } catch (_) { fin(); }
   });
   // 手札に加えたカードは、移動演出のあとで大きく見せる（何を手札に加えたか分かるように。トレーマニュアル BT26-099 の要望）
   if (cmd.to === 'hand' && !cmd.receiverZone) {

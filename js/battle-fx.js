@@ -169,9 +169,563 @@ function _moveHeadline(toLabel) {
   return where + 'へ移動';
 }
 
-// カードの移動演出（1枚）。見出しで「何をしたか」を出し、移動元と移動先のゾーンを並べて、カードが弧を描いて
+// =====================================================
+//  盤面の上の移動演出（2026-12-27）
+//  カードが、いまいる場所（手札・デッキ・トラッシュ・セキュリティ・バトルエリア・「〇〇」の下…）から出て、
+//  大きく見せてから、盤面の実際の移動先へ直接入る。以前は画面の中央に「移動元の枠 → 移動先の枠」を出していた。
+//  場所（spot）: { side:'player'|'ai', zone:'hand'|'deck'|'trash'|'security'|'egg'|'iku'|'battle'|'tamer'|'open',
+//                  idx, sub:'stack'|'link'（そのカードの下）, pos:'top'|'bottom', name（下に置く先のカード名） }
+//  場所が分からない（盤面が出ていない等）ときは、従来の中央の演出（_fxCardMoveCenter / _fxCardMoveMultiCenter）
+// =====================================================
+const MV_T = { IN: 240, READ: 900, READ_BACK: 560, FLY: 430, SLIDE: 190, LIST: 1300, LIST_PER: 60, GAP: 150 };
+const _mvBs = () => (typeof window !== 'undefined' && window._lastBattleState) || bs;
+
+// 盤面にある全部のカードと場所
+function _eachBoardCard(fn) {
+  const B = _mvBs();
+  ['player', 'ai'].forEach((side) => {
+    const p = B && B[side];
+    if (!p) return;
+    [['hand', p.hand], ['deck', p.deck], ['trash', p.trash], ['security', p.security], ['egg', p.tamaDeck]].forEach(([zone, arr]) => {
+      (Array.isArray(arr) ? arr : []).forEach((c, idx) => { if (c) fn(c, { side, zone, idx }); });
+    });
+    const field = (zone, h, idx) => {
+      if (!h) return;
+      fn(h, { side, zone, idx });
+      (Array.isArray(h.stack) ? h.stack : []).forEach((c, si) => { if (c) fn(c, { side, zone, idx, sub: 'stack', si, host: h }); });
+      (Array.isArray(h.linkedCards) ? h.linkedCards : []).forEach((c, si) => { if (c) fn(c, { side, zone, idx, sub: 'link', si, host: h }); });
+    };
+    (Array.isArray(p.battleArea) ? p.battleArea : []).forEach((h, i) => field('battle', h, i));
+    (Array.isArray(p.tamerArea) ? p.tamerArea : []).forEach((h, i) => field('tamer', h, i));
+    field('iku', p.ikusei, 0);
+  });
+}
+const _mvIsField = (s) => !!s && (s.zone === 'battle' || s.zone === 'tamer' || s.zone === 'iku');
+const _mvSame = (a, b) => !!a && !!b && a.side === b.side && a.zone === b.zone && (a.sub || '') === (b.sub || '')
+  && (a.sub ? a.host === b.host : (!_mvIsField(a) || a.idx === b.idx));
+
+// 盤面を描くたびに、カードごとの「いまの場所」と「1つ前の場所」を覚える（移動した後でも、どこから来たかが分かるように。
+// 同じ名前のデジモンが2体いても、どちらの進化元だったかが分かる）
+const _moveTrack = new WeakMap();
+function _trackCardSpots() {
+  _eachBoardCard((c, s) => {
+    if (typeof c !== 'object') return;
+    const t = _moveTrack.get(c);
+    if (!t) { _moveTrack.set(c, { cur: s, prev: null }); return; }
+    if (!_mvSame(t.cur, s)) t.prev = t.cur;
+    t.cur = s;
+  });
+}
+function _liveSpot(card) {
+  let hit = null;
+  if (card && typeof card === 'object') _eachBoardCard((c, s) => { if (!hit && c === card) hit = s; });
+  return hit;
+}
+
+// 文字のラベル（「相手のトラッシュ」「「〇〇」の進化元の下」等）を、場所の種類に読み替える
+function _moveKind(label) {
+  const raw = String(label || '');
+  const side = /^相手の/.test(raw) ? 'ai' : /^自分の/.test(raw) ? 'player' : null;
+  const t = raw.replace(/「[^」]*」/g, '〇');
+  const pos = /\(下\)|（下）|の下$/.test(t) ? 'bottom' : /\(上\)|（上）|の上$/.test(t) ? 'top' : '';
+  const k = (zone) => ({ zone, side, pos });
+  if (/進化元(の[上下])?$|重ねられている/.test(t)) return k('under');
+  if (/リンクカード$|リンク$/.test(t)) return k('link');
+  if (/オープン/.test(t)) return k('open');
+  if (/セキュリティ/.test(t)) return k('security');
+  if (/デジタマ/.test(t)) return k('egg');
+  if (/デッキ/.test(t)) return k('deck');
+  if (/トラッシュ/.test(t)) return k('trash');
+  if (/手札/.test(t)) return k('hand');
+  if (/〇の(一番)?上$/.test(t)) return k('field');
+  if (/の下$/.test(t)) return k('under');
+  if (/育成/.test(t)) return k('iku');
+  if (/バトルエリア|テイマーエリア|^(相手の|自分の)?(場|デジモン|テイマー)$/.test(t)) return k('field');
+  return k('any');
+}
+function _mvKindMatch(k, s) {
+  if (!s) return false;
+  if (k.zone === 'any') return true;
+  if (k.zone === 'open') return false;
+  if (k.zone === 'under') return !!s.sub;
+  if (k.zone === 'link') return s.sub === 'link';
+  if (s.sub) return false;
+  if (k.zone === 'field') return _mvIsField(s);
+  return s.zone === k.zone;
+}
+// 「〇〇」の下（進化元）を、カード名から探す（場所の情報が無いとき）。1枚に決まらなければその側の列だけ
+function _mvFindByName(name, side) {
+  const B = _mvBs();
+  const hits = [];
+  ['player', 'ai'].forEach((sd) => {
+    if (side && sd !== side) return;
+    const p = B && B[sd];
+    if (!p) return;
+    (p.battleArea || []).forEach((c, idx) => { if (c && c.name === name) hits.push({ side: sd, zone: 'battle', idx, sub: 'stack' }); });
+    (p.tamerArea || []).forEach((c, idx) => { if (c && c.name === name) hits.push({ side: sd, zone: 'tamer', idx, sub: 'stack' }); });
+    if (p.ikusei && p.ikusei.name === name) hits.push({ side: sd, zone: 'iku', idx: 0, sub: 'stack' });
+  });
+  return hits;
+}
+// 呼び出し元・相手の端末が教えてくれた場所
+function _mvHint(h) {
+  if (!h) return null;
+  if (h.host) {
+    // host: 下に置く先（置かれていた）カードそのもの
+    let s = _liveSpot(h.host);
+    if (!_mvIsField(s)) { const t = _moveTrack.get(h.host); s = t && _mvIsField(t.cur) ? t.cur : t && _mvIsField(t.prev) ? t.prev : null; }
+    return s ? { side: s.side, zone: s.zone, idx: s.idx, sub: 'stack', pos: h.pos || '', sure: true } : null;
+  }
+  if (h.rect) return h;
+  if (!h.zone || !h.side) return null;
+  const s = Object.assign({ sure: true }, h);
+  // 相手の端末から届いた位置のカードが違っていたら（盤面が詰められた等）、名前で探し直す
+  if (s.name && (s.zone === 'battle' || s.zone === 'tamer')) {
+    const p = (_mvBs() || {})[s.side] || {};
+    const at = ((s.zone === 'battle' ? p.battleArea : p.tamerArea) || [])[s.idx];
+    if (!at || at.name !== s.name) { const f = _mvFindByName(s.name, s.side)[0]; if (f) { s.zone = f.zone; s.idx = f.idx; } }
+  }
+  return s;
+}
+// 移動元・移動先の場所を決める（呼び出し元の指定 → 盤面のそのカード → 文字のラベル の順）
+function _moveSpots(card, fromLabel, toLabel, hint) {
+  const kf = _moveKind(fromLabel), kt = _moveKind(toLabel);
+  const live = _liveSpot(card);
+  const tr = (card && typeof card === 'object') ? _moveTrack.get(card) : null;
+  let to = _mvHint(hint && hint.to), from = _mvHint(hint && hint.from);
+  const byLabel = (k, label, other) => {
+    const sd = k.side || (other && other.sure && other.side) || 'player';
+    if (k.zone === 'under' || k.zone === 'link') {
+      const s = String(label || '').replace(/^(相手の|自分の)/, '');
+      const m = /「([^」]*)」/.exec(s);
+      const name = m ? m[1] : s.replace(/(の進化元|のリンクカード)?(の[上下])?$/, '');
+      let hits = _mvFindByName(name, k.side);
+      if (hits.length > 1) hits = hits.filter((h) => h.side === sd).concat(hits.filter((h) => h.side !== sd));
+      return hits[0] || { side: sd, zone: 'battle', idx: -1, sub: 'stack' };
+    }
+    if (k.zone === 'field') return { side: sd, zone: /テイマー/.test(String(label || '')) ? 'tamer' : 'battle', idx: -1 };
+    if (k.zone === 'any') return null;
+    return { side: sd, zone: k.zone, idx: -1 };
+  };
+  const toLive = !to && _mvKindMatch(kt, live) && !(kt.zone === 'any' && tr && _mvSame(live, tr.cur) && !tr.prev);
+  // これから動かす（一覧を先に見せる）ときは、カードはまだ移動元にいる
+  const stillAtSource = toLive && kt.zone !== 'any' && _mvKindMatch(kf, live) && tr && _mvSame(tr.cur, live) && !_mvKindMatch(kf, tr.prev);
+  if (toLive && !stillAtSource) to = Object.assign({}, live, { sure: true, live: true });
+  if (!from) {
+    const cands = tr ? [tr.cur, tr.prev] : [];
+    if (live && !(to && to.live)) cands.unshift(live);
+    const f = cands.find((s) => s && _mvKindMatch(kf, s) && !(to && to.live && _mvSame(s, live)));
+    if (f) {
+      // 「〇〇」の下にあったカードは、〇〇がいまいる枠から出す（枠が詰められていても合うように）
+      const now = f.sub && f.host ? _mvHint({ host: f.host }) : null;
+      from = Object.assign({}, f, now || {}, { sure: true });
+    }
+  }
+  if (!to) to = byLabel(kt, toLabel, kf.zone === 'open' ? null : from);
+  if (!from) from = byLabel(kf, fromLabel, to);
+  if (to && !to.pos) to.pos = kt.pos;
+  if (from && !from.pos) from.pos = kf.pos;
+  return { from, to };
+}
+// 相手の画面に送る形（側を入れ替える。手札・デッキの何枚目かは送らない）
+function _mvPack(s) {
+  if (!s || s.rect || !s.side) return null;
+  const field = _mvIsField(s);
+  const p = (_mvBs() || {})[s.side] || {};
+  const h = !field || !s.sub ? null : s.zone === 'iku' ? p.ikusei : ((s.zone === 'battle' ? p.battleArea : p.tamerArea) || [])[s.idx];
+  return { side: s.side === 'player' ? 'ai' : 'player', zone: s.zone, idx: field && s.idx != null ? s.idx : -1, sub: s.sub || '', pos: s.pos || '', name: (h && h.name) || '' };
+}
+function _mvForRemote(spots) { return spots ? { from: _mvPack(spots.from), to: _mvPack(spots.to) } : null; }
+
+// 画面の中に見えている要素の位置（見えていなければ null）
+function _mvVis(el) {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight) return null;
+  return r;
+}
+// 横に長い列（バトルエリア等）で、そのカードが見えていなければ見える位置まで動かす
+function _mvScrollTo(row, el) {
+  try {
+    if (!row || !el || row.scrollWidth <= row.clientWidth + 2) return;
+    const a = row.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (b.left < a.left) row.scrollLeft -= (a.left - b.left) + 8;
+    else if (b.right > a.right) row.scrollLeft += (b.right - a.right) + 8;
+  } catch (_) {}
+}
+// 場所 → 画面の位置。{ x, y（中心）, w, h（横向きにする前の大きさ）, rot, r, el }
+function _spotGeo(s) {
+  if (!s) return null;
+  const W = window.innerWidth, H = window.innerHeight;
+  const mk = (r, o) => Object.assign({ x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, rot: 0, r, el: null }, o || {});
+  if (s.rect) return s.rect.width ? mk(s.rect) : null;
+  const id = (x) => document.getElementById((s.side === 'player' ? 'pl-' : 'ai-') + x);
+  if (s.zone === 'trash') { const r = _boardTrashRect(s.side); return r ? mk(r) : null; }
+  if (s.zone === 'deck') { const el = id('deck-img'), r = _mvVis(el); return r ? mk(r, { el }) : null; }
+  if (s.zone === 'egg' || s.zone === 'iku') { const el = id('iku-slot'), r = _mvVis(el); return r ? mk(r, { el }) : null; }
+  if (s.zone === 'open') { const w = 70, h = 98, cx = W / 2, cy = H * 0.42; return mk({ left: cx - w / 2, top: cy - h / 2, width: w, height: h, right: cx + w / 2, bottom: cy + h / 2 }); }
+  if (s.zone === 'security') {
+    const area = id('sec-area');
+    const cs = area ? Array.from(area.querySelectorAll('.sec-card')) : [];
+    const el = s.pos === 'bottom' ? cs[cs.length - 1] : s.pos === 'top' ? cs[0] : (cs[s.idx] || cs[0]);
+    const r = _mvVis(el) || _mvVis(area);
+    if (!r) return null;
+    const g = mk(r, { el });
+    g.h = g.w * 1.4;
+    g.y = r.top + Math.max(r.height, Math.min(g.h, 50)) / 2;
+    return g;
+  }
+  if (s.zone === 'hand') {
+    if (s.side === 'player') {
+      const hw = document.getElementById('hand-wrap');
+      const el = hw && s.idx >= 0 ? hw.querySelectorAll('.h-card')[s.idx] : null;
+      if (el) _mvScrollTo(hw, el);
+      const r = _mvVis(el);
+      if (r) return mk(r, { el });
+      const hr = _mvVis(hw) || _mvVis(document.getElementById('hand-toggle-btn'));
+      if (hr) { const g = mk(hr); g.w = Math.min(g.w, 60); g.h = Math.min(g.h, 84); return g; }
+      const y = H - 30;
+      return mk({ left: W / 2 - 30, top: y - 42, width: 60, height: 84, right: W / 2 + 30, bottom: y + 42 });
+    }
+    const c = document.getElementById('ai-hand-count');
+    const r = _mvVis(c && (c.parentElement || c));
+    return r ? mk(r, { w: 34, h: 48 }) : mk({ left: W / 2 - 17, top: 0, width: 34, height: 48, right: W / 2 + 17, bottom: 48 });
+  }
+  if (s.zone === 'battle' || s.zone === 'tamer') {
+    const row = id(s.zone === 'battle' ? 'battle-row' : 'tamer-row');
+    if (!row) return null;
+    let el = null;
+    if (s.idx >= 0) el = s.zone === 'battle' ? row.querySelectorAll('.b-slot')[s.idx] : row.querySelector('[data-tamer-idx="' + s.idx + '"]');
+    if (el) {
+      _mvScrollTo(row, el);
+      const r = _mvVis(el);
+      if (r) {
+        const rot = el.classList.contains('suspended') || el.classList.contains('t-rest') ? 90 : 0;
+        return mk(r, { el, rot, w: rot ? r.height : r.width, h: rot ? r.width : r.height });
+      }
+    }
+    if (s.zone === 'battle' && s.idx >= 0) { const b = _boardSlotRect({ side: s.side, idx: s.idx }); if (b) return mk(b.r); }
+    const rr = row.getBoundingClientRect();
+    if (!rr.width) return null;
+    const h = Math.max(40, Math.min(rr.height || 60, 100)), w = h / 1.4, cx = Math.min(W - w, rr.left + Math.min(rr.width / 2, 160)), cy = rr.top + h / 2;
+    return mk({ left: cx - w / 2, top: cy - h / 2, width: w, height: h, right: cx + w / 2, bottom: cy + h / 2 });
+  }
+  return null;
+}
+
+// 移動元・移動先がデッキオープン等の画面で隠れているとき、演出の間だけその画面を薄くして盤面を見せる
+const _mvPeek = { map: new Map(), timer: null };
+function _mvPeekStart(points) {
+  if (_mvPeek.timer) { clearTimeout(_mvPeek.timer); _mvPeek.timer = null; }
+  try {
+    const board = document.getElementById('pl-battle-row');
+    const inR = (r, p) => p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+    document.querySelectorAll('[style*="fixed"]').forEach((el) => {
+      if (_mvPeek.map.has(el) || el.dataset.mvLayer != null || (board && el.contains(board)) || el.id === 'hand-wrap') return;
+      const cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.15) return;
+      if ((parseInt(cs.zIndex, 10) || 0) < 100) return;
+      const r = el.getBoundingClientRect();
+      const pts = points.filter((p) => p && inR(r, p));
+      if (!r.width || pts.length === 0) return;
+      const solid = (e) => {
+        const c = e === el ? cs : getComputedStyle(e);
+        if (c.display === 'none' || c.visibility === 'hidden') return false;
+        const m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor || '');
+        const a = m ? m[1].split(',').map(parseFloat) : [0, 0, 0, 0];
+        return (a.length < 4 ? 1 : a[3]) > 0.5 || /gradient|url\(/.test(c.backgroundImage || '');
+      };
+      let hide = solid(el);
+      if (!hide) {
+        const all = el.querySelectorAll('*');
+        for (let i = 0; i < all.length && i < 500 && !hide; i++) {
+          const e = all[i], q = e.getBoundingClientRect();
+          if (!q.width || !pts.some((p) => inR(q, p))) continue;
+          hide = e.tagName === 'IMG' || e.tagName === 'BUTTON' || (e.childElementCount === 0 && !!(e.textContent || '').trim()) || solid(e);
+        }
+      }
+      if (hide && el.animate) _mvPeek.map.set(el, el.animate([{ opacity: cs.opacity }, { opacity: 0.1 }], { duration: 160, fill: 'forwards' }));
+    });
+  } catch (e) { console.error('[movePeek]', e); }
+}
+// 続けて次のカードが動くことが多いので、少し待ってから戻す
+function _mvPeekEnd() {
+  if (_mvPeek.timer) clearTimeout(_mvPeek.timer);
+  _mvPeek.timer = setTimeout(() => {
+    _mvPeek.timer = null;
+    _mvPeek.map.forEach((an) => { try { an.onfinish = () => { try { an.cancel(); } catch (_) {} }; an.reverse(); setTimeout(() => { try { an.cancel(); } catch (_) {} }, 260); } catch (_) {} });
+    _mvPeek.map.clear();
+  }, 300);
+}
+
+// 移動の演出の本体。1枚なら移動元のそばで大きく見せてから、2枚以上なら中央に並べて見せてから、移動先へ飛ばす。
+// 出せない（盤面が出ていない・移動先が分からない）ときは false（呼び出し元が従来の中央の演出を出す）
+function _fxBoardMove(cards, fromLabel, toLabel, callback, faceDown, spots) {
+  const list = (cards || []).filter(Boolean);
+  if (list.length === 0 || typeof document === 'undefined' || !document.body) return false;
+  const row = document.getElementById('pl-battle-row');
+  if (!row || !row.getBoundingClientRect().width || !document.body.animate) return false;
+  const pick = (v, i) => (Array.isArray(v) ? v[i] : v) || null;
+  const W = window.innerWidth, H = window.innerHeight;
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    const card = list[i];
+    const sp = _moveSpots(card, fromLabel, toLabel, spots ? { from: pick(spots.from, i), to: pick(spots.to, i) } : null);
+    const gt = _spotGeo(sp.to);
+    if (!gt) return false;
+    const gf = _spotGeo(sp.from) || _spotGeo({ side: 'player', zone: 'open' });
+    items.push({ card, from: sp.from || { side: 'player', zone: 'open' }, to: sp.to, gf, gt });
+  }
+  // 直前の移動演出の場所（不具合の調査・確認用）
+  window._fxLastMove = items.map((it) => ({ name: it.card.name || '', from: it.from, to: it.to }));
+  const n = items.length;
+  const st = _moveZoneStyle(String(toLabel || '').replace(/「[^」]*」/g, ''));
+  const COL = st.color;
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const layer = document.createElement('div');
+  layer.dataset.mvLayer = '1';
+  layer.dataset.keepDim = '1';
+  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:66000;overflow:hidden;';
+  const restores = [];
+  const restoreAll = () => { restores.splice(0).forEach((f) => { try { f(); } catch (_) {} }); };
+  try {
+    const add = (css, html) => { const d = document.createElement('div'); d.style.cssText = css; if (html) d.innerHTML = html; layer.appendChild(d); return d; };
+    const at = (x, y, s, rot) => 'translate(' + x + 'px,' + y + 'px) scale(' + s + ') rotate(' + (rot || 0) + 'deg)';
+    const back = (side) => (cardBackUrl ? backFaceHtml(side) : '<div style="width:100%;height:100%;background:linear-gradient(135deg,#1a3a6a,#0a1530);display:flex;align-items:center;justify-content:center;font-size:20px;color:#3a5a9a;">🛡</div>');
+    // 移動先の札の文字（「🗑 相手のトラッシュへ」）
+    let where = String(toLabel || '').replace(/\(上\)/, 'の上').replace(/\(下\)/, 'の下').replace(/^自分の/, '');
+    if (items[0].to.side === 'ai' && !/^(相手の|「)/.test(where) && items.every((it) => it.to.side === 'ai')) where = '相手の' + where;
+
+    // 大きく見せる大きさと位置
+    let CW, CH;
+    const dim = add('position:absolute;inset:0;background:rgba(0,0,0,0.42);opacity:0;transition:opacity 0.2s;');
+    if (n === 1) {
+      CH = Math.max(96, Math.min(182, H * 0.36, W * 0.55));
+      CW = CH / 1.4;
+      const it = items[0];
+      const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+      const minX = CW / 2 + 8, maxX = W - CW / 2 - 8, minY = CH / 2 + 34, maxY = H - CH / 2 - 28;
+      let x = cl(it.gf.x, minX, maxX), y = cl(it.gf.y + (it.gf.y > H / 2 ? -1 : 1) * CH * 0.25, minY, maxY);
+      // 移動先（入っていく先のカード）を隠さない位置にずらす
+      const gw = (CW + it.gt.r.width) / 2 + 10, gh = (CH + it.gt.r.height) / 2 + 34;
+      if (Math.abs(x - it.gt.x) < gw && Math.abs(y - it.gt.y) < gh) {
+        const opts = [it.gt.x - gw, it.gt.x + gw].filter((v) => v >= minX && v <= maxX).sort((p, q) => Math.abs(p - x) - Math.abs(q - x));
+        if (opts.length) x = opts[0];
+        else { const oy = [it.gt.y - gh, it.gt.y + gh].filter((v) => v >= minY && v <= maxY).sort((p, q) => Math.abs(p - y) - Math.abs(q - y)); if (oy.length) y = oy[0]; }
+      }
+      it.x = x; it.y = y;
+    } else {
+      const maxW = Math.min(W * 0.92, 640), maxH = H * 0.6;
+      let cols = 1, rows = 1;
+      for (CW = n <= 4 ? 96 : n > 12 ? 56 : 74; CW >= 30; CW -= 4) {
+        cols = Math.min(n, Math.max(1, Math.floor((maxW + 8) / (CW + 8))));
+        rows = Math.ceil(n / cols);
+        if (rows * (CW * 1.4 + 8) <= maxH) break;
+      }
+      CH = CW * 1.4;
+      const top = H * 0.46 - (rows * (CH + 8) - 8) / 2;
+      items.forEach((it, i) => {
+        const r = Math.floor(i / cols), inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
+        it.x = W / 2 + ((i % cols) - (inRow - 1) / 2) * (CW + 8);
+        it.y = top + r * (CH + 8) + CH / 2;
+      });
+    }
+
+    // 入る先の下に潜り込む（「〇〇」の下・デッキの下）とき、上に重ねておくカード
+    const covers = new Map();
+    const cover = (g, s) => {
+      const key = s.side + s.zone + s.idx;
+      if (covers.has(key)) return covers.get(key);
+      let html = '';
+      if (_mvIsField(s)) {
+        const im = g.el && g.el.querySelector('img');
+        if (im && im.src) html = '<img src="' + im.src + '" style="width:100%;height:100%;object-fit:cover;">';
+      } else if (s.zone === 'deck') html = back(s.side);
+      if (!html || (_mvIsField(s) && !g.el)) return null;
+      const c = add('position:absolute;left:' + (g.x - g.w / 2) + 'px;top:' + (g.y - g.h / 2) + 'px;width:' + g.w + 'px;height:' + g.h + 'px;border-radius:5px;overflow:hidden;z-index:20;'
+        + 'transform:rotate(' + g.rot + 'deg);box-shadow:0 0 6px #000;', html);
+      covers.set(key, c);
+      return c;
+    };
+    // 移動先を光らせる
+    const rings = new Map();
+    const ring = (it) => {
+      const g = it.gt, key = it.to.side + it.to.zone + it.to.idx;
+      if (rings.has(key)) return rings.get(key);
+      const el = add('position:absolute;left:' + (g.r.left - 3) + 'px;top:' + (g.r.top - 3) + 'px;width:' + g.r.width + 'px;height:' + Math.min(g.r.height, 150) + 'px;border:3px solid ' + COL + ';border-radius:8px;'
+        + 'box-shadow:0 0 14px ' + COL + ',inset 0 0 10px ' + COL + '88;z-index:21;opacity:0;');
+      el.animate([{ opacity: 0.25 }, { opacity: 1 }, { opacity: 0.25 }], { duration: 620, iterations: Infinity });
+      const o = { el, n: 0, g };
+      rings.set(key, o);
+      return o;
+    };
+
+    const toSec = _moveKind(toLabel).zone === 'security';
+    const hidden = faceDown === false ? false : (!!faceDown || toSec);
+    items.forEach((it) => {
+      const f = it.from;
+      // セキュリティへ裏向きで置くカードでも、場・トラッシュ等の見えていたカードなら、表で見せてから裏返す
+      const seen = hidden && !faceDown && toSec && !f.sub && !it.card._faceDown && (_mvIsField(f) || f.zone === 'trash' || f.zone === 'open');
+      it.showFront = !hidden || seen;
+      it.endBack = hidden;
+      // 裏向きの場所（デッキ・セキュリティ・相手の手札）から出たカードは、めくって表を見せる
+      it.startBack = !it.showFront || f.zone === 'deck' || f.zone === 'security' || f.zone === 'egg' || (f.zone === 'hand' && f.side === 'ai');
+      const src = it.showFront ? (cardImg(it.card) || it.card.imgSrc || '') : '';
+      const front = it.showFront ? (src ? '<img src="' + src + '" style="width:100%;height:100%;object-fit:cover;">' : '<div style="color:#00fbff;padding:8px;font-size:11px;">' + esc(it.card.name || '?') + '</div>') : '';
+      const face = 'position:absolute;inset:0;border-radius:7px;overflow:hidden;background:#111;backface-visibility:hidden;-webkit-backface-visibility:hidden;border:2px solid ' + COL + ';box-sizing:border-box;';
+      const d = add('position:absolute;left:' + (-CW / 2) + 'px;top:' + (-CH / 2) + 'px;width:' + CW + 'px;height:' + CH + 'px;z-index:30;opacity:0;perspective:700px;will-change:transform;',
+        '<div style="position:absolute;inset:0;transform-style:preserve-3d;border-radius:7px;box-shadow:0 0 18px ' + COL + ',0 6px 20px rgba(0,0,0,0.8);">'
+        + '<div style="' + face + '">' + (front || back(f.side || 'player')) + '</div>'
+        + '<div style="' + face + 'transform:rotateY(180deg);">' + back((it.to && it.to.side) || f.side || 'player') + '</div></div>');
+      it.d = d;
+      it.flip = d.firstChild;
+      if (it.showFront && it.startBack) it.flip.style.transform = 'rotateY(180deg)';
+      // 着くまで、盤面に先に出ている実物を隠しておく（手札・セキュリティ・下に重なったカード）
+      const live = _liveSpot(it.card);
+      if (live && live.side === it.to.side && live.zone === it.to.zone && !live.sub === !it.to.sub && (!_mvIsField(live) || live.idx === it.to.idx)) {
+        let el = null;
+        if (live.zone === 'hand' && live.side === 'player') el = it.gt.el;
+        else if (live.zone === 'security') { const a = document.getElementById((live.side === 'player' ? 'pl' : 'ai') + '-sec-area'); el = a && a.querySelectorAll('.sec-card')[live.idx]; }
+        else if (live.sub === 'stack' && it.gt.el) { const u = it.gt.el.querySelectorAll('.u-card'); el = u[u.length - 1 - live.si]; }
+        if (el && el.style.visibility !== 'hidden') {
+          el.style.visibility = 'hidden';
+          it.reveal = () => { el.style.visibility = ''; };
+          restores.push(it.reveal);
+        }
+      }
+    });
+    document.body.appendChild(layer);
+    _mvPeekStart(items.reduce((a, it) => a.concat([{ x: it.gf.x, y: it.gf.y }, { x: it.gt.x, y: it.gt.y }]), []).filter((p, i, a) => a.findIndex((q) => q.x === p.x && q.y === p.y) === i));
+
+    // 札（移動先）とカード名
+    const texts = [];
+    const text = (x, y, css, html) => {
+      const t = add('position:absolute;top:' + y + 'px;left:0;max-width:94vw;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:900;color:#fff;z-index:31;opacity:0;transition:opacity 0.18s;' + css, html);
+      t.style.left = Math.max(6, Math.min(W - t.offsetWidth - 6, x - t.offsetWidth / 2)) + 'px';
+      texts.push(t);
+      setTimeout(() => { t.style.opacity = '1'; }, MV_T.IN - 60);
+      return t;
+    };
+    const chipCss = 'padding:3px 12px;border-radius:999px;background:rgba(0,0,0,0.86);border:2px solid ' + COL + ';box-shadow:0 0 14px ' + COL + ';';
+    if (n === 1) {
+      const it = items[0];
+      text(it.x, it.y - CH / 2 - 32, chipCss + 'font-size:13px;', st.icon + ' ' + esc(where) + 'へ');
+      if (it.showFront && it.card.name) text(it.x, it.y + CH / 2 + 5, 'font-size:12px;padding:1px 8px;border-radius:6px;background:rgba(0,0,0,0.78);', esc(it.card.name));
+    } else {
+      dim.style.opacity = '1';
+      const from = String(fromLabel || '').replace(/^自分の/, '');
+      text(W / 2, Math.max(8, items[0].y - CH / 2 - (from ? 56 : 38)), 'font-size:15px;text-align:center;text-shadow:0 0 6px #000,0 0 14px ' + COL + ';',
+        (from ? '<span style="color:#ccc;font-size:12px;">' + esc(from) + 'から</span><br>' : '') + st.icon + ' ' + n + '枚を' + esc(where) + 'へ');
+    }
+
+    const readable = items.some((it) => it.showFront);
+    const base = n === 1 ? (readable ? MV_T.READ : MV_T.READ_BACK) : (readable ? MV_T.LIST : 700) + n * (readable ? MV_T.LIST_PER : 20);
+    let last = 0;
+    items.forEach((it, i) => {
+      const { d, gf, gt } = it;
+      const under = _mvIsField(it.to) ? !!it.to.sub : (it.to.zone === 'deck' && it.to.pos === 'bottom');
+      const s0 = Math.max(0.12, Math.min(1.1, gf.w / CW)), s1 = Math.max(0.12, Math.min(1.1, Math.min(gt.w, 90) / CW)) * (it.to.zone === 'trash' ? 0.8 : 1);
+      const t0 = n === 1 ? 0 : Math.min(i * 45, 500);
+      // ① 移動元から出てくる（「〇〇」の下からは、そのカードの下をくぐって出る）
+      setTimeout(() => {
+        d.style.opacity = '1';
+        const rise = [{ transform: at(gf.x, gf.y, s0, gf.rot) }, { transform: at(it.x, it.y, 1, 0) }];
+        const cv = it.from.sub && _mvIsField(it.from) ? cover(gf, it.from) : null;
+        if (cv) {
+          const off = gf.rot ? [-gf.r.width * 0.6, 0] : [0, gf.r.height * 0.6];
+          d.style.zIndex = '10';
+          rise.splice(1, 0, { transform: at(gf.x + off[0], gf.y + off[1], s0, gf.rot), offset: 0.45 });
+          setTimeout(() => { d.style.zIndex = '30'; }, MV_T.IN * 0.55);
+          // 出てきたら、上に重ねておいたカードは片付ける（同じカードの下へ入れるときは、そのとき重ね直す）
+          cv._until = t0 + MV_T.IN + 60;
+          setTimeout(() => { if (cv._until <= t0 + MV_T.IN + 60 && cv.parentNode) { cv.remove(); covers.forEach((v, k) => { if (v === cv) covers.delete(k); }); } }, MV_T.IN + 60);
+        }
+        d.animate(rise, { duration: cv ? MV_T.IN + 80 : MV_T.IN, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' });
+        d.style.transform = at(it.x, it.y, 1, 0);
+        if (it.showFront && it.startBack) {
+          it.flip.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(0deg)' }], { duration: 260, delay: 80, easing: 'ease-in-out', fill: 'both' });
+        }
+      }, t0);
+      // ② 移動先へ飛ぶ
+      const tFly = base + i * MV_T.GAP;
+      if (it.showFront && it.endBack) {
+        setTimeout(() => { it.flip.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(180deg)' }], { duration: 220, easing: 'ease-in-out', fill: 'forwards' }); }, tFly - 60);
+      }
+      const end = under ? (gt.rot ? [gt.x - gt.r.width * 0.62, gt.y] : [gt.x, gt.y + gt.r.height * 0.62]) : [gt.x, gt.y];
+      setTimeout(() => {
+        if (under && cover(gt, it.to)) d.style.zIndex = '10';
+        const mx = (it.x + end[0]) / 2, my = Math.min(it.y, end[1]) - 34;
+        const kf = [];
+        for (let k = 0; k <= 12; k++) {
+          const t = k / 12, u = 1 - t;
+          kf.push({ transform: at(u * u * it.x + 2 * u * t * mx + t * t * end[0], u * u * it.y + 2 * u * t * my + t * t * end[1], 1 + (s1 - 1) * t, gt.rot * t + (under || it.to.zone !== 'trash' ? 0 : 200 * t)) });
+        }
+        const an = d.animate(kf, { duration: MV_T.FLY, easing: 'cubic-bezier(.45,0,.7,1)', fill: 'forwards' });
+        an.id = 'mvfly';
+        for (let q = 1; q <= 5; q++) {
+          const t = q / 6, u = 1 - t;
+          const p = add('position:absolute;left:' + (u * u * it.x + 2 * u * t * mx + t * t * end[0] - 4) + 'px;top:' + (u * u * it.y + 2 * u * t * my + t * t * end[1] - 4) + 'px;width:8px;height:8px;border-radius:50%;background:' + COL + ';box-shadow:0 0 10px ' + COL + ';opacity:0;z-index:9;');
+          p.animate([{ opacity: 0.9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.2)' }], { duration: 420, delay: MV_T.FLY * (0.25 + t * 0.6) });
+        }
+        if (under) {
+          // ③ 下に滑り込む
+          setTimeout(() => {
+            d.animate([{ transform: at(end[0], end[1], s1, gt.rot) }, { transform: at(gt.x, gt.y, s1 * 0.98, gt.rot) }], { duration: MV_T.SLIDE, easing: 'ease-out', fill: 'forwards' });
+          }, MV_T.FLY);
+        }
+      }, tFly);
+      setTimeout(() => { ring(it); if (i === 0) { dim.style.opacity = '0'; } if (i === n - 1 || n === 1) texts.forEach((t) => { t.style.opacity = '0'; }); }, n === 1 ? tFly : tFly - 40);
+      if (n === 1) setTimeout(() => ring(it), MV_T.IN);
+      // ④ 着いた: 移動先が光って「+1」
+      const tLand = tFly + MV_T.FLY + (under ? MV_T.SLIDE : 0);
+      last = Math.max(last, tLand);
+      setTimeout(() => {
+        if (it.reveal) it.reveal();
+        if (under) d.style.display = 'none';
+        else d.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' });
+        try { window._sfx && window._sfx(it.to.zone === 'trash' ? 'trashIn' : 'flip'); } catch (_) {}
+        const o = ring(it);
+        o.n++;
+        o.el.animate([{ transform: 'scale(1.18)', background: COL + '66' }, { transform: 'scale(1)', background: 'transparent' }], { duration: 260, easing: 'ease-out' });
+        if (!o.plus) {
+          o.plus = add('position:absolute;left:0;top:0;padding:1px 9px;border-radius:999px;background:rgba(0,0,0,0.85);border:1px solid ' + COL + ';font-size:13px;font-weight:900;color:#fff;white-space:nowrap;z-index:32;');
+        }
+        o.plus.innerText = st.icon + ' +' + o.n;
+        o.plus.style.left = Math.max(4, Math.min(W - o.plus.offsetWidth - 4, gt.x - o.plus.offsetWidth / 2)) + 'px';
+        o.plus.style.top = Math.max(4, Math.min(H - 26, gt.r.top - 24)) + 'px';
+      }, tLand);
+    });
+    // 次へ進む（光と「+1」は少し残して消える）
+    setTimeout(() => { restoreAll(); _mvPeekEnd(); callback && callback(); }, last + 90);
+    setTimeout(() => { layer.style.transition = 'opacity 0.25s'; layer.style.opacity = '0'; }, last + 420);
+    setTimeout(() => { layer.remove(); }, last + 700);
+    return true;
+  } catch (e) {
+    console.error('[fxBoardMove]', e);
+    restoreAll();
+    try { layer.remove(); } catch (_) {}
+    return false;
+  }
+}
+if (typeof window !== 'undefined') { window._fxMoveSpots = _moveSpots; window._fxMoveSpotsRemote = _mvForRemote; window._fxTrackCardSpots = _trackCardSpots; }
+
+// カードの移動演出（1枚）。盤面の上で、実際の場所から場所へ動かす。
+// spots: { from, to } 場所の指定（省略時は盤面のカードとラベルから決める）。from/to に { host: カード } を渡すと「そのカードの下」
+export function fxCardMove(card, fromLabel, toLabel, callback, faceDown, spots) {
+  if (_fxBoardMove([card || { name: 'カード' }], fromLabel, toLabel, callback, faceDown, spots)) return;
+  _fxCardMoveCenter(card, fromLabel, toLabel, callback, faceDown);
+}
+// 3枚以上がまとめて動くときの移動演出。一覧で見せてから、1枚ずつ次々に実際の場所へ飛ばす
+export function fxCardMoveMulti(cards, fromLabel, toLabel, callback, faceDown, spots) {
+  if (_fxBoardMove(cards, fromLabel, toLabel, callback, faceDown, spots)) return;
+  _fxCardMoveMultiCenter(cards, fromLabel, toLabel, callback, faceDown);
+}
+
+// 従来の中央の移動演出（1枚。盤面の場所が分からないときだけ使う）。見出しで「何をしたか」を出し、移動元と移動先のゾーンを並べて、カードが弧を描いて
 // 移動先へ飛び込み、移動先が光って「+1」が出る（以前は右へ流れて消えるだけで、どこへ移ったか分かりにくかった）
-export function fxCardMove(card, fromLabel, toLabel, callback, faceDown) {
+function _fxCardMoveCenter(card, fromLabel, toLabel, callback, faceDown) {
   // 移動先がセキュリティの場合は秘匿情報なので強制的に裏向き（カード名も隠す）
   // faceDown === false（明示的に表向き）なら、セキュリティへの移動でも表向きで見せる（ダーク・フィールド BT26-100 等の
   // 「セキュリティの下に表向きで置く」）
@@ -299,12 +853,12 @@ export function fxCardMove(card, fromLabel, toLabel, callback, faceDown) {
   setTimeout(() => { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); callback && callback(); }, 2450);
 }
 
-// 3枚以上がまとめて動くときの移動演出。
+// 従来の中央の移動演出（3枚以上。盤面の場所が分からないときだけ使う）。
 // ① 動かすカードを一覧で並べ「以下のN枚を〇〇に送ります（戻します／加えます）」と出す
 // ② 一覧のカードが移動元の枠に集まって1つの束になる
 // ③ 1枚のときと同じ「移動元 → 移動先」の画面で、束から短い間隔で次々に弧を描いて移動先へ入る（「+N」が増える）
 // OK ボタンは無く、全部入ったら閉じる
-export function fxCardMoveMulti(cards, fromLabel, toLabel, callback, faceDown) {
+function _fxCardMoveMultiCenter(cards, fromLabel, toLabel, callback, faceDown) {
   const list = (cards || []).filter(Boolean);
   if (list.length === 0) { callback && callback(); return; }
   const _fd = faceDown === false ? false : (!!faceDown || /セキュリティ/.test(String(toLabel || '')));
@@ -3669,6 +4223,18 @@ export function fxEffectHit(kind, p, callback) {
   if (kind === 'hand' || kind === 'deck') {
     try { if (_fxBoardReturn(kind, p, done)) return; } catch (e) { console.error('[fxBoardReturn]', e); }
   }
+  if (kind === 'hand' || kind === 'deck' || kind === 'security' || kind === 'evo_discard') {
+    const its = kind === 'evo_discard' ? (Array.isArray(p.removed) && p.removed.length ? p.removed : [p.card]).map((c) => ({ card: c, remote: p.remote }))
+      : (Array.isArray(p.cards) && p.cards.length ? p.cards : [{ card: p.card, remote: p.remote, slot: p.slot }]).filter((it) => it && it.card);
+    const own = p.remote ? '相手の' : '';
+    const toL = own + (kind === 'hand' ? '手札' : kind === 'deck' ? 'デッキ' + (p.top ? '(上)' : '(下)') : kind === 'security' ? 'セキュリティの' + (p.bottom ? '下' : '上') : 'トラッシュ');
+    const fromL = own + (kind === 'evo_discard' ? '「' + ((p.holder && p.holder.name) || '') + '」の進化元' : 'バトルエリア');
+    const slotOf = (it) => { const s = it.slot || (it.card && it.card._fxSlot); return s ? { side: s.side, zone: s.zone || 'battle', idx: s.idx } : null; };
+    const from = kind === 'evo_discard' ? (p.fromSpot || (p.holder && !p.holder._remoteFx ? { host: p.holder } : null)) : its.map((it) => it.fromSpot || slotOf(it) || (its.length === 1 ? p.fromSpot : null));
+    const zone = kind === 'evo_discard' ? 'trash' : kind;
+    const to = its.map((it) => ({ side: it.remote ? 'ai' : 'player', zone, pos: kind === 'deck' ? (p.top ? 'top' : 'bottom') : kind === 'security' ? (p.bottom ? 'bottom' : 'top') : '' }));
+    if (_fxBoardMove(its.map((it) => it.card), fromL, toL, done, kind === 'security' && !p.faceUp ? undefined : false, { from, to })) return;
+  }
   const W = window.innerWidth, H = window.innerHeight, cx = W / 2, cy = H * 0.45;
   const CW = Math.min(120, W * 0.3), CH = CW * 1.4;
   const ov = _hitOverlay(66000);
@@ -4195,6 +4761,8 @@ export function remoteBoardHit(kind, sd, idx, value) {
 }
 if (typeof window !== 'undefined') window._fxRemoteBoardHit = remoteBoardHit;
 export function boardStateDiff() {
+  // 移動演出（_fxBoardMove）用に、カードごとの場所を覚える
+  try { _trackCardSpots(); } catch (e) { console.error('[trackCardSpots]', e); }
   try {
     const bs = window._lastBattleState;
     if (!bs) return;

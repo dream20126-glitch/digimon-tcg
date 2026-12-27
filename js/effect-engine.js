@@ -3365,7 +3365,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         // （盤面は state_sync で同期。以前は相手の画面に何も出ていなかった）
         // 3枚以上は下の一覧の演出（_moveBatchIntro → fx_moveBatch）が相手の画面にも出るので、1枚ずつの演出は送らない
         else if (edOwner === player && discarded.length < 3 && ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
-          try { window._onlineSendCommand({ type: 'fx_remoteSelfEvoDiscard', targetName: tgt.name, targetCardNo: tgt.cardNo || '', discardedNames: discarded.map(c => c.name || '???'), hitFx: _edHitNow }); } catch (_) {}
+          try { window._onlineSendCommand({ type: 'fx_remoteSelfEvoDiscard', targetName: tgt.name, targetCardNo: tgt.cardNo || '', discardedNames: discarded.map(c => c.name || '???'), hitFx: _edHitNow, spots: _fxSpotsOf(discarded[0], '進化元', 'トラッシュ', { fromHost: tgt }).remote }); } catch (_) {}
         }
         // カード移動演出（1枚ずつ順番に）
         let idx = 0;
@@ -7340,10 +7340,22 @@ function _armMoveBatchSkip(list) {
   list.forEach(c => _sk.add(c));
   window._fxMoveBatchSkipCards = _sk;
 }
+// 移動演出の場所（どの枠のカードの下か等）を決める。opts.fromHost / opts.toHost: 下に置かれていた（置く）先のカード
+// 戻り値 { here: この画面用, remote: 相手の画面用（側を入れ替え済み） }
+function _fxSpotsOf(card, fromLabel, toLabel, opts) {
+  if (typeof window === 'undefined' || typeof window._fxMoveSpots !== 'function') return { here: undefined, remote: null };
+  try {
+    const o = opts || {};
+    const here = window._fxMoveSpots(card, fromLabel, toLabel, { from: o.fromHost ? { host: o.fromHost } : null, to: o.toHost ? { host: o.toHost } : null });
+    return { here, remote: window._fxMoveSpotsRemote(here) };
+  } catch (e) { console.error('[_fxSpotsOf]', e); return { here: undefined, remote: null }; }
+}
 function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
   opts = opts || {};
   const list = (cards || []).filter(Boolean);
   if (list.length < 3 || typeof window === 'undefined' || typeof window._showMoveBatch !== 'function') { start(); return; }
+  const _sps = list.map((c) => _fxSpotsOf(c, fromLabel, toLabel, opts));
+  const _spR = _sps.every((s) => s.remote) ? { from: _sps.map((s) => s.remote.from || {}), to: _sps.map((s) => s.remote.to || {}) } : null;
   // CPU（オンラインの相手と同じ処理）: 一覧は受け取り側（オンラインで相手から届いたときと同じ表示）にだけ出し、OK を押したら進む
   if (_cpuHeadless(ctx) && !opts.noRemote) {
     const hide = !!(opts.faceDown || opts.remoteFaceDown);
@@ -7356,7 +7368,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
       cards: list.map(c => hide ? { name: '', imgSrc: '' } : { name: c.name || '', cardNo: c.cardNo || '', imgSrc: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '' }),
       fromLabel: opts.remoteFrom != null ? opts.remoteFrom : _flipSideLabel(fromLabel),
       toLabel: opts.remoteTo != null ? opts.remoteTo : _flipSideLabel(toLabel),
-      faceDown: hide, batchId,
+      faceDown: hide, batchId, spots: _spR,
     });
     return;
   }
@@ -7371,7 +7383,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
         cards: list.map(c => hide ? { name: '', imgSrc: '' } : { name: c.name || '', cardNo: c.cardNo || '', imgSrc: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '' }),
         fromLabel: opts.remoteFrom != null ? opts.remoteFrom : _flipSideLabel(fromLabel),
         toLabel: opts.remoteTo != null ? opts.remoteTo : _flipSideLabel(toLabel),
-        faceDown: hide, batchId: _batchId,
+        faceDown: hide, batchId: _batchId, spots: _spR,
       });
     } catch (_) { _batchId = null; }
   }
@@ -7380,7 +7392,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
     const go = () => { _armMoveBatchSkip(list); start(); };
     if (_batchId && typeof window._waitMoveBatchAck === 'function') window._waitMoveBatchAck(_batchId, go);
     else go();
-  }, !!opts.faceDown);
+  }, !!opts.faceDown, _sps.every((s) => s.here) ? { from: _sps.map((s) => s.here.from), to: _sps.map((s) => s.here.to) } : undefined);
 }
 // 一覧の演出のあと、1枚ずつの移動演出を省略中か（相手への fx_remoteCardMove も送らない）
 function _moveBatchSkipping(card) {
@@ -7414,12 +7426,18 @@ function _effectHitSync(ctx, kind, p, cb, fallback) {
   const done = () => { try { cb && cb(); } catch (e) { console.error('[effectHit]', e); } };
   if (!_hitFxOn() || !p || !p.card) { if (fallback) fallback(); else done(); return; }
   if (_hitCollect && kind === 'hand' && !p.cards) { _hitCollect.push({ card: p.card, remote: !!p.remote }); done(); return; }
+  // 盤面の上の演出の、カードがいた場所（進化元を破棄: どのカードの下か）
+  let _hitFrom = null;
+  if (kind === 'evo_discard' || kind === 'security' || kind === 'hand' || kind === 'deck') {
+    const _hs = _fxSpotsOf(p.card, kind === 'evo_discard' ? '進化元' : 'バトルエリア', '', kind === 'evo_discard' ? { fromHost: p.holder } : null);
+    if (_hs.here && _hs.here.from && _hs.here.from.sure) { p.fromSpot = _hs.here.from; _hitFrom = _hs.remote && _hs.remote.from; }
+  }
   if (ctx && ctx.side === 'player' && !window._suppressFxSend && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
     try {
       const ser = (c) => c ? { name: c.name || '', imgSrc: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '' } : null;
       window._onlineSendCommand({ type: 'fx_effectHit', kind, card: ser(p.card), after: ser(p.after), holder: ser(p.holder),
-        removed: (p.removed || []).slice(0, 4).map(ser), top: !!p.top, bottom: !!p.bottom, faceUp: !!p.faceUp, remote: !p.remote,
-        slot: _fxSlotForRemote(p.card),
+        removed: (p.removed || []).slice(0, 15).map(ser), top: !!p.top, bottom: !!p.bottom, faceUp: !!p.faceUp, remote: !p.remote,
+        slot: _fxSlotForRemote(p.card), fromSpot: _hitFrom,
         cards: Array.isArray(p.cards) ? p.cards.slice(0, 6).map(it => ({ c: ser(it.card), remote: !it.remote, slot: _fxSlotForRemote(it.card) })) : null,
         items: Array.isArray(p.items) ? p.items.slice(0, 6).map(it => ({ c: ser(it.card), a: ser(it.after), r: (it.removed || []).slice(0, 5).map(ser), remote: !it.remote })) : null });
     } catch (_) {}
@@ -7429,6 +7447,7 @@ function _effectHitSync(ctx, kind, p, cb, fallback) {
 function _fxMoveSync(ctx, card, fromLabel, toLabel, cb, opts) {
   opts = opts || {};
   const done = () => { try { cb && cb(); } catch (e) { console.error('[_fxMoveSync]', e); } };
+  const _sp = _fxSpotsOf(card, fromLabel, toLabel, opts);
   if (ctx && ctx.side === 'player' && card && !window._suppressFxSend && !_moveBatchSkipping(card) && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
     const raw = opts.remoteFrom != null || opts.remoteTo != null;
     const hide = !!(opts.faceDown || opts.remoteFaceDown);
@@ -7439,13 +7458,13 @@ function _fxMoveSync(ctx, card, fromLabel, toLabel, cb, opts) {
         cardImg: hide ? '' : (card.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(card) : '') || card.imageUrl || ''),
         fromLabel: raw ? (opts.remoteFrom != null ? opts.remoteFrom : '相手の' + fromLabel) : fromLabel,
         toLabel: raw ? (opts.remoteTo != null ? opts.remoteTo : '相手の' + toLabel) : toLabel,
-        rawLabels: raw, faceDown: hide, faceUp: !!opts.faceUp,
+        rawLabels: raw, faceDown: hide, faceUp: !!opts.faceUp, spots: _sp.remote,
       });
     } catch (_) {}
   }
   if (window._fxCardMove) {
     // faceUp: 表向きで見せる（セキュリティへの移動でも）。指定が無ければ移動先に応じて既定（セキュリティなら裏向き）
-    try { window._fxCardMove(card, fromLabel, toLabel, done, opts.faceUp ? false : (opts.faceDown ? true : undefined)); return; } catch (_) {}
+    try { window._fxCardMove(card, fromLabel, toLabel, done, opts.faceUp ? false : (opts.faceDown ? true : undefined), _sp.here); return; } catch (_) {}
   }
   setTimeout(done, 300);
 }
@@ -9638,7 +9657,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
             // 選択カードを一旦dimして演出に集中させる
             entry.wrap.style.transition = 'opacity 0.15s';
             entry.wrap.style.opacity = '0.3';
-            window._fxCardMove(entry.card, 'デッキ', toLabel, proceed);
+            window._fxCardMove(entry.card, 'オープンしたカード', toLabel, proceed, undefined, { from: { rect: entry.wrap.getBoundingClientRect() } });
           } else {
             proceed();
           }
@@ -25558,6 +25577,7 @@ function executeRecipeStep(step, ctx, store, callback) {
                 targetName: carrier.name,
                 targetCardNo: carrier.cardNo || '',
                 discardedNames: [ec.name],
+                spots: _fxSpotsOf(ec, '進化元', 'トラッシュ', { fromHost: carrier }).remote,
               });
               if (window._markEvoModified) window._markEvoModified('ai', carrierIdx);
             } catch (_) {}
@@ -26145,7 +26165,7 @@ function executeRecipeStep(step, ctx, store, callback) {
                   type: 'fx_remoteCardMove',
                   cardName: c.name, cardNo: c.cardNo,
                   cardImg: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || '',
-                  fromLabel: '進化元', toLabel: '手札',
+                  fromLabel: '進化元', toLabel: '手札', spots: _fxSpotsOf(c, '進化元', '手札', { fromHost: _self }).remote,
                 });
               } catch (_) {}
             }
@@ -26923,6 +26943,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const k = i++;
           _fxMoveSync(ctx, cards[k], fromLabels[k] || 'カード', to, one, opts);
         };
+        opts.toHost = digi;
         _moveBatchIntro(ctx, cards, fromLabels[0] || 'カード', to, one, opts);
       };
       const placeUnderAndFinish = (digi, cardToPlace, removeFromSource) => {
@@ -27552,7 +27573,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             if (_pei >= _peFx.length) { callback(_peIsCost && _peMoved === 0 ? false : undefined); return; }
             const { c, h } = _peFx[_pei++];
             const from = '「' + ((h && h.name) || '') + '」の進化元';
-            _fxMoveSync(ctx, c, _pePre + from, _pePre + _peTo, _peNext, { faceUp: _peFaceUp, remoteFrom: _peRpre + from, remoteTo: _peRpre + _peTo });
+            _fxMoveSync(ctx, c, _pePre + from, _pePre + _peTo, _peNext, { faceUp: _peFaceUp, fromHost: h, remoteFrom: _peRpre + from, remoteTo: _peRpre + _peTo });
           };
           _peNext();
         };
@@ -27631,7 +27652,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _stkNext = () => {
           if (_stkI >= removed.length) { callback(); return; }
           const c = removed[_stkI++];
-          _fxMoveSync(ctx, c, _stkFrom, _stkTo, _stkNext, { faceUp: true });
+          _fxMoveSync(ctx, c, _stkFrom, _stkTo, _stkNext, { faceUp: true, fromHost: src });
         };
         _stkNext();
         break;
@@ -29336,9 +29357,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         let _gi = 0;
         const _nextFx = () => {
           if (_gi >= _gone.length) { callback(); return; }
-          _fxMoveSync(ctx, _gone[_gi++], _from, 'トラッシュ', _nextFx);
+          _fxMoveSync(ctx, _gone[_gi++], _from, 'トラッシュ', _nextFx, { fromHost: ctx.card });
         };
-        _moveBatchIntro(ctx, _gone, _from, 'トラッシュ', _nextFx);
+        _moveBatchIntro(ctx, _gone, _from, 'トラッシュ', _nextFx, { fromHost: ctx.card });
       };
       if (_ulCandidates.length === 0 || (_ulIsCost && _ulCandidates.length < _ulCount)) { callback(_ulIsCost ? false : undefined); break; }
       if (_ulCandidates.length <= _ulCount || effectiveSide === 'ai') {

@@ -445,14 +445,14 @@ export function setupCommonWindowExports() {
   // 3枚以上がまとめて動くときは、先に一覧の演出（_showMoveBatch）を1回出し、続く1枚ずつの移動演出は
   // その枚数ぶん省略する（window._fxMoveBatchSkip。effect-engine.js の _moveBatchIntro が立てる）
   window._fxMoveBatchSkip = 0;
-  window._showMoveBatch = (cards, fromLabel, toLabel, callback, faceDown) => {
+  window._showMoveBatch = (cards, fromLabel, toLabel, callback, faceDown, spots) => {
     // 「OK」待ちの間は演出中として数えない（相手の画面の演出待ち _waitFxIdle がこちらのOKを待って止まらないように）
     let ended = false;
     const end = () => { if (ended) return; ended = true; callback && callback(); };
-    // 1枚のときと同じ移動演出で、カードが次々に入る（以前は一覧＋OK）
-    try { fxCardMoveMulti(cards, fromLabel, toLabel, end, faceDown); } catch (_) { end(); }
+    // 一覧で見せてから、1枚ずつ次々に盤面の実際の場所へ入る。spots: 場所の指定（battle-fx.js _moveSpots）
+    try { fxCardMoveMulti(cards, fromLabel, toLabel, end, faceDown, spots); } catch (_) { end(); }
   };
-  window._fxCardMove = (card, fromLabel, toLabel, callback, faceDown) => {
+  window._fxCardMove = (card, fromLabel, toLabel, callback, faceDown, spots) => {
     // 効果を受ける演出（手札に戻す・デッキに戻す等）を出した直後の同じカードは、移動演出を重ねない
     if (card && Array.isArray(window._fxHitRecent) && window._fxHitRecent.some(e => e && Date.now() - e.at < 8000 && (e.card === card || (card._remoteFx && e.name && e.name === card.name)))) {
       setTimeout(() => { callback && callback(); }, 0); return;
@@ -473,7 +473,7 @@ export function setupCommonWindowExports() {
     window._fxAnimActive = (window._fxAnimActive || 0) + 1;
     let ended = false;
     const end = () => { if (ended) return; ended = true; window._fxAnimActive = Math.max(0, (window._fxAnimActive || 0) - 1); callback && callback(); };
-    try { fxCardMove(card, fromLabel, toLabel, end, faceDown); } catch (_) { end(); }
+    try { fxCardMove(card, fromLabel, toLabel, end, faceDown, spots); } catch (_) { end(); }
   };
   // 反応系の効果（デッキが増えたとき等）は呼び出し元が演出関数を持っていないことがあるので、共通の演出関数を公開する
   window._fxAnimFns = { doDraw, showPlayEffect, showEvolveEffect, showDestroyEffect, showSecurityCheck, showBattleResult, showDrawEffect, showOptionEffect };

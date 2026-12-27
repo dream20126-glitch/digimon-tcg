@@ -11057,6 +11057,31 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           );
         })())}
 
+        {/* ⬆ 進化先のカードの条件（継続効果の「進化できない」）:「このデジモンは名称に『ルーチェモン』を含むデジモンにしか
+            進化できない」（BT4-115）＝ 名称〔含む・除外〕ルーチェモン のカードには進化できない。保存先は進化コスト軽減と同じ from_filter。
+            空なら何にも進化できない。エンジンが進化先を見るのは継続効果だけなので、それ以外のトリガーでは出さない */}
+        {effectAction === 'cant_evolve' && (/^during_/.test(block.trigger || '') || (block.triggers || []).some((t) => /^during_/.test(t || ''))
+          || effectFromFilter.length > 0 || !!(effectFromFilterChain && effectFromFilterChain.length > 0)) && (
+          <div className="field" style={{ gridColumn: '1 / span 2', marginTop: 8, background: '#e0f7f5', border: '1px solid #b2dfdb', borderRadius: 4, padding: 8 }}>
+            <ConditionChainField
+              chain={effectFromFilterChain}
+              legacyPairs={[]}
+              legacyOp={effectFromFilterOp}
+              onChainChange={(next) => updateEffect({ fromFilterChain: next })}
+              dict={dict}
+              titleBase="進化先のカードの条件"
+              theme="action"
+              extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: true }}
+              commonConditions={effectFromFilter}
+              onCommonConditionsChange={(next) => updateEffect({ fromFilter: next })}
+            />
+            <div style={{ fontSize: 11, color: '#00695c', marginTop: 4 }}>
+              入れた条件に合うカードにだけ進化できなくなります（空なら、何にも進化できない）。
+              「名称に『〇〇』を含むデジモンにしか進化できない」は、〔名前/記述〕→〔含む・除外〕で〇〇を入れます
+            </div>
+          </div>
+        )}
+
         {/* 📥 取得元カードの条件: 進化/登場アクション専用。対象＝このカード自身であっても、
             実際に絞り込みたいのは取得元エリア（手札等）から選ぶカードの方（例:「このデジモンを
             手札の『クロノモン』の記述があるデジモンカードに進化できる」）。「対象の条件」

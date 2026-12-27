@@ -8781,11 +8781,80 @@ function _effectEvoIgnoresCondition(step) {
 }
 function _effectEvoAllowed(evoCard, baseCard, ignoreCond) {
   if (!evoCard || !baseCard) return false;
+  // 「進化できない」は「進化条件を無視して」の効果でも進化できない（以前は無視する効果だと判定を通っていた）
+  if (typeof window !== 'undefined' && window.bs && isEvolveBlocked(evoCard, baseCard, window.bs)) return false;
   if (ignoreCond) return true;
   const fn = (typeof window !== 'undefined' && typeof window.canEvolveOnto === 'function') ? window.canEvolveOnto : null;
   if (!fn) return true;
   try { return !!fn(evoCard, baseCard); } catch (_) { return true; }
 }
+
+// ===== 進化できないか（全ての進化の経路で共通） =====
+// baseCard が evoCard に進化できない状態なら true。
+// - 付与された「進化できない」（cant_evolve のバフ・印）
+// - 継続効果の「進化できない」（during_* の cant_evolve）。「【お互いのターン】このデジモンは進化できない」（ギズモン：AT BT13-083）
+//   from_filter があれば、その条件に合うカードにだけ進化できない:「このデジモンは名称に『ルーチェモン』を含むデジモンにしか
+//   進化できない」（ルーチェモン BT4-115）＝ from_filter: 名称に『ルーチェモン』を含まない
+// 手札からの進化・効果での進化（「進化条件を無視して」も含む）・ジョグレス・アプ合体・バースト・アーツ・CPU の進化が見る。
+// evoCard を渡さなければ、何にも進化できないか（進化先の条件なし）だけを見る
+const _cantEvolveRecipeCache = new WeakMap();
+function _mayHaveCantEvolve(card) {
+  const has = (c) => {
+    if (!c || !c.recipe) return false;
+    let v = _cantEvolveRecipeCache.get(c);
+    if (!v || v.recipe !== c.recipe) {
+      v = { recipe: c.recipe, yes: (typeof c.recipe === 'string' ? c.recipe : JSON.stringify(c.recipe)).includes('cant_evolve') };
+      _cantEvolveRecipeCache.set(c, v);
+    }
+    return v.yes;
+  };
+  return has(card) || (Array.isArray(card.stack) && card.stack.some(has));
+}
+function _continuousCantEvolveBlocks(evoCard, baseCard, bs) {
+  if (!bs || !baseCard) return false;
+  const inArea = (sd) => !!bs[sd] && ((bs[sd].battleArea || []).includes(baseCard) || (bs[sd].tamerArea || []).includes(baseCard));
+  const side = inArea('player') ? 'player' : inArea('ai') ? 'ai' : null;
+  if (!side) return false; // 場のカードだけ（育成エリアのデジモンの効果は発揮しない）
+  const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
+  const hits = (st, src, srcSide) => {
+    if (!st || st.action !== 'cant_evolve') return false;
+    const t = String(st.target || 'self_card');
+    if (/^self(_card)?(:|$)/.test(t)) { if (src !== baseCard) return false; }
+    else {
+      const m = /^(opponent|own|other_own|target_other_own|both)(_card)?:all$/.exec(t);
+      if (!m) return false;
+      if (m[1] === 'opponent' ? srcSide === side : (m[1] !== 'both' && srcSide !== side)) return false;
+      if (/other_own/.test(m[1]) && src === baseCard) return false;
+      const isTamer = baseCard.type === 'テイマー';
+      if (isTamer ? !(m[2] || _filterWantsTamer(st.filter || null)) : !_filterWantsDigimon(st.filter || null)) return false;
+      if (st.filter && !cardMatchesFilter(baseCard, st.filter, bs, srcSide, src)) return false;
+      const srcType = src.type === 'テイマー' ? 'tamer' : src.type === 'オプション' ? 'option' : 'digimon';
+      if (srcSide !== side && hasActiveImmuneEffects(baseCard, srcSide, srcType, 'cant_evolve')) return false;
+    }
+    if (!st.from_filter) return true;
+    return !!evoCard && cardMatchesFilter(evoCard, st.from_filter, bs, srcSide, src);
+  };
+  return ['player', 'ai'].some((srcSide) => {
+    if (!bs[srcSide]) return false;
+    const keys = ['during_any_turn', srcSide === turnSide ? 'during_own_turn' : 'during_opp_turn'];
+    return [...(bs[srcSide].battleArea || []), ...(bs[srcSide].tamerArea || [])].some((src) => !!src && _mayHaveCantEvolve(src)
+      && _continuousStepsOf(src, keys).some((st) => {
+        if (st.in_zone && st.in_zone !== 'battle_area' && st.in_zone !== 'field') return false;
+        // 効果2以降（AND/その後）の「進化できない」も見る。発動条件は効果1のものを共通で使う
+        const subs = Array.isArray(st.alt_actions) && st.alt_actions_op !== 'or' ? st.alt_actions : [];
+        if (st.action !== 'cant_evolve' && !subs.some((a) => a && a.action === 'cant_evolve')) return false;
+        if (!_passiveTriggerCondsOk(st, src, bs, srcSide) || !_evalStepConditionGate(st, src, bs, srcSide)) return false;
+        return hits(st, src, srcSide)
+          || subs.some((a) => a && a.action === 'cant_evolve' && _evalStepConditionGate(a, src, bs, srcSide) && hits(a, src, srcSide));
+      }));
+  });
+}
+export function isEvolveBlocked(evoCard, baseCard, bs) {
+  if (!baseCard) return false;
+  if (baseCard.cantEvolve || (Array.isArray(baseCard.buffs) && baseCard.buffs.some((b) => b && b.type === 'cant_evolve'))) return true;
+  try { return _continuousCantEvolveBlocks(evoCard, baseCard, bs); } catch (e) { console.error('[isEvolveBlocked]', e); return false; }
+}
+if (typeof window !== 'undefined') window._isEvolveBlocked = isEvolveBlocked;
 
 // === 効果による進化の基準コスト ===
 // 公式ルール8-1-3-2: 選んだ進化条件で指定された進化コストを支払う。手動進化（doEvolve）と同じく、
@@ -10825,6 +10894,8 @@ function _applyIncomingContinuousCants(bs, side) {
   const tgtBattle = (bs[side].battleArea || []).filter(Boolean);
   const tgtTamer = (bs[side].tamerArea || []).filter(Boolean);
   if (tgtBattle.length === 0 && tgtTamer.length === 0) return;
+  // 「このデジモンは進化できない」等（進化先の条件が無いものだけ。「〜にしか進化できない」は進化先で決まるので印は出さない）
+  tgtBattle.concat(tgtTamer).forEach((c) => { if (!c.cantEvolve && isEvolveBlocked(null, c, bs)) c.cantEvolve = true; });
   ['player', 'ai'].forEach((srcSide) => {
     if (!bs[srcSide]) return;
     const keys = ['during_any_turn', srcSide === turnSide ? 'during_own_turn' : 'during_opp_turn'];
@@ -10950,11 +11021,11 @@ export function applyPermanentEffects(bs, side, context) {
   const _cards = [...(bs.ai.battleArea || []), ...(bs.ai.tamerArea || [])].filter(Boolean);
   const _snap = _cards.map(c => ({ c, dp: c.dp, dpModifier: c.dpModifier, buffs: Array.isArray(c.buffs) ? c.buffs.slice() : c.buffs,
     perm: c._permEffects ? Object.assign({}, c._permEffects) : c._permEffects, evoKw: c._evoGrantedKeywords,
-    cantAttack: c.cantAttack, cantBlock: c.cantBlock, cantRest: c.cantRest, linkPlus: c._linkPlusPassive }));
+    cantAttack: c.cantAttack, cantBlock: c.cantBlock, cantRest: c.cantRest, cantEvolve: c.cantEvolve, linkPlus: c._linkPlusPassive }));
   try { return _applyPermanentEffectsImpl(bs, side, context); }
   finally {
     _snap.forEach(x => { const c = x.c; c.dp = x.dp; c.dpModifier = x.dpModifier; c.buffs = x.buffs; c._permEffects = x.perm;
-      c._evoGrantedKeywords = x.evoKw; c.cantAttack = x.cantAttack; c.cantBlock = x.cantBlock; c.cantRest = x.cantRest; c._linkPlusPassive = x.linkPlus; });
+      c._evoGrantedKeywords = x.evoKw; c.cantAttack = x.cantAttack; c.cantBlock = x.cantBlock; c.cantRest = x.cantRest; c.cantEvolve = x.cantEvolve; c._linkPlusPassive = x.linkPlus; });
   }
 }
 function _applyPermanentEffectsImpl(bs, side, context) {
@@ -10983,6 +11054,8 @@ function _applyPermanentEffectsImpl(bs, side, context) {
     // 「レストできない」も、バフ由来のものだけ残して毎回付け直す（継続効果の「〜全てはレストできない」は
     // _applyIncomingContinuousCants が条件を見て立て直す。条件を満たさなくなったら外れる）
     card.cantRest = !!(card.buffs && card.buffs.some(b => b && b.type === 'cant_rest'));
+    // 「進化できない」の印（盤面の「進❌」）も同じ。継続効果の分は _applyIncomingContinuousCants が立て直す
+    card.cantEvolve = !!(card.buffs && card.buffs.some(b => b && b.type === 'cant_evolve'));
   });
   // 継続的（during_X）由来のセキュリティバフもクリア（再評価のため）
   // source='recipe_perm_security' / 'evo_recipe_perm_security' は applyPermanentEffects で毎回再構築される
@@ -17517,6 +17590,7 @@ function _blastStepsFor(card, p) {
       try {
         getJogressConditions(card).forEach((jc) => {
           digimons.forEach(a => handMats.forEach(h => {
+            if (isEvolveBlocked(card, a, (typeof window !== 'undefined' && window.bs) || null)) return;
             if ((jogressSlotMatches(a, jc.slots[0]) && jogressSlotMatches(h, jc.slots[1])) || (jogressSlotMatches(h, jc.slots[0]) && jogressSlotMatches(a, jc.slots[1]))) ok = true;
           }));
         });
@@ -19720,6 +19794,7 @@ function _jogressFeasible(st, ctx, me) {
         if (a === b) return false;
         if (handM && (handM.includes(a) === handM.includes(b))) return false;
         if (!jogressSlotMatches(a, jc.slots[0], bs, ctx.side) || !jogressSlotMatches(b, jc.slots[1], bs, ctx.side)) return false;
+        if (isEvolveBlocked(card, a, bs) || isEvolveBlocked(card, b, bs)) return false; // 「進化できない」デジモンはジョグレス進化もできない
         if (fixed) { if (a !== fixed && b !== fixed) return false; if (!otherOk(a === fixed ? b : a)) return false; }
         return true;
       })));
@@ -23668,7 +23743,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (_evoCands.length === 0) { _evoFail('進化先にできるカードが' + (_evoZones.includes('trash') ? (_evoZones.includes('hand') ? '手札・トラッシュ' : 'トラッシュ') : '手札') + 'にありません'); break; }
       // 進化条件: 進化元×進化先の組み合わせで判定し、相手のいない候補を両側から外す
       const _evoIgnoreCond = _effectEvoIgnoresCondition(step);
-      const _evoOk = (evoC, slot) => _evoIgnoreCond || _effectEvoAllowed(evoC, _evoBaseAt(slot), false);
+      const _evoOk = (evoC, slot) => !isEvolveBlocked(evoC, _evoBaseAt(slot), ctx.bs) && (_evoIgnoreCond || _effectEvoAllowed(evoC, _evoBaseAt(slot), false));
       _evoBaseIdxs = _evoBaseIdxs.filter(i => _evoCands.some(c => _evoOk(c, i)));
       for (let _k = _evoCands.length - 1; _k >= 0; _k--) {
         if (!_evoBaseIdxs.some(i => _evoOk(_evoCands[_k], i))) _evoCands.splice(_k, 1);
@@ -23854,6 +23929,7 @@ function executeRecipeStep(step, ctx, store, callback) {
               // ブラストジョグレス: 場と手札の1枚ずつ（両方場・両方手札は不可）
               if (_jgHandMats && (_isHandM(a) === _isHandM(b))) return;
               if (!jogressSlotMatches(a, jc.slots[0], ctx.bs, ctx.side) || !jogressSlotMatches(b, jc.slots[1], ctx.bs, ctx.side)) return;
+              if (isEvolveBlocked(card, a, ctx.bs) || isEvolveBlocked(card, b, ctx.bs)) return; // 「進化できない」デジモンはジョグレス進化もできない
               // 1体目が決まっているなら、そのデジモンを含み、もう1体は「もう1体」の条件に合うこと
               if (_jgFixed) {
                 if (a !== _jgFixed && b !== _jgFixed) return;
@@ -31106,6 +31182,7 @@ export function getAltEvolve(evoCard, baseCard, bs, side) {
 // 不成立は null
 export function getBurstEvolve(evoCard, baseCard, bs, side) {
   if (!evoCard || !baseCard) return null;
+  if (isEvolveBlocked(evoCard, baseCard, bs)) return null;
   const recipe = _parseCardRecipe(evoCard);
   const list = recipe && recipe.burst_evolve;
   if (!Array.isArray(list) || list.length === 0) return null;
@@ -31236,6 +31313,7 @@ export function processBurstEvolvePendingDiscard(bsArg, side, callback) {
 // 成立すれば { cost, names, linkedPartners } を返す（linkedPartners=実際に消費するリンクカード全て）。
 export function getAppGattaiEvolve(evoCard, baseCard, bs, side) {
   if (!evoCard || !baseCard) return null;
+  if (isEvolveBlocked(evoCard, baseCard, bs)) return null;
   const recipe = _parseCardRecipe(evoCard);
   const list = recipe && recipe.app_gattai_evolve;
   if (!Array.isArray(list) || list.length === 0) return null;

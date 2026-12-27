@@ -1781,10 +1781,17 @@ function _resolveEvolveMatch(evoCard, baseCard) {
   return null;
 }
 
+// 「進化できない」（付与された状態・継続効果。「〜にしか進化できない」は進化先 evoCard で決まる）か。
+// 判定は effect-engine.js の isEvolveBlocked（全ての進化の経路で共通）
+function _isEvolveBlockedBy(evoCard, baseCard) {
+  if (!baseCard) return false;
+  if (typeof window !== 'undefined' && typeof window._isEvolveBlocked === 'function') return window._isEvolveBlocked(evoCard, baseCard, bs);
+  return !!(baseCard.cantEvolve || (Array.isArray(baseCard.buffs) && baseCard.buffs.some(b => b && b.type === 'cant_evolve')));
+}
 export function canEvolveOnto(evoCard, baseCard) {
   // 「進化できない」（cant_evolve。ロゼモン：バーストモード BT26-050 のオプション「レスト状態の相手のデジモン/テイマー
   // 全ては進化できず」等）を持つデジモンは進化させられない（以前は表示だけで、進化は止めていなかった）
-  if (baseCard && (baseCard.cantEvolve || (Array.isArray(baseCard.buffs) && baseCard.buffs.some(b => b && b.type === 'cant_evolve')))) return false;
+  if (_isEvolveBlockedBy(evoCard, baseCard)) return false;
   // 代替進化（alt_evolve / 進化条件を無視）が成立するなら進化可
   try { if (_getAltEvolve(evoCard, baseCard, bs, 'player')) return true; } catch (_) {}
   // バースト進化（burst_evolve）が成立するなら進化可（通常の進化条件は無視）
@@ -2511,6 +2518,7 @@ export function doEvolve(card, handIdx, slotIdx, opts) {
       return;
     }
   }
+  if (_isEvolveBlockedBy(card, base)) { addLog('🔒 効果により、「' + base.name + '」は「' + card.name + '」に進化できません'); return; }
   if (card.evolveCost === null) { addLog('🚨 「' + card.name + '」は進化できません‼'); return; }
   if (!canEvolveOnto(card, base)) { addLog('🚨 進化条件を満たしていません‼（' + card.evolveCond + '）'); return; }
 
@@ -3081,11 +3089,12 @@ function _handJogressPairs(card, base, side) {
   if (!card || !base || (card.type !== 'デジモン' && card.type !== 'デュアル')) return [];
   let conds = [];
   try { conds = _getJogressConditions(card) || []; } catch (_) { conds = []; }
-  if (conds.length === 0) return [];
+  if (conds.length === 0 || _isEvolveBlockedBy(card, base)) return [];
   const mats = bs[side].battleArea.filter(c => c && c !== base && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type));
   const out = [];
   conds.forEach((jc) => {
     mats.forEach((o) => {
+      if (_isEvolveBlockedBy(card, o)) return; // 「進化できない」デジモンはジョグレス進化もできない
       if (_jogressSlotMatches(base, jc.slots[0], bs, side) && _jogressSlotMatches(o, jc.slots[1], bs, side)) out.push({ left: base, right: o, cost: jc.cost });
       if (_jogressSlotMatches(o, jc.slots[0], bs, side) && _jogressSlotMatches(base, jc.slots[1], bs, side)) out.push({ left: o, right: base, cost: jc.cost });
     });
@@ -3193,6 +3202,7 @@ export function doEvolveIku(card, handIdx) {
   if (_onlineMode && _sendCommand) _sendCommand({ type: 'breed_evolve', handIdx, cardName: card.name, baseName: bs.player.ikusei?.name || '', cardImg: card.imgSrc || '', evolveCost: card.evolveCost || 0 });
   const base = bs.player.ikusei;
   if (!base) return;
+  if (_isEvolveBlockedBy(card, base)) { addLog('🔒 効果により、「' + base.name + '」は「' + card.name + '」に進化できません'); return; }
   if (card.evolveCost === null) { addLog('🚨 「' + card.name + '」は進化できません‼'); return; }
   if (!canEvolveOnto(card, base)) { addLog('🚨 進化条件を満たしていません‼（' + card.evolveCond + '）'); return; }
 
@@ -3435,7 +3445,7 @@ function _offerArtsEvolve(card, onDone0) {
     // 進化元にできるデジモンが「進化できない」状態（ロゼモン：バーストモード BT26-050 等）だけなら、理由を出してからトラッシュへ
     // （以前は何も出さずにトラッシュへ送っていて、アーツ進化の確認が出ないように見えていた）
     const _blocked = (bs.player.battleArea || []).filter(b => b && (b.type === 'デジモン' || b.type === 'デュアル')
-      && (b.cantEvolve || (Array.isArray(b.buffs) && b.buffs.some(x => x && x.type === 'cant_evolve')))
+      && _isEvolveBlockedBy(card, b)
       && (() => { try { return _resolveEvolveMatch(card, b) !== null || !!_getAltEvolve(card, b, bs, 'player'); } catch (_) { return false; } })());
     if (_blocked.length > 0) {
       const _msg = '「' + _blocked.map(b => b.name).join('」「') + '」は進化できない状態のため、「' + card.name + '」にアーツ進化できません';
@@ -6565,7 +6575,7 @@ function _aiRaidEvolveFor(c, maxCost) {
     if (!e || (e.type !== 'デジモン' && e.type !== 'デュアル')) continue;
     if (!_aiWillHaveRaid(c, e)) continue;
     let ok = false;
-    try { ok = _resolveEvolveMatch(e, c) !== null || !!_getAltEvolve(e, c, bs, 'ai'); } catch (_) { ok = false; }
+    try { ok = !_isEvolveBlockedBy(e, c) && (_resolveEvolveMatch(e, c) !== null || !!_getAltEvolve(e, c, bs, 'ai')); } catch (_) { ok = false; }
     if (!ok) continue;
     const cost = getEvolveCostFor(e, c);
     if (cost === null || cost === undefined || cost > maxCost) continue;
@@ -7467,6 +7477,7 @@ function _aiFindEvolveFrom(base) {
     // デュアルカード: 高（デジモンマスター）が「直接進化」を選んだときだけ進化に使う（それ以外はオプションとして使う ③）
     if (c.type === 'デュアル') { if (_aiDualMode(c) !== 'evolve') continue; }
     else if (c.type !== 'デジモン') continue;
+    if (_isEvolveBlockedBy(c, base)) continue;
     // 進化できるか・コストはプレイヤーの進化（doEvolve の _normalEvolve）と同じ判定（代替進化・常在の進化コスト増減も含む）
     let ok = false, alt = null;
     try { ok = _resolveEvolveMatch(c, base) !== null; } catch (_) { ok = false; }

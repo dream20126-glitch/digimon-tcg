@@ -25356,7 +25356,9 @@ function executeRecipeStep(step, ctx, store, callback) {
       };
       if (tStr.endsWith(':all') || tStr === 'own' || tStr === 'opponent') {
         (tgtPlayer.battleArea || []).forEach(applyTo);
-      } else if (tStr === 'self') {
+      } else if (tStr === 'self' || tStr === 'self_card') {
+        // 「このデジモンは〜の効果を得る」（ST14-07）は自分自身だけ。エディタは self_card で保存するが self しか見ておらず、
+        // ほかの自分のデジモンを選ばせていた
         applyTo(ctx.card);
       } else if (step.card && store && Array.isArray(store[step.card])) {
         // 複数キーワードを1体に付ける（「〜1体は【衝突】と【ブロッカー】を得る」）とき、1つ目で選んだデジモンに続けて付ける

@@ -1806,6 +1806,10 @@ function CostListEditor({
         && Array.isArray(next.altCosts) && next.altCosts.length > 0 && !samePlaceCard(old, next)) {
       next = { ...next, altCosts: next.altCosts.map((ac) => (UNDER_PLACE_ACTIONS.has(ac.action || '') && samePlaceCard(ac, old) ? withPlaceCardOf(ac, next) : ac)) };
     }
+    // 登場先（育成エリア／エリア）は「登場させる」だけの設定。アクションを変えたら持ち越さない
+    if (old && old.action !== next.action && (next.options || []).some((o) => o === 'breed_only' || o === 'include_breed')) {
+      next = { ...next, options: (next.options || []).filter((o) => o !== 'breed_only' && o !== 'include_breed') };
+    }
     updateCostRaw(i, next);
   };
   return (
@@ -3027,6 +3031,25 @@ function CostListEditor({
                         accentColor="#1a4f8a"
                       />
                     </div>
+                  )}
+                </div>
+              )}
+              {/* 📍登場先:「トラッシュから『ルーチェモン：ラルバ』1枚を空いている自分の育成エリアに登場させることで」（BT18-101 / EX10-060）。
+                  効果側の BreedAreaSelect と同じ c.options の 'breed_only'（育成エリア）／'include_breed'（エリア）に保存する */}
+              {c.action === 'summon' && (
+                <div style={{ marginTop: 4 }}>
+                  <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 登場先（どのエリアに登場させるか）</div>
+                  <ButtonGroup
+                    options={[{ code: '', label: 'バトルエリア' }, { code: 'breed_only', label: '育成エリア' }, { code: 'include_breed', label: 'エリア（両方）' }]}
+                    value={(c.options || []).includes('breed_only') ? 'breed_only' : (c.options || []).includes('include_breed') ? 'include_breed' : ''}
+                    onChange={(v) => updateCost(i, { ...c, options: [...(c.options || []).filter((o) => o !== 'breed_only' && o !== 'include_breed'), ...(v ? [v] : [])] })}
+                    accentColor="#1a4f8a"
+                  />
+                  {(c.options || []).includes('breed_only') && (
+                    <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>育成エリアが空いていなければ、コストを支払えません（【登場時】は発揮しません）</div>
+                  )}
+                  {(c.options || []).includes('include_breed') && (
+                    <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>育成エリアが空いていれば、どちらに登場させるかをプレイヤーが選びます（埋まっていればバトルエリア）</div>
                   )}
                 </div>
               )}

@@ -19998,6 +19998,10 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
       }
       return n < Math.max(1, parseInt(c.value, 10) || 1);
     }
+    // 「空いている自分の育成エリアに登場させることで」（options に 'breed_only'。ルーチェモン：サタンモード BT18-101）:
+    // 育成エリアが埋まっていれば払えない（取り出したカードが消え、効果本体も発揮していた）
+    if (/^summon/.test(String(c.action || '')) && Array.isArray(c.options) && c.options.includes('breed_only')
+        && bs && bs[side] && bs[side].ikusei) return true;
     // 「自分の手札から『パルモン』1枚を登場させることで」で、手札/トラッシュに登場できるカードが無い
     if ((c.action === 'summon' || c.action === 'summon_appear') && c.from && !c.card) {
       const zs = Array.isArray(c.from) ? c.from : [c.from];
@@ -21370,6 +21374,9 @@ function _summonCardFromEffect(c, ctx, opts, done) {
     c._pendingDestroy = false; delete c._dp0RequestSent; delete c._destroyInProgress;
     c.dpModifier = 0; if (c.baseDp != null) c.dp = c.baseDp;
     ctx.addLog && ctx.addLog('🌟 「' + c.name + '」を育成エリアに登場');
+    // バトルエリアへの登場（_markSummoned）と同じく「直前に選んだカード」「処理した枚数1」にする
+    // （「この効果で登場したなら」＝ cond_last_action_ge:1 が、育成エリアへの登場では成り立たなかった）
+    if (ctx.bs) { ctx.bs._lastPickedCard = c; ctx.bs._lastActionCount = 1; }
     ctx.renderAll && ctx.renderAll();
     if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player') {
       try { window._onlineSendCommand && window._onlineSendCommand({ type: 'play', cardName: c.name, cardImg: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || '', cardType: c.type, playCost: opts.payCost || 0 }); } catch (_) {}

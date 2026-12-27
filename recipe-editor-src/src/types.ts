@@ -363,6 +363,9 @@ export interface EffectBlock {
   // 「〜できる」= 任意効果。true のとき JSON へ step.optional:true を出力する。
   // エンジンは発動前に「発動しますか？」の確認ダイアログを挟む（未指定/falseは強制効果）
   optional?: boolean;
+  // 任意（相手が選ぶ）:「相手は自身のセキュリティを上から1枚破棄できる」（ルーチェモン BT18-034）＝するかどうか（と、どのカードにするか）を
+  // 相手が選ぶ。JSON では step.optional_by:'opponent'。optional:true は「自分が選ぶ」の意味で使うので付けない。⚠ エンジン未対応
+  optionalBy?: 'opponent';
   // 効果発動ポップアップ（確認ダイアログ/アナウンス演出）に表示するテキストの明示指定。
   // 空欄なら効果テキストから自動抽出（該当トリガー部分を推測）にフォールバックする。
   // JSON では step.display_text を出力する
@@ -692,6 +695,8 @@ export interface AltAction {
   // 対応（このAltAction由来のstepを実行する箇所を、ブロック全体のisOptional判定から
   // 切り離して個別に確認する）が別途必要（未実装）。JSON上は正しく区別して保存できる
   optional?: boolean;
+  // 任意（相手が選ぶ）。EffectBlock.optionalBy と同じ（JSON では optional_by:'opponent'）
+  optionalBy?: 'opponent';
   // この効果から「その後」区切りを開始する（例:「AとBをANDで行い、その後CかDのどちらかを
   // 発揮する」でCにだけこれを立てる）。thenBreak:true の効果はそれ以前の効果群から切り離され、
   // 同じトリガー配列内の独立した後続step（continue_on_fail付き＝前段が不発でも必ず発動する）

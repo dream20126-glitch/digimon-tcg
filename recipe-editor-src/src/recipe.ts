@@ -675,6 +675,7 @@ function altActionToStepObject(a: AltAction, keywordDict?: DictEntry[]): any {
   // 「その後」等でこの効果だけ独立して任意にする（確認ダイアログをブロック全体から
   // 切り離して個別に出す対応はエンジン側で別途必要。JSON上は正しく区別して保存する）
   if (a.optional) out.optional = true;
+  if (a.optionalBy === 'opponent') out.optional_by = 'opponent';
   // 直前の選択肢の続き（nestChainedAltObjs が直前の要素の中へ移す）
   if (a.chainPrev) out.__chain_prev = true;
   // 効果1の「＋ 一緒に行う」（エディタで効果1の行として表示するための印）
@@ -1918,6 +1919,8 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
   else if (b.deckPosition === 'both') step.position = 'select';
   // 「〜できる」任意効果フラグ
   if (b.optional) step.optional = true;
+  // 任意（相手が選ぶ）「相手は〜できる」
+  if (b.optionalBy === 'opponent') step.optional_by = 'opponent';
   // 効果発動ポップアップの表示テキスト明示指定 / 非表示フラグ
   if (b.displayText && b.displayText.trim()) step.display_text = b.displayText.trim();
   if (b.noAnnounce) step.no_announce = true;
@@ -2858,6 +2861,7 @@ function stepObjectToAltActionBase(step: any): AltAction {
     fromCount: !_isAltGrantKeyword && step?.count !== undefined ? step.count : undefined,
     fromCountQuant: !_isAltGrantKeyword && step?.count_quant === 'le' ? 'le' as const : undefined,
     optional: !!step?.optional,
+    optionalBy: step?.optional_by === 'opponent' ? 'opponent' as const : undefined,
     bundle: !!step?.bundle || undefined,
   };
 }
@@ -3095,6 +3099,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
     enter_suspended: true,
     reveal: true,
     optional: true,
+    optional_by: true,
     display_text: true,
     no_announce: true,
     frame_color: true,
@@ -3341,6 +3346,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
       : step?.position === 'select' ? 'both'
       : undefined,
     optional: !!step?.optional,
+    optionalBy: step?.optional_by === 'opponent' ? 'opponent' as const : undefined,
     displayText: step?.display_text || '',
     noAnnounce: !!step?.no_announce,
     frameColor: step?.frame_color || '',
@@ -3551,6 +3557,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
             fromCount: a?.action !== 'grant_keyword' && a?.action !== 'grant_keyword_to' && a?.count !== undefined ? a.count : undefined,
             fromCountQuant: a?.action !== 'grant_keyword' && a?.action !== 'grant_keyword_to' && a?.count_quant === 'le' ? 'le' as const : undefined,
             optional: !!a?.optional,
+            optionalBy: a?.optional_by === 'opponent' ? 'opponent' as const : undefined,
             bundle: !!a?.bundle || undefined,
           };
         })

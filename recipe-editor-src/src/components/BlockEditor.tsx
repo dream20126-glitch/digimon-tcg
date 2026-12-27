@@ -5576,6 +5576,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effectDestroyCauseSubject = isEditingAlt ? editingAlt!.destroyCauseSubject : block.destroyCauseSubject;
   const effectOptions = isEditingAlt ? (editingAlt!.options || []) : (block.options || []);
   const effectOptional = isEditingAlt ? !!editingAlt!.optional : !!block.optional;
+  const effectOptionalBy = isEditingAlt ? editingAlt!.optionalBy : block.optionalBy;
   const effectFromFilter = isEditingAlt ? (editingAlt!.fromFilter || []) : (block.fromFilter || []);
   const effectFromFilterOp = isEditingAlt ? (editingAlt!.fromFilterOp || 'and') : (block.fromFilterOp || 'and');
   const effectFromFilterChain = isEditingAlt ? editingAlt!.fromFilterChain : block.fromFilterChain;
@@ -7874,12 +7875,20 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
             <div style={{ marginBottom: 8, display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
               <div>
                 <ButtonGroup
-                  options={[{ code: 'forced', label: '強制' }, { code: 'optional', label: '任意' }]}
-                  value={effectOptional ? 'optional' : 'forced'}
-                  onChange={(v) => updateEffect({ optional: v === 'optional' })}
+                  options={[{ code: 'forced', label: '強制' }, { code: 'optional', label: '任意' }, { code: 'opponent', label: '任意（相手が選ぶ）' }]}
+                  value={effectOptionalBy === 'opponent' ? 'opponent' : effectOptional ? 'optional' : 'forced'}
+                  onChange={(v) => updateEffect({ optional: v === 'optional', optionalBy: v === 'opponent' ? 'opponent' : undefined })}
                   accentColor="#2e7d32"
                 />
-                {isEditingAlt && (
+                {/* 「相手は〜できる」（ルーチェモン BT18-034）: するかどうかを相手が選ぶ。JSONでは optional_by:'opponent' */}
+                {effectOptionalBy === 'opponent' && (
+                  <div style={{ fontSize: 11, color: '#555', marginTop: 2, maxWidth: 560 }}>
+                    「相手は〜できる」: するかどうかと、どのカードにするかを相手が選びます。「この効果で〜しなかったなら」は、
+                    次の効果の発動条件を〔参照〕→〔直前の効果〕→〔完全一致〕0枚 にします
+                    <div style={{ color: '#c62828' }}>⚠ エンジン未対応です（保存はできますが、今は相手が選べず強制になります）</div>
+                  </div>
+                )}
+                {isEditingAlt && effectOptionalBy !== 'opponent' && (
                   <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>
                     ⚠この効果だけ独立して確認ダイアログを出す対応はエンジン未実装です（保存はできますが動作しません）
                   </div>
@@ -9539,7 +9548,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       <button type="button" onClick={() => setEditingEffect(i + 1)} style={altBtnStyle(editingEffect === i + 1)}>
                         ディレイ効果{i + 1}
                       </button>
-                      <span style={{ fontSize: 12, color: '#333' }}>{describeEffect(a.action, a.value, a.target, a.conditions) || '(未設定)'}</span>
+                      <span style={{ fontSize: 12, color: '#333' }}>{describeEffect(a.action, a.value, a.target, a.conditions) || '(未設定)'}{a.optionalBy === 'opponent' ? '【相手が選ぶ】' : ''}</span>
                       <button
                         type="button"
                         onClick={() => removeAltAction(i)}
@@ -9638,10 +9647,10 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
             <div style={{ marginTop: 8, padding: 8, background: 'white', border: '1px solid #d4b8f0', borderRadius: 4 }}>
               <div style={{ fontSize: 11, color: '#9333ea', fontWeight: 'bold', marginBottom: 4 }}>📋 設定内容</div>
               <div style={{ fontSize: 12, color: '#333', lineHeight: 1.8 }}>
-                <div>効果1：{describeEffect(block.action, block.value, block.target, block.conditions) || '(未設定)'}（{(block.altActionsOp === 'and') ? 'AND' : 'OR'}区間開始）</div>
+                <div>効果1：{describeEffect(block.action, block.value, block.target, block.conditions) || '(未設定)'}{block.optionalBy === 'opponent' ? '【相手が選ぶ】' : ''}（{(block.altActionsOp === 'and') ? 'AND' : 'OR'}区間開始）</div>
                 {(() => { const choiceLabels = choiceLabelsOf(block); return altActions.map((a, i) => (
                   <div key={i}>
-                    {choiceLabels[i] ? <span style={{ marginLeft: choiceLabels[i]!.endsWith('の続き') ? 32 : 16 }} /> : null}効果{i + 2}{a.thenBreak ? (a.action === 'choose_effect' ? '（その後・以下から選ぶ）' : `（その後・${(a.thenBreakOp === 'and') ? 'AND' : 'OR'}区間開始）`) : ''}{choiceLabels[i] ? `【${choiceLabels[i]}】` : (a.chainPrev ? '（↳ 直前の選択肢の続き・その後）' : '')}：{describeEffect(a.action, a.value, a.target, a.conditions) || '(未設定)'}
+                    {choiceLabels[i] ? <span style={{ marginLeft: choiceLabels[i]!.endsWith('の続き') ? 32 : 16 }} /> : null}効果{i + 2}{a.thenBreak ? (a.action === 'choose_effect' ? '（その後・以下から選ぶ）' : `（その後・${(a.thenBreakOp === 'and') ? 'AND' : 'OR'}区間開始）`) : ''}{choiceLabels[i] ? `【${choiceLabels[i]}】` : (a.chainPrev ? '（↳ 直前の選択肢の続き・その後）' : '')}：{describeEffect(a.action, a.value, a.target, a.conditions) || '(未設定)'}{a.optionalBy === 'opponent' ? '【相手が選ぶ】' : ''}
                   </div>
                 )); })()}
               </div>

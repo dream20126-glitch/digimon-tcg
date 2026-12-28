@@ -1404,7 +1404,8 @@ function onRemoteCommand(cmd) {
             try { window._flushNonTurnDeferred(() => { renderAll(); sendStateSync(); _fireDelegated(); }); } catch (_) { _fireDelegated(); }
           } else _fireDelegated();
         }));
-      } else if (cmd.kind === 'destroy_subject' || cmd.byRequest) {
+      } else if (cmd.kind === 'destroy_subject' || cmd.kind === 'opp_rested' || cmd.byRequest) {
+        // opp_rested: 相手のデジモンのレスト（アタック・【アタック時】等）の演出を見せ終わってから
         // byRequest: こちらのデッキから落ちたカードの演出を見せ終わってから、そのカードの効果を発揮する
         // 「デジモンが消滅したとき」の反応: 相手から届いた消滅の演出を見せ終わってから発揮する
         // （ラストティラノモン P-173「相手のデジモンがバトルで消滅したとき」の確認が、相手のデジモンの消滅演出より先に出ていた）
@@ -3115,6 +3116,12 @@ function _fireBlockBattleSubjectReactions(cb) {
 }
 function _sendBlockBattleDone(extra) {
   if (_blkBattleCards) { _fireBlockBattleSubjectReactions(() => _sendBlockBattleDone(extra)); return; }
+  // バトルで【回避】してレストしたデジモンの「レストしたとき」
+  if (Array.isArray(bs._battleRests) && bs._battleRests.length > 0 && typeof window._fireBattleRests === 'function') {
+    window._suppressFxSend = false;
+    window._fireBattleRests(() => _sendBlockBattleDone(extra));
+    return;
+  }
   const send = () => sendCommand(Object.assign({ type: 'block_battle_done' }, extra || {}));
   const hasDeferred = Array.isArray(bs._deferredEvoTriggers) && bs._deferredEvoTriggers.length > 0;
   if (!hasDeferred || typeof window._flushDeferredEvoTriggers !== 'function') { send(); return; }

@@ -9124,9 +9124,7 @@ function _applyEvolvingEffects(evoCard, baseCard, cost, free, ctx, cb) {
       if (!(bs[side].hand || []).includes(evoCard)) { finish(); return; }
       checkAbsorbEvolveDiscount(evoCard, bs, side, (m) => {
         cut(m, '吸収進化で');
-        if (!(m > 0)) { finish(); return; }
-        try { fireWhenOppRestTriggers(side, bs, { bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge }, finish); }
-        catch (e) { console.error('[applyEvolvingEffects/rest]', e); finish(); }
+        finish();
       });
     }, { base: baseCard, context: ctx });
   });
@@ -32236,8 +32234,9 @@ export function checkAbsorbEvolveDiscount(evoCard, bs, side, callback) {
   if (candidates.length === 0) { finish(0); return; }
   const doRest = (idx) => {
     const target = sidePl.battleArea[idx];
-    if (target) target.suspended = true;
-    finish(amount);
+    if (!target) { finish(amount); return; }
+    // レストしたデジモンの「レストしたとき」（お互いの側）は、進化した後に【進化時】と同時に誘発したものとして発揮する
+    _restSelfAsCost(target, side, bs, () => finish(amount));
   };
   if (side !== 'player') {
     // AI: 自動的に先頭候補をレストして採用

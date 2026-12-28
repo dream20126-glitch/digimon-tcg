@@ -82,24 +82,63 @@ if (typeof window !== 'undefined') {
 // cb はトリガー処理（効果使用ダイアログ等）の完了後に呼ばれる
 // restedCard（省略可）: レストしたカード。渡すと、そのカードの側の「レストしたとき」（when_rest。テティスモン EX12-030
 // 進化元「このデジモンがレストしたとき」等）も続けて発火する（以前は効果でレストしたときだけ発火し、アタックでレストしても発動しなかった）
-// アタック宣言でレストした: 相手側の「相手がレストしたとき」→ 自分側の「レストしたとき」（このデジモン等）
-// 自分側の「レストしたとき」はここでは発揮せず、【アタック時】と同時に誘発したものとして同じ列に入れる（bs._attackRestExtras。
-// battle-common.js の checkAndTriggerEffect が【アタック時】のときに window._nextTriggerExtras に渡す）
-function _fireAttackRestThen(side, card, cb) {
-  try {
-    const entries = _collectOwnRestReactions(side, card, bs, { bs, addLog, renderAll, updateMemGauge });
-    bs._attackRestExtras = entries.length > 0 ? { card, entries } : null;
-  } catch (e) { console.error('[attackRest]', e); bs._attackRestExtras = null; }
-  const next = () => _fireComboRestThen(side, card, cb);
-  try { _fireWhenOppRest(side, bs, { bs, addLog, renderAll, updateMemGauge }, next, [card], { oppositeOnly: true }); }
-  catch (e) { console.error('[attackRest/opp]', e); next(); }
-}
-// 【連携】でアタックと一緒にレストさせたデジモン（CPU。_tryCombo が記録する）の「レストしたとき」
-function _fireComboRestThen(side, card, cb) {
+// アタック宣言でレストした（アタックしたデジモンと、【連携】で一緒にレストさせたデジモン）。ここでは発揮せず、次の順で発揮する
+// （同時に誘発した効果はターンプレイヤーが先。公式ルール 15-4-3 / 12/28 ユーザー指定）:
+//  1. アタックした側の「レストしたとき」: 【アタック時】と同時に誘発したものとして同じ列に入れる（bs._attackRestExtras。
+//     battle-common.js の checkAndTriggerEffect が【アタック時】のときに window._nextTriggerExtras に渡す）
+//  2. 相手側の「相手の／お互いの〜がレストしたとき」（天馬トモロウ BT25-090 等）: アタックした側の【アタック時】・キーワードの
+//     効果が全て終わってから（_fireAttackOppRests）。以前は【アタック時】より先に発揮していた
+function _fireAttackRestThen(side, card, cb) { _queueAttackRests(side, card, [card], cb); }
+// レストせずにアタックした: 【連携】でレストさせたデジモンの分だけ
+function _fireComboRestThen(side, card, cb) { _queueAttackRests(side, card, [], cb); }
+function _queueAttackRests(side, card, cards, cb) {
   const combo = bs._comboRestedCard;
   bs._comboRestedCard = null;
-  if (combo) fireOppRestThen(side, cb, combo); else cb && cb();
+  const rested = combo ? cards.concat([combo]) : cards;
+  // 2体がレストしても1回しか発揮できない効果（このカードをレストさせるコスト・【ターンに1回】）は、列に2つ並べない
+  const once = (e) => { const st = e && e.block && e.block._grantedSteps; return Array.isArray(st) && st.length > 0
+    && st.every((s) => s && (s.limit || (Array.isArray(s.cost) && s.cost.some((c) => c && /^rest(_self)?$/.test(String(c.action || '')) && (!c.target || /^self/.test(String(c.target))))))); };
+  let entries = [];
+  rested.forEach((c) => {
+    try {
+      _collectOwnRestReactions(side, c, bs, { bs, addLog, renderAll, updateMemGauge }).forEach((e) => {
+        if (once(e) && entries.some((x) => x.card === e.card && x.block._recipeCard === e.block._recipeCard && x.block.raw === e.block.raw)) return;
+        entries.push(e);
+      });
+    } catch (e) { console.error('[attackRest]', e); }
+  });
+  bs._attackRestExtras = entries.length > 0 ? { card, entries } : null;
+  bs._attackOppRests = rested.map((c) => ({ side, card: c }));
+  cb && cb();
 }
+// アタック宣言のレストへの、相手側の「レストしたとき」
+function _fireAttackOppRests(cb) {
+  const list = Array.isArray(bs._attackOppRests) ? bs._attackOppRests : [];
+  bs._attackOppRests = null;
+  const next = () => {
+    const r = list.shift();
+    if (!r) { cb && cb(); return; }
+    // _restReactionNow: 効果でアタックしている途中（CPU の「このデジモンでアタックする」等）でも、その効果の後に回さず、
+    // アタック宣言のタイミング（カウンター・ブロックの前）で発揮する
+    try { _fireWhenOppRest(r.side, bs, { bs, addLog, renderAll, updateMemGauge, _restReactionNow: true }, next, [r.card], { oppositeOnly: true }); }
+    catch (e) { console.error('[attackOppRest]', e); next(); }
+  };
+  next();
+}
+// バトルの途中で【回避】してレストしたデジモンの「レストしたとき」（お互いの側）。バトルの処理が終わってから発揮する
+function _fireBattleRests(cb) {
+  const list = Array.isArray(bs._battleRests) ? bs._battleRests : [];
+  bs._battleRests = null;
+  if (list.length > 0) { hideCombatBackdrop(); renderAll(); } // バトル用の黒い背景の裏に演出が隠れないように
+  const next = () => {
+    const r = list.shift();
+    if (!r) { cb && cb(); return; }
+    try { _fireWhenOppRest(r.side, bs, { bs, addLog, renderAll, updateMemGauge, _restReactionNow: true }, next, [r.card]); }
+    catch (e) { console.error('[battleRest]', e); next(); }
+  };
+  next();
+}
+if (typeof window !== 'undefined') window._fireBattleRests = _fireBattleRests;
 function fireOppRestThen(restedOwnerSide, cb, restedCard) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
   try { _fireWhenOppRest(restedOwnerSide, bs, ctxBase, () => cb && cb(), restedCard ? [restedCard] : null); }
@@ -650,6 +689,8 @@ function _tryCancelDestroy(card, ownerSidePlayer, onlyBattle, skipBarrier) {
   // 回避（消滅時、レストすることで回避）アクティブな場合のみ
   if (hasEvade(card) && !card.suspended) {
     card.suspended = true;
+    if (!Array.isArray(bs._battleRests)) bs._battleRests = [];
+    bs._battleRests.push({ side: ownerSidePlayer === bs.ai ? 'ai' : 'player', card });
     addLog('🛡 【回避】「' + card.name + '」がレストして消滅回避！');
     return { canceled: true, reason: 'evade' };
   }
@@ -1008,7 +1049,7 @@ function _tryCombo(atk, ownerSidePlayer, target) {
     target = others[0];
   }
   target.suspended = true;
-  if (ownerSidePlayer === bs.ai) bs._comboRestedCard = target; // CPU: アタックのレストと一緒に「レストしたとき」を発火する（_fireAttackRestThen）
+  bs._comboRestedCard = target; // アタックのレストと一緒に「レストしたとき」を発火する（_queueAttackRests）
   var addedDp = parseInt(target.dp) || 0;
   if (!atk.buffs) atk.buffs = [];
   atk.buffs.push({ type: 'dp_plus', value: addedDp, duration: 'dur_until_attack_end', source: 'combo' });
@@ -1108,7 +1149,7 @@ function _askCombo(atk, done) {
       if (tgt) _tryCombo(atk, bs.player, tgt);
       renderAll();
       if (_onlineMode && typeof window._onlineSendStateSync === 'function') { try { window._onlineSendStateSync(); } catch (_) {} }
-      if (tgt) fireOppRestThen('player', finish, tgt); else finish();
+      finish();
     };
     if (cands.length === 1) { pick(cands[0]); return; }
     _showTargetSelection('pl', cands, null, '#00ff88', (idx) => {
@@ -2589,11 +2630,8 @@ export function doEvolve(card, handIdx, slotIdx, opts) {
       if (discount2 > 0) {
         cost = Math.max(0, cost - discount2);
         addLog('💠 吸収進化で進化コスト-' + discount2 + '（コスト' + cost + 'で進化）');
-        // 吸収進化で自分のデジモンをレスト → 相手側の when_opp_rest 誘発（ヴェノムヴァンデモン等）
-        fireOppRestThen('player', () => { _finishDoEvolve(card, base, handIdx, slotIdx, cost); });
-      } else {
-        _finishDoEvolve(card, base, handIdx, slotIdx, cost);
       }
+      _finishDoEvolve(card, base, handIdx, slotIdx, cost);
     });
   }, { base, context: _hooks.makeEffectContext(card, 'player') }); // 進化元のデジモン（「このデジモンが進化するとき」の判定用）。context はレスト以外のコストの支払い用（BT25-087）
   });
@@ -2932,7 +2970,7 @@ export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback)
         if (typeof window._hudSetDeferredEvo === 'function') window._hudSetDeferredEvo(bs._deferredEvoTriggers);
         renderAll(true);
         finish();
-      } else if (hasKeyword(evolved, '【進化時】')) {
+      } else if (hasKeyword(evolved, '【進化時】') || _hasCostRestPending(bs)) {
         _hooks.checkAndTriggerEffect(evolved, '【進化時】', () => { renderAll(true); finish(); }, side);
       } else {
         finish();
@@ -2986,7 +3024,7 @@ export function doEvolveFromTamer(card, tamer, cost, side, callback) {
     else aiSpendMemory(cost);
     doDraw(side, '進化ドロー', () => {
       const finish = () => { delete evolved._evolvedFromTamer; renderAll(true); callback && callback(true); };
-      if (hasKeyword(evolved, '【進化時】')) _hooks.checkAndTriggerEffect(evolved, '【進化時】', finish, side);
+      if (hasKeyword(evolved, '【進化時】') || _hasCostRestPending(bs)) _hooks.checkAndTriggerEffect(evolved, '【進化時】', finish, side);
       else finish();
     }, { deferDismiss: false });
   });
@@ -3018,8 +3056,8 @@ export function doEvolveTamer(card, handIdx, tamerIdx) {
     const _final = Math.max(0, cost - (discount2 > 0 ? discount2 : 0));
     if (!canPayMemory('player', _final)) { addLog('🚨 「' + card.name + '」への進化の' + memoryShortText('player', _final)); return; }
     const _go = () => doEvolveFromTamer(card, tamer, _final, 'player', () => { checkPlayerPendingTurnEnd(); });
-    if (discount2 > 0) { addLog('💠 吸収進化で進化コスト-' + discount2 + '（コスト' + _final + 'で進化）'); fireOppRestThen('player', _go); }
-    else _go();
+    if (discount2 > 0) { addLog('💠 吸収進化で進化コスト-' + discount2 + '（コスト' + _final + 'で進化）'); }
+    _go();
   });
 }
 
@@ -3094,7 +3132,7 @@ export function doJogressFromEffect(card, left, right, cost, side, callback, opt
         if (typeof window._hudSetDeferredEvo === 'function') window._hudSetDeferredEvo(bs._deferredEvoTriggers);
         renderAll(true);
         finish();
-      } else if (hasKeyword(evolved, '【進化時】')) {
+      } else if (hasKeyword(evolved, '【進化時】') || _hasCostRestPending(bs)) {
         _hooks.checkAndTriggerEffect(evolved, '【進化時】', () => { renderAll(true); finish(); }, side);
       } else {
         finish();
@@ -3743,7 +3781,7 @@ export function startAttack(card, slotIdx, callback) {
   // ブロック時のレストと同じ反応経路。ここで発火しなければ「アタックでレスト」は
   // when_opp_rest を一切拾えない
   // レストしなかった（レストせずアタック）なら「レストしたとき」は誘発しない
-  (_wrAtk ? ((s, c, f) => f()) : _fireAttackRestThen)('player', card, () => {
+  (_wrAtk ? _fireComboRestThen : _fireAttackRestThen)('player', card, () => {
     if (_onlineMode && _sendCommand) _sendCommand({ type: 'attack_start', atkIdx: slotIdx, atkName: card.name, atkDp: card.dp, atkImg: cardImg(card) });
     callback && callback(true);
   });
@@ -3754,6 +3792,7 @@ export function startAttack(card, slotIdx, callback) {
 export function cancelAttack() {
   if (_atkState) {
     _atkState.card.suspended = !!_atkState.wasSuspended;
+    bs._attackRestExtras = null; bs._attackOppRests = null;
     _atkState = null;
     renderAll();
   }
@@ -4273,7 +4312,7 @@ function _afterAtkEffectBody(atk, atkSlotIdx, callback) {
     // アタックしたデジモンのキーワード（【衝突】等）はターンプレイヤー側の効果なので、相手の「アタックしたとき」より先に処理する
     // （以前は後だったため、アンフィモン P-089 の「そのアタックを終了させる」が先に処理され、その後で【衝突】のブロッカーが付いていた）
     const ctxBase = { bs, addLog, renderAll, updateMemGauge };
-    const _afterKw = () => {
+    const _afterKw = () => _fireAttackOppRests(() => {
       // subject:"both"（お互いのターンでアタック時発動）の進化元効果を相手側で反応させる
       _hooks.fireOnAttackBothSubjectTriggers('player', () => {
         // subject:"opp"（相手のデジモンがアタックしたとき）の進化元効果を相手側で反応させる
@@ -4285,7 +4324,7 @@ function _afterAtkEffectBody(atk, atkSlotIdx, callback) {
           } else callback();
         });
       });
-    };
+    });
     const _afterKwF = () => _flushAtAttackStep(_afterKw);
     try { _fireKeywordAttackEffects(atk, 'player', bs, ctxBase, _afterKwF); }
     catch (_) { _afterKwF(); }
@@ -4381,7 +4420,7 @@ function _resumeAfterPenetrate() {
 }
 function checkAttackEnd(atk, atkIdx) {
   if (_resumeAfterPenetrate()) return;
-  _consumePendingBattleTriggers(() => {
+  _consumePendingBattleTriggers(() => _fireBattleRests(() => {
     // 【アタック終了時】は、アタックしたデジモンが場に残っていれば必ず誘発を確かめる（効果の文の【アタック終了時】だけで判定していたため、
     // キーワード（≪エグゼキュート≫の「アタック終了時、このデジモンを消滅させる」）や与えられた効果の分を見落としていた）。
     // 誘発するものが無ければ何もせずに終わる
@@ -4395,7 +4434,7 @@ function checkAttackEnd(atk, atkIdx) {
       renderAll();
       _hooks.checkAndTriggerEffect(_cur, '【アタック終了時】', () => checkPendingTurnEnd());
     } else { checkPendingTurnEnd(); }
-  });
+  }));
 }
 
 // ===== セキュリティチェック =====
@@ -6830,7 +6869,7 @@ function _aiAttackPhaseBody(callback) {
     const doAfterAtkEffect = (cb) => {
       // アタッカーの【アタック時】効果 → その後に防御側の
       // 「相手のデジモンがプレイヤーにアタックしたとき」誘発（ロゼモン BT1-082 等）
-      const _afterKw = () => {
+      const _afterKw = () => _fireAttackOppRests(() => {
         // subject:"both"（お互いのターンでアタック時発動）の進化元効果をプレイヤー側で反応させる
         _hooks.fireOnAttackBothSubjectTriggers('ai', () => {
           // subject:"opp"（相手のデジモンがアタックしたとき）の進化元効果をプレイヤー側で反応させる
@@ -6840,7 +6879,7 @@ function _aiAttackPhaseBody(callback) {
             } else { cb(); }
           });
         });
-      };
+      });
       // アタックしたデジモンのキーワード（【突進】【衝突】【プログレス】等の on_attack 型）は、【アタック時】の後、
       // 相手の「アタックしたとき」より先に処理する（プレイヤーのアタックの _afterAtkEffectBody と同じ。CPU は任意効果を自動で使う）
       const _afterAtkTime = () => {
@@ -7616,8 +7655,8 @@ function _aiEvolveInBattleArea(card, slotIdx, done) {
         if (discount2 > 0) {
           cost = Math.max(0, cost - discount2);
           addLog('💠 吸収進化で進化コスト-' + discount2 + '（コスト' + cost + 'で進化）');
-          fireOppRestThen('ai', go);
-        } else go();
+        }
+        go();
       });
     }, { base, context: _hooks.makeEffectContext(card, 'ai') });
   });
@@ -8536,6 +8575,8 @@ async function _attackEndCommon() {
   if (typeof window !== 'undefined' && window._hasNonTurnDeferred && window._hasNonTurnDeferred()) {
     await new Promise((resolve) => window._flushNonTurnDeferred(resolve));
   }
+  // 保険: まだ発揮していない「レストしたとき」（アタック宣言のレスト・【回避】）
+  await new Promise((resolve) => _fireAttackOppRests(() => _fireBattleRests(resolve)));
   _attackInProgress = false;
   bs._attackResolving = false;
   // 「そのアタックの終了まで」（≪連携≫のDP+・Sアタック+1）のバフをここで外す
@@ -8571,6 +8612,7 @@ async function _attackEndCommon() {
 // アタックしたデジモン（進化していれば進化後）が場に残っていれば【アタック終了時】を発揮し、アタック終了のルールの処理
 // （_attackEndCommon）をしてから next（次のアタッカーへ）
 function _aiAttackEnd(atk, atkIdx, next) {
+  if (Array.isArray(bs._battleRests) && bs._battleRests.length > 0) { _fireBattleRests(() => _aiAttackEnd(atk, atkIdx, next)); return; }
   const finish = () => {
     _attackEndCommon().catch((e) => console.error('[_aiAttackEnd]', e)).then(() => { next && next(); });
   };
@@ -10211,7 +10253,7 @@ export function aiScriptAttack(attackerKey, target, onDone) {
     const doAfterAtkEffect = (cb) => {
       // 【アタック時】効果 → プレイヤーへのアタック時のみ防御側の
       // 「相手のデジモンがプレイヤーにアタックしたとき」誘発（ロゼモン BT1-082 等）
-      const _afterAtkTime = () => {
+      const _afterAtkTime = () => _fireAttackOppRests(() => {
         // subject:"both"（お互いのターンでアタック時発動）の進化元効果をプレイヤー側で反応させる
         // （デジモン対象/プレイヤー対象どちらのアタックでも発動するため targetMode で絞らない）
         _hooks.fireOnAttackBothSubjectTriggers('ai', () => {
@@ -10222,7 +10264,7 @@ export function aiScriptAttack(attackerKey, target, onDone) {
             } else { cb(); }
           });
         });
-      };
+      });
       // 常にスキャン（付与効果・誘発も拾う。効果が無ければ即コールバック）
       _hooks.checkAndTriggerEffect(atk, '【アタック時】', _afterAtkTime, 'ai');
     };
@@ -10265,7 +10307,7 @@ export function aiScriptAttack(attackerKey, target, onDone) {
                       _wrappedDone();
                     });
                   });
-                });
+                }, blocker);
               } else {
                 showBlockerSelection(blockerIndices, atk, (selectedIdx) => {
                   if (selectedIdx !== null) {

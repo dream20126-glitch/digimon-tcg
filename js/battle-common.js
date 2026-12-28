@@ -10,7 +10,7 @@ import { addLog } from './battle-ui.js';
 import { renderAll, showBCD, closeBCD, showTrash, updateMemGauge, setIkuCallbacks, doIkuMove } from './battle-render.js';
 import { onEndTurn, skipBreedPhase, breedActionDone, showYourTurn, showPhaseAnnounce, showSkipAnnounce, doDraw, aiTurn, setPhaseHooks, showDrawEffect } from './battle-phase.js';
 import { doPlay, offerAssemblyThenPlay, doEvolve, offerHandJogressOnEmpty, doEvolveIku, doEvolveFromEffect, doJogressFromEffect, doEvolveTamer, doEvolveFromTamer, canEvolveOntoTamer, doLink, meetsLinkCondition, canEvolveOnto, startAttack, cancelAttack, resolveAttackTarget, battleVictory, battleDefeat, showPlayEffect, showEvolveEffect, showDestroyEffect, showDestroyBatch, showSecurityCheck, showBattleResult, showOptionEffect, setCombatHooks, aiScriptPlayCard, aiScriptEvolveBattle, aiScriptEvolveBreed, aiScriptMoveToBattle, aiScriptAttack, doTrainingEffect, getAppGattaiCandidates, doAppGattaiEvolve, doAppGattaiFromEffect } from './battle-combat.js';
-import { expireBuffs as _expireBuffsEE, applyPermanentEffects as _applyPermanentEE, triggerEffect as _triggerEffectEE, registerFxRunners, fireWhenOwnBlockTriggers as _fireWhenOwnBlockEE, hasRecipeTrigger as _hasRecipeTriggerEE, hasEvoStackTrigger as _hasEvoStackTriggerEE, fireOnDestroyTriggers as _fireOnDestroyEE, fireOnBattleDestroyTriggers as _fireOnBattleDestroyEE, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyedEE, fireWhenOppAttackTriggers as _fireWhenOppAttackEE, fireOnAttackBothSubjectTriggers as _fireOnAttackBothSubjectEE, fireOnAttackOppSubjectTriggers as _fireOnAttackOppSubjectEE, checkOverflow as _checkOverflowEE, handHasBlastCounter as _handHasBlastCounterEE, fireWhenTargetChangedTriggers as _fireWhenTargetChangedEE, fireOnMainPhaseStartTriggers as _fireOnMainPhaseStartEE, fireOnOppMainPhaseStartTriggers as _fireOnOppMainPhaseStartEE, fireDelegatedReactionTriggers as _fireDelegatedReactionEE, runDelegatedHandDiscard as _runDelegatedHandDiscardEE, activateZoneMainEffect as _activateZoneMainEE, getUsableZoneMainEffects as _getUsableZoneMainEE, takeCostRestExtras as _takeCostRestExtrasEE } from './effect-engine.js';
+import { expireBuffs as _expireBuffsEE, applyPermanentEffects as _applyPermanentEE, triggerEffect as _triggerEffectEE, registerFxRunners, fireWhenOwnBlockTriggers as _fireWhenOwnBlockEE, fireWhenOppRestTriggers as _fireWhenOppRestEE, hasRecipeTrigger as _hasRecipeTriggerEE, hasEvoStackTrigger as _hasEvoStackTriggerEE, fireOnDestroyTriggers as _fireOnDestroyEE, fireOnBattleDestroyTriggers as _fireOnBattleDestroyEE, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyedEE, fireWhenOppAttackTriggers as _fireWhenOppAttackEE, fireOnAttackBothSubjectTriggers as _fireOnAttackBothSubjectEE, fireOnAttackOppSubjectTriggers as _fireOnAttackOppSubjectEE, checkOverflow as _checkOverflowEE, handHasBlastCounter as _handHasBlastCounterEE, fireWhenTargetChangedTriggers as _fireWhenTargetChangedEE, fireOnMainPhaseStartTriggers as _fireOnMainPhaseStartEE, fireOnOppMainPhaseStartTriggers as _fireOnOppMainPhaseStartEE, fireDelegatedReactionTriggers as _fireDelegatedReactionEE, runDelegatedHandDiscard as _runDelegatedHandDiscardEE, activateZoneMainEffect as _activateZoneMainEE, getUsableZoneMainEffects as _getUsableZoneMainEE, takeCostRestExtras as _takeCostRestExtrasEE } from './effect-engine.js';
 import { getFxRunners, fxSAttackPlus, fxHatchEffect, fxRemoteEffect, fxRemoteEffectClose, fxCardMove, fxCardMoveBatch, fxCardMoveMulti, fxBuffStatus, fxShuffle, fxLinkEffect, fxEffectBattle, fxMultiLinkEffect, fxJogressFusion } from './battle-fx.js';
 import { sendCommand, sendStateSync, isOnlineMode } from './battle-online.js';
 
@@ -131,7 +131,10 @@ export function checkAndTriggerEffect(card, triggerType, callback, side, already
   }
   // 登場/進化コストの支払い（「このデジモンをレストさせることで、支払う登場/進化コスト-2」エアドラモン LM-009）で
   // レストしたカードの「レストしたとき」は、登場/進化の手順の後に【登場時】【進化時】と同時に誘発したものとして同じ列に入れる
+  // レストしたカードの反対側の「相手の／お互いの〜がレストしたとき」は、登場/進化した側の効果が全て終わってから発揮する
+  let _costRests = [];
   if (triggerCode === 'on_play' || triggerCode === 'on_evolve') {
+    _costRests = Array.isArray(bs._costRestPending) ? bs._costRestPending.slice() : [];
     const entries = _takeCostRestExtrasEE(bs, { bs, addLog, renderAll, updateMemGauge });
     if (entries.length > 0) window._nextTriggerExtras = (Array.isArray(window._nextTriggerExtras) ? window._nextTriggerExtras : []).concat(entries);
   }
@@ -139,10 +142,17 @@ export function checkAndTriggerEffect(card, triggerType, callback, side, already
   _notifyTutorial(triggerCode, card, side);
   const context = makeEffectContext(card, side);
   if (alreadyConfirmed) context.alreadyConfirmed = true;
-  _triggerEffectEE(triggerCode, card, side, context, () => {
+  const _end = () => {
     if (isOnlineMode()) sendStateSync();
     callback && callback();
-  });
+  };
+  const _nextCostRest = () => {
+    const r = _costRests.shift();
+    if (!r) { _end(); return; }
+    try { _fireWhenOppRestEE(r.side, bs, { bs, addLog, renderAll, updateMemGauge }, _nextCostRest, [r.card], { oppositeOnly: true }); }
+    catch (e) { console.error('[costRestOpposite]', e); _nextCostRest(); }
+  };
+  _triggerEffectEE(triggerCode, card, side, context, _nextCostRest);
 }
 
 // ===== checkTurnStartEffects =====

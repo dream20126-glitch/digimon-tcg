@@ -3499,22 +3499,60 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         finalizeDiscard(discarded, tgt, onDone);
       };
       // 破棄後の後処理（永続効果再計算 + 描画 + 同期 + 進化元を破棄したとき反応）
-      const afterDiscard = (didDiscard, doneCb) => {
+      const _edRefresh = () => {
         // 進化元が変わったので永続効果を再計算（SA+/DP+等）
         try { applyPermanentEffects(ctx.bs, edSide, ctx); } catch(_) {}
         ctx.renderAll();
         if (window._isOnlineMode && window._isOnlineMode()) { try { window._onlineSendStateSync(); } catch(_) {} }
-        if (didDiscard) {
-          // 「したとき」系（進化元を破棄したとき）のため即座には発火せず保留キューへ積み、
-          // メイン効果全体の完了後にまとめて発火させる。
-          // 「原因」追跡: 効果によって破棄された（このactionを実行している効果の持ち主が原因）
-          enqueueReaction(ctx.bs, _fireWhenEvoDiscardTriggersQueued, [
-            { type: 'effect', causerSide: ctx.side, causerCard: ctx.card }, edSide, ctx.bs, ctx, edAreaKey === 'tamerArea' ? 'tamer' : 'digimon', _edInfo
-          ]);
-          doneCb && doneCb();
-          return;
-        }
+      };
+      // 「したとき」系（進化元を破棄したとき）のため即座には発火せず保留キューへ積み、
+      // メイン効果全体の完了後にまとめて発火させる。
+      // 「原因」追跡: 効果によって破棄された（このactionを実行している効果の持ち主が原因）
+      const _edQueueTrigger = (info) => enqueueReaction(ctx.bs, _fireWhenEvoDiscardTriggersQueued, [
+        { type: 'effect', causerSide: ctx.side, causerCard: ctx.card }, edSide, ctx.bs, ctx, edAreaKey === 'tamerArea' ? 'tamer' : 'digimon', info
+      ]);
+      const afterDiscard = (didDiscard, doneCb) => {
+        _edRefresh();
+        if (didDiscard) _edQueueTrigger(_edInfo);
         doneCb && doneCb();
+      };
+      // テイマーの下から（上から）want 枚を、1枚ずつ破棄する（12/28 ユーザー指定）: テイマーを選ぶ → 破棄されるカードを見せて
+      // 「破棄しますか？」→「はい」で1枚破棄 → 次の1枚のテイマーを選ぶ。「キャンセル」はテイマー選びに戻る。
+      // 「破棄されたとき」は1つの効果での破棄なので、全部終わってからテイマーごとに1回だけ予約する
+      const _edOneByOne = (want, optional) => {
+        const _fromTop1 = action.code === 'evo_discard_top' || action.code === 'evo_discard_tamer_top';
+        const _infos = new Map();
+        let _got = 0;
+        const _live = () => (edOwner[edAreaKey] || []).filter(c => c && Array.isArray(c.stack) && c.stack.length > 0
+          && !(edOwner === opponent && _hasCantDiscard(c))
+          && (!edContainerFilter || cardMatchesFilter(c, edContainerFilter, ctx.bs, ctx.side, ctx.card)) && _edPoolQual(c).length > 0);
+        const _cardOf = (t) => { const q = _edPoolQual(t); return (_fromTop1 ? q[0] : q[q.length - 1]) || null; };
+        const _fin = () => {
+          _infos.forEach((info) => _edQueueTrigger(info));
+          if (ctx.bs) ctx.bs._lastActionCount = _got;
+          callback(_got > 0 ? undefined : (action._isCost ? false : undefined));
+        };
+        const _next = () => {
+          const ts = _got < want ? _live() : [];
+          if (ts.length === 0) { _fin(); return; }
+          _underOnePick(ts, { side: edSide, posLabel: _fromTop1 ? '上から' : '下から', no: _got + 1, want, optional: optional && _got === 0,
+            cardOf: _cardOf, countOf: (t) => _edPoolQual(t).length }, (t) => {
+            const card = t && _cardOf(t);
+            if (!card) { _fin(); return; }
+            const si = t.stack.indexOf(card);
+            _edInfo = null;
+            _edBefore.set(t, t.stack.slice());
+            _edNote(t, card, si);
+            const m = _infos.get(t);
+            if (m) { m.cards.push(..._edInfo.cards); m.bottomCards.push(..._edInfo.bottomCards); m.topCards.push(..._edInfo.topCards); }
+            else _infos.set(t, _edInfo);
+            t.stack.splice(si, 1);
+            edOwner.trash.push(card);
+            _got++;
+            finalizeDiscard([card], t, () => { _edRefresh(); _next(); });
+          });
+        };
+        _next();
       };
       // 「相手のデジモンの進化元を選んで4枚破棄する」（1体と書いていない。ヴァイクモン LM-040）: 1枚ごとに、どのデジモンから破棄するかを
       // 選び直してから、そのデジモンの進化元を1枚選ぶ（同じデジモンを続けて選んでもよい）
@@ -3643,12 +3681,12 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           _doPooled(auto);
           break;
         }
-        // 「下から（上から）N枚」: 破棄するカードは順番で決まるので、カードは選ばせず、どのテイマーの下から破棄するかだけを決める
-        // （12/28 ユーザー指定。以前は下のカードの一覧から選ばせていて、選んだカードと実際に破棄されるカードも違っていた）
+        // 「下から（上から）N枚」: 破棄するカードは順番で決まるので、カードは選ばせず、どのテイマーの下から破棄するかだけを
+        // 1枚ずつ決める（_edOneByOne）。選ぶ余地が無い（全部破棄する）ときは選ばせない
         if (!_selP) {
-          _underCountPick(_ordered.map(o => ({ t: o.t, max: o.cards.length })), _want,
-            { side: edSide, posLabel: _fromTopP ? '上から' : '下から', optional: !!action._isCost },
-            (counts) => _doPooled(counts ? _ordered.flatMap((o, i) => o.cards.slice(0, counts[i])) : null));
+          const _optP = !!action._isCost && !(_confirmedCostDepth > 0 || _curStepConfirmed);
+          if (!_optP && _total <= _want) _doPooled(_ordered.flatMap(o => o.cards));
+          else _edOneByOne(_want, _optP);
           break;
         }
         const _cands = [];
@@ -3700,6 +3738,11 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           discardFromTarget(tgt, (didDiscard) => { afterDiscard(didDiscard, callback); });
         };
         if (evoTargets.length === 1) { _edTamerDo(edArea[evoTargets[0]]); break; }
+        // 下から（上から）1枚: テイマーを選ぶ → 破棄されるカードを見せて確認（「選んで破棄」はカードを選ぶ画面で中身が見えるので今までどおり）
+        if (n === 1 && action.code !== 'evo_discard_select' && action.code !== 'evo_discard_tamer_select') {
+          _edOneByOne(1, !!action._isCost && !(_confirmedCostDepth > 0 || _curStepConfirmed));
+          break;
+        }
         const _edTamers = evoTargets.map(i => edArea[i]);
         showTrashCardPicker(_edTamers, 1, !!action._isCost, '🎯 下のカードを破棄するテイマーを選んでください', (picked) => {
           _edTamerDo(picked && picked[0]);
@@ -6422,7 +6465,9 @@ function pickUpToNTargets(rowSide, validIndices, maxCount, color, onPicked, opts
 }
 
 // カード詳細を表示し、決定/キャンセルで選択するダイアログ
-function _showCardConfirmDialog(card, onConfirm) {
+// opts: { title（上の見出し）, question（ボタンの上の質問）, okLabel, cancelLabel, onCancel, noCancel（キャンセルを出さない） }
+function _showCardConfirmDialog(card, onConfirm, opts) {
+  opts = opts || {};
   const conf = document.createElement('div');
   conf.setAttribute('data-card-confirm', '1');
   // 各選択画面（進化元の選択 65000 等）より手前に出す
@@ -6458,20 +6503,32 @@ function _showCardConfirmDialog(card, onConfirm) {
     ${linkHtml}
     <div style="color:#ddd;font-size:11px;background:#111;padding:8px;border-radius:6px;line-height:1.5;clear:both;white-space:pre-line;">${effHtml}${evoHtml}</div>
   `;
+  if (opts.title) {
+    const head = document.createElement('div');
+    head.style.cssText = 'color:#ffcc00;font-size:13px;font-weight:bold;text-align:center;padding:8px 12px;border-bottom:1px solid #333;flex:none;white-space:pre-line;';
+    head.innerText = opts.title;
+    cardBox.appendChild(head);
+  }
   cardBox.appendChild(body);
   conf.appendChild(cardBox);
+  if (opts.question) {
+    const qEl = document.createElement('div');
+    qEl.style.cssText = 'color:#fff;font-size:14px;font-weight:bold;text-align:center;padding:8px 12px 2px;border-top:1px solid #333;background:#0a0a0a;flex:none;';
+    qEl.innerText = opts.question;
+    cardBox.appendChild(qEl);
+  }
   const btnRow = document.createElement('div');
-  btnRow.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:8px 12px;border-top:1px solid #333;background:#0a0a0a;flex:none;';
+  btnRow.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:8px 12px;' + (opts.question ? '' : 'border-top:1px solid #333;') + 'background:#0a0a0a;flex:none;';
   const okBtn = document.createElement('button');
-  okBtn.innerText = '✓ このカードに決定';
+  okBtn.innerText = opts.okLabel || '✓ このカードに決定';
   okBtn.style.cssText = 'background:#00ff88;color:#000;border:none;padding:10px 20px;border-radius:6px;font-size:13px;font-weight:bold;cursor:pointer;';
   okBtn.onclick = () => { if (conf.parentNode) conf.parentNode.removeChild(conf); onConfirm && onConfirm(); };
   const cancelBtn = document.createElement('button');
-  cancelBtn.innerText = '✕ キャンセル';
+  cancelBtn.innerText = opts.cancelLabel || '✕ キャンセル';
   cancelBtn.style.cssText = 'background:#555;color:#fff;border:1px solid #888;padding:10px 20px;border-radius:6px;font-size:13px;cursor:pointer;';
-  cancelBtn.onclick = () => { if (conf.parentNode) conf.parentNode.removeChild(conf); };
+  cancelBtn.onclick = () => { if (conf.parentNode) conf.parentNode.removeChild(conf); if (typeof opts.onCancel === 'function') opts.onCancel(); };
   btnRow.appendChild(okBtn);
-  btnRow.appendChild(cancelBtn);
+  if (!opts.noCancel) btnRow.appendChild(cancelBtn);
   cardBox.appendChild(btnRow);
   document.body.appendChild(conf);
 }
@@ -6968,19 +7025,31 @@ function _boardInPlacePick(candidates, opts) {
 }
 if (typeof window !== 'undefined') window._boardInPlacePick = _boardInPlacePick;
 
-// ===== 「自分のテイマーの下のカードを下から（上から）N枚破棄する」で、どのテイマーの下から破棄するかを決める（12/28 ユーザー指定）=====
-// 破棄するカードは下から順に決まっているので、カードは選ばせない。テイマーを1回押すごとに、そのテイマーの下から1枚を破棄に数え、
-// N枚そろったら「決定」。holders: [{ t: テイマー, max: 破棄できる枚数 }]、opts: { side:'player'|'ai', posLabel:'下から'|'上から', optional }
-// done(counts[] | null)。counts は holders と同じ並びの枚数、null は「使わない」。
-// テイマーが見えていて押せるときは盤面のテイマーを光らせ、見えないとき（バトルの画面の途中等）は1枚ごとに一覧でテイマーを選ぶ
-function _underCountPick(holders, want, opts, done) {
-  const counts = holders.map(() => 0);
-  const total = () => counts.reduce((a, n) => a + n, 0);
-  const optional = !!opts.optional && !(_confirmedCostDepth > 0 || _curStepConfirmed);
-  const open = () => holders.map((h, i) => i).filter(i => counts[i] < holders[i].max);
-  // 選ぶ余地が無い（全部破棄する・残りのテイマーが1人だけ）なら自動で数える
-  const fillRest = () => { const o = open(); if (o.length === 1) counts[o[0]] += Math.min(want - total(), holders[o[0]].max - counts[o[0]]); };
-  if (!optional && holders.reduce((a, h) => a + h.max, 0) <= want) { done(holders.map(h => h.max)); return; }
+// ===== 「自分のテイマーの下のカードを下から（上から）破棄する」で、次の1枚をどのテイマーの下から破棄するかを決める（12/28 ユーザー指定）=====
+// テイマーを押す → 破棄されるカードを見せて「このカードを破棄しますか？」→「はい」で決まり、「キャンセル」はテイマー選びに戻る。
+// 破棄するカードは下から順に決まっているので、カードは選ばせない。1枚破棄するごとに呼び直す（呼び出し側 evo_discard の _edOneByOne）。
+// tamers: 選べるテイマー。opts: { side:'player'|'ai', posLabel:'下から'|'上から', no: 何枚目, want: 全部で何枚, optional（「使わない」を出す）,
+//   cardOf(t) → 破棄されるカード, countOf(t) → 破棄できる枚数 }。done(テイマー | null)。null は「使わない」。
+// 残りが1人だけなら選ばせず、カードの確認だけを出す。テイマーが見えていて押せるときは盤面のテイマーを光らせ、
+// 見えないとき（バトルの画面の途中等）は一覧でテイマーを選ぶ
+function _underOnePick(tamers, opts, done) {
+  const nth = opts.want > 1 ? '（' + opts.no + '/' + opts.want + '枚目）' : '';
+  // 破棄されるカードを見せて確認する。相手のテイマーの下の裏向きのカードは、破棄するまで中身を見せない
+  const ask = (t, onYes, onCancel) => {
+    const c = opts.cardOf(t);
+    if (!c) { onYes(); return; }
+    const hidden = opts.side === 'ai' && c._faceDown;
+    const shown = hidden ? { name: '裏向きのカード', imgSrc: (typeof window !== 'undefined' && window._cardBackUrl) || '' } : c;
+    _showCardConfirmDialog(shown, onYes, { title: '「' + t.name + '」の' + opts.posLabel + '破棄するカード' + nth, question: 'このカードを破棄しますか？',
+      okLabel: '🗑 はい', cancelLabel: '✕ キャンセル', noCancel: !onCancel, onCancel });
+  };
+  const _online = !!(window._isOnlineMode && window._isOnlineMode());
+  if (tamers.length === 1 && !opts.optional) {
+    _effectUiOpen++;
+    if (_online) window._skipFxEffectClose = true;
+    ask(tamers[0], () => { _effectUiOpen = Math.max(0, _effectUiOpen - 1); if (_online) window._skipFxEffectClose = false; done(tamers[0]); }, null);
+    return;
+  }
   const row = typeof document !== 'undefined' ? document.getElementById((opts.side === 'ai' ? 'ai' : 'pl') + '-tamer-row') : null;
   const bs0 = typeof window !== 'undefined' ? window._lastBattleState : null;
   // テイマーの枠は空き（null）を描画しないので、詰めた並びで引く。描き直されても引き直せるように毎回探す
@@ -6989,21 +7058,15 @@ function _underCountPick(holders, want, opts, done) {
     const i = side ? (side.tamerArea || []).filter(Boolean).indexOf(t) : -1;
     return (row && i !== -1) ? (row.querySelectorAll('.tamer-slot')[i] || null) : null;
   };
-  const onBoard = !!row && !_vsScreenHides() && holders.every((h) => { const e = elOf(h.t); return !!(e && e.offsetParent && e.getBoundingClientRect().width > 0); });
+  const title = '🎯 どのテイマーの下から破棄しますか？' + nth;
+  const onBoard = !!row && !_vsScreenHides() && tamers.every((t) => { const e = elOf(t); return !!(e && e.offsetParent && e.getBoundingClientRect().width > 0); });
   if (!onBoard) {
-    const step = () => {
-      if (total() > 0) fillRest();
-      if (total() >= want) { done(counts); return; }
-      const o = open();
-      showTrashCardPicker(o.map(i => holders[i].t), 1, optional && total() === 0,
-        '🎯 どのテイマーの下から破棄しますか？（' + opts.posLabel + '順に破棄・' + (total() + 1) + '/' + want + '枚目）', (picked) => {
-          const k = picked && picked[0] ? holders.findIndex(h => h.t === picked[0]) : -1;
-          if (k === -1) { done(null); return; }
-          counts[k]++;
-          step();
-        }, o.map(i => holders[i].t));
-    };
-    step();
+    const openList = () => showTrashCardPicker(tamers, 1, !!opts.optional, title, (picked) => {
+      const t = picked && picked[0];
+      if (!t) { done(null); return; }
+      ask(t, () => done(t), openList);
+    }, tamers);
+    openList();
     return;
   }
   if (typeof window._landscapeHandOpen === 'function') { try { window._landscapeHandOpen(false); } catch (_) {} }
@@ -7014,7 +7077,7 @@ function _underCountPick(holders, want, opts, done) {
       + '@keyframes zpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 16px #ffcc00;}}';
     document.head.appendChild(st);
   }
-  let over = false;
+  let over = false, asking = false;
   const _bd = document.getElementById('_combat-backdrop');
   const _bdWas = !!(_bd && _bd.style.display !== 'none');
   if (_bdWas) _bd.style.display = 'none';
@@ -7026,14 +7089,12 @@ function _underCountPick(holders, want, opts, done) {
   panel.style.cssText = 'position:fixed;left:50%;top:6%;transform:translateX(-50%);z-index:62001;width:max-content;max-width:94vw;box-sizing:border-box;background:rgba(0,15,25,0.95);border:1px solid #ffcc00aa;border-radius:10px;padding:8px 14px;text-align:center;';
   const tEl = document.createElement('div');
   tEl.style.cssText = 'color:#ffcc00;font-size:13px;font-weight:bold;text-shadow:0 0 6px #ffcc00;';
-  tEl.innerText = '🎯 どのテイマーの下から破棄しますか？（あわせて' + want + '枚）';
+  tEl.innerText = title;
   const sEl = document.createElement('div');
   sEl.style.cssText = 'color:#ddd;font-size:11px;margin-top:3px;';
-  const btnRow = document.createElement('div');
-  btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
-  panel.append(tEl, sEl, btnRow);
+  sEl.innerText = '▼ テイマーを押すと、破棄されるカードを確認できます ▼';
+  panel.append(tEl, sEl);
   [ov, panel, badges].forEach(e => document.body.appendChild(e));
-  const _online = !!(window._isOnlineMode && window._isOnlineMode());
   if (_online) window._skipFxEffectClose = true;
   _effectUiOpen++;
   const finish = () => {
@@ -7051,50 +7112,43 @@ function _underCountPick(holders, want, opts, done) {
     if (_bdWas && _bd) _bd.style.display = 'block';
     if (_online) window._skipFxEffectClose = false;
   };
-  const mkBtn = (label, bg, fn) => {
+  if (opts.optional) {
     const bt = document.createElement('button');
-    bt.innerText = label;
-    bt.style.cssText = 'background:' + bg + ';color:#fff;border:1px solid #888;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;';
-    bt.onclick = fn;
-    btnRow.appendChild(bt);
-  };
+    bt.innerText = '⏭ 使わない';
+    bt.style.cssText = 'background:#555;color:#fff;border:1px solid #888;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;margin-top:6px;';
+    bt.onclick = () => { finish(); done(null); };
+    panel.appendChild(bt);
+  }
   const paint = () => {
     if (over) return;
-    const left = want - total();
-    sEl.innerText = (left > 0 ? '▼ テイマーを1回押すごとに、' + opts.posLabel + '1枚ずつ破棄します ▼' : '下の内容で破棄します') + '\n選択中 ' + total() + '/' + want + '枚';
-    btnRow.innerHTML = '';
-    if (left <= 0) mkBtn('✅ 決定', '#00aa66', () => { finish(); done(counts); });
-    if (total() > 0) mkBtn('↺ 選び直す', '#224466', () => { counts.fill(0); paint(); });
-    if (optional) mkBtn('⏭ 使わない', '#555', () => { finish(); done(null); });
-    btnRow.style.display = btnRow.children.length ? 'flex' : 'none';
     badges.innerHTML = '';
     const rects = [];
-    holders.forEach((h, i) => {
-      const e = elOf(h.t);
+    tamers.forEach((t) => {
+      const e = elOf(t);
       if (!e) return;
-      e.classList.toggle('zp-cand', left > 0 && counts[i] < h.max);
+      e.classList.add('zp-cand');
       const r = e.getBoundingClientRect();
       rects.push({ left: r.left - 5, top: r.top - 5, right: r.right + 5, bottom: r.bottom + 5 });
       const b = document.createElement('div');
-      b.style.cssText = 'position:fixed;left:' + Math.round(r.left + r.width / 2) + 'px;top:' + Math.round(r.top - 8) + 'px;transform:translate(-50%,-100%);white-space:nowrap;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:bold;'
-        + (counts[i] > 0 ? 'background:#ffcc00;color:#221100;' : 'background:rgba(0,15,25,0.95);color:#ffcc00;border:1px solid #ffcc0088;');
-      b.innerText = counts[i] > 0 ? opts.posLabel + counts[i] + '枚' : '全' + h.max + '枚';
+      b.style.cssText = 'position:fixed;left:' + Math.round(r.left + r.width / 2) + 'px;top:' + Math.round(r.top - 8) + 'px;transform:translate(-50%,-100%);white-space:nowrap;border-radius:10px;font-weight:bold;'
+        + (r.width < 60 ? 'padding:1px 5px;font-size:10px;' : 'padding:2px 8px;font-size:11px;') // スマホ横向きは枠が狭く、隣の札と重なる
+        + 'background:rgba(0,15,25,0.95);color:#ffcc00;border:1px solid #ffcc0088;';
+      b.innerText = (r.width < 60 ? '' : '全') + opts.countOf(t) + '枚';
       badges.appendChild(b);
     });
     ov.style.clipPath = _holesClipPath(window.innerWidth, window.innerHeight, rects);
   };
-  const holderAt = (target) => holders.findIndex((h) => { const e = elOf(h.t); return !!(e && target && e.contains(target)); });
+  const tamerAt = (target) => tamers.find((t) => { const e = elOf(t); return !!(e && target && e.contains(target)); }) || null;
   const onClick = (e) => {
     if (over) return;
-    const k = holderAt(e.target);
-    if (k === -1) return;
+    const t = tamerAt(e.target);
+    if (!t) return;
     e.stopPropagation(); e.preventDefault();
-    if (counts[k] >= holders[k].max || total() >= want) return;
-    counts[k]++;
-    if (total() < want) fillRest();
-    paint();
+    if (asking) return;
+    asking = true;
+    ask(t, () => { finish(); done(t); }, () => { asking = false; });
   };
-  const block = (e) => { if (!over && holderAt(e.target) !== -1) e.stopPropagation(); };
+  const block = (e) => { if (!over && tamerAt(e.target)) e.stopPropagation(); };
   document.addEventListener('click', onClick, true);
   document.addEventListener('mousedown', block, true);
   document.addEventListener('touchstart', block, true);

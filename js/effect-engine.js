@@ -3642,13 +3642,20 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           _doPooled(auto);
           break;
         }
+        // 「下から（上から）N枚」: 破棄するカードは順番で決まるので、カードは選ばせず、どのテイマーの下から破棄するかだけを決める
+        // （12/28 ユーザー指定。以前は下のカードの一覧から選ばせていて、選んだカードと実際に破棄されるカードも違っていた）
+        if (!_selP) {
+          _underCountPick(_ordered.map(o => ({ t: o.t, max: o.cards.length })), _want,
+            { side: edSide, posLabel: _fromTopP ? '上から' : '下から', optional: !!action._isCost },
+            (counts) => _doPooled(counts ? _ordered.flatMap((o, i) => o.cards.slice(0, counts[i])) : null));
+          break;
+        }
         const _cands = [];
         _ordered.forEach(o => o.cards.forEach(c => _cands.push(c)));
-        const _pos = _selP ? '' : (_fromTopP ? '上から' : '下から');
         showTrashCardPicker(_cands, _want, !!action._isCost,
           (edAreaKey === 'tamerArea'
-            ? '🎯 テイマーの下から破棄するカードを' + _want + '枚選んでください（複数のテイマーから選べます' + (_pos ? '。各テイマーの' + _pos + '選んだ枚数を破棄' : '') + '）'
-            : '🎯 進化元から破棄するカードを' + _want + '枚選んでください（複数のデジモンから選べます' + (_pos ? '。各デジモンの' + _pos + '選んだ枚数を破棄' : '') + '）'),
+            ? '🎯 テイマーの下から破棄するカードを' + _want + '枚選んでください（複数のテイマーから選べます）'
+            : '🎯 進化元から破棄するカードを' + _want + '枚選んでください（複数のデジモンから選べます）'),
           (picked) => _doPooled(picked), _cands, { labelOf: (c) => { const t = _ownerOf(c); return t ? '「' + t.name + '」の下' : ''; } });
         break;
       }
@@ -6961,6 +6968,144 @@ function _boardInPlacePick(candidates, opts) {
 }
 if (typeof window !== 'undefined') window._boardInPlacePick = _boardInPlacePick;
 
+// ===== 「自分のテイマーの下のカードを下から（上から）N枚破棄する」で、どのテイマーの下から破棄するかを決める（12/28 ユーザー指定）=====
+// 破棄するカードは下から順に決まっているので、カードは選ばせない。テイマーを1回押すごとに、そのテイマーの下から1枚を破棄に数え、
+// N枚そろったら「決定」。holders: [{ t: テイマー, max: 破棄できる枚数 }]、opts: { side:'player'|'ai', posLabel:'下から'|'上から', optional }
+// done(counts[] | null)。counts は holders と同じ並びの枚数、null は「使わない」。
+// テイマーが見えていて押せるときは盤面のテイマーを光らせ、見えないとき（バトルの画面の途中等）は1枚ごとに一覧でテイマーを選ぶ
+function _underCountPick(holders, want, opts, done) {
+  const counts = holders.map(() => 0);
+  const total = () => counts.reduce((a, n) => a + n, 0);
+  const optional = !!opts.optional && !(_confirmedCostDepth > 0 || _curStepConfirmed);
+  const open = () => holders.map((h, i) => i).filter(i => counts[i] < holders[i].max);
+  // 選ぶ余地が無い（全部破棄する・残りのテイマーが1人だけ）なら自動で数える
+  const fillRest = () => { const o = open(); if (o.length === 1) counts[o[0]] += Math.min(want - total(), holders[o[0]].max - counts[o[0]]); };
+  if (!optional && holders.reduce((a, h) => a + h.max, 0) <= want) { done(holders.map(h => h.max)); return; }
+  const row = typeof document !== 'undefined' ? document.getElementById((opts.side === 'ai' ? 'ai' : 'pl') + '-tamer-row') : null;
+  const bs0 = typeof window !== 'undefined' ? window._lastBattleState : null;
+  // テイマーの枠は空き（null）を描画しないので、詰めた並びで引く。描き直されても引き直せるように毎回探す
+  const elOf = (t) => {
+    const side = bs0 && bs0[opts.side === 'ai' ? 'ai' : 'player'];
+    const i = side ? (side.tamerArea || []).filter(Boolean).indexOf(t) : -1;
+    return (row && i !== -1) ? (row.querySelectorAll('.tamer-slot')[i] || null) : null;
+  };
+  const onBoard = !!row && !_vsScreenHides() && holders.every((h) => { const e = elOf(h.t); return !!(e && e.offsetParent && e.getBoundingClientRect().width > 0); });
+  if (!onBoard) {
+    const step = () => {
+      if (total() > 0) fillRest();
+      if (total() >= want) { done(counts); return; }
+      const o = open();
+      showTrashCardPicker(o.map(i => holders[i].t), 1, optional && total() === 0,
+        '🎯 どのテイマーの下から破棄しますか？（' + opts.posLabel + '順に破棄・' + (total() + 1) + '/' + want + '枚目）', (picked) => {
+          const k = picked && picked[0] ? holders.findIndex(h => h.t === picked[0]) : -1;
+          if (k === -1) { done(null); return; }
+          counts[k]++;
+          step();
+        }, o.map(i => holders[i].t));
+    };
+    step();
+    return;
+  }
+  if (typeof window._landscapeHandOpen === 'function') { try { window._landscapeHandOpen(false); } catch (_) {} }
+  if (!document.getElementById('_zone-pick-style')) {
+    const st = document.createElement('style');
+    st.id = '_zone-pick-style';
+    st.textContent = '.zp-cand{outline:3px solid #ffcc00 !important;outline-offset:1px;animation:zpPulse 0.9s ease-in-out infinite alternate;cursor:pointer !important;position:relative;}'
+      + '@keyframes zpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 16px #ffcc00;}}';
+    document.head.appendChild(st);
+  }
+  let over = false;
+  const _bd = document.getElementById('_combat-backdrop');
+  const _bdWas = !!(_bd && _bd.style.display !== 'none');
+  if (_bdWas) _bd.style.display = 'none';
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.72);z-index:62000;';
+  const badges = document.createElement('div');
+  badges.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:62002;pointer-events:none;';
+  const panel = document.createElement('div');
+  panel.style.cssText = 'position:fixed;left:50%;top:6%;transform:translateX(-50%);z-index:62001;width:max-content;max-width:94vw;box-sizing:border-box;background:rgba(0,15,25,0.95);border:1px solid #ffcc00aa;border-radius:10px;padding:8px 14px;text-align:center;';
+  const tEl = document.createElement('div');
+  tEl.style.cssText = 'color:#ffcc00;font-size:13px;font-weight:bold;text-shadow:0 0 6px #ffcc00;';
+  tEl.innerText = '🎯 どのテイマーの下から破棄しますか？（あわせて' + want + '枚）';
+  const sEl = document.createElement('div');
+  sEl.style.cssText = 'color:#ddd;font-size:11px;margin-top:3px;';
+  const btnRow = document.createElement('div');
+  btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
+  panel.append(tEl, sEl, btnRow);
+  [ov, panel, badges].forEach(e => document.body.appendChild(e));
+  const _online = !!(window._isOnlineMode && window._isOnlineMode());
+  if (_online) window._skipFxEffectClose = true;
+  _effectUiOpen++;
+  const finish = () => {
+    if (over) return;
+    over = true;
+    _effectUiOpen = Math.max(0, _effectUiOpen - 1);
+    mo.disconnect();
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('mousedown', block, true);
+    document.removeEventListener('touchstart', block, true);
+    window.removeEventListener('resize', paint);
+    window.removeEventListener('scroll', paint, true);
+    [ov, panel, badges].forEach(e => { if (e.parentNode) e.parentNode.removeChild(e); });
+    row.querySelectorAll('.tamer-slot').forEach(e => e.classList.remove('zp-cand'));
+    if (_bdWas && _bd) _bd.style.display = 'block';
+    if (_online) window._skipFxEffectClose = false;
+  };
+  const mkBtn = (label, bg, fn) => {
+    const bt = document.createElement('button');
+    bt.innerText = label;
+    bt.style.cssText = 'background:' + bg + ';color:#fff;border:1px solid #888;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;';
+    bt.onclick = fn;
+    btnRow.appendChild(bt);
+  };
+  const paint = () => {
+    if (over) return;
+    const left = want - total();
+    sEl.innerText = (left > 0 ? '▼ テイマーを1回押すごとに、' + opts.posLabel + '1枚ずつ破棄します ▼' : '下の内容で破棄します') + '\n選択中 ' + total() + '/' + want + '枚';
+    btnRow.innerHTML = '';
+    if (left <= 0) mkBtn('✅ 決定', '#00aa66', () => { finish(); done(counts); });
+    if (total() > 0) mkBtn('↺ 選び直す', '#224466', () => { counts.fill(0); paint(); });
+    if (optional) mkBtn('⏭ 使わない', '#555', () => { finish(); done(null); });
+    btnRow.style.display = btnRow.children.length ? 'flex' : 'none';
+    badges.innerHTML = '';
+    const rects = [];
+    holders.forEach((h, i) => {
+      const e = elOf(h.t);
+      if (!e) return;
+      e.classList.toggle('zp-cand', left > 0 && counts[i] < h.max);
+      const r = e.getBoundingClientRect();
+      rects.push({ left: r.left - 5, top: r.top - 5, right: r.right + 5, bottom: r.bottom + 5 });
+      const b = document.createElement('div');
+      b.style.cssText = 'position:fixed;left:' + Math.round(r.left + r.width / 2) + 'px;top:' + Math.round(r.top - 8) + 'px;transform:translate(-50%,-100%);white-space:nowrap;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:bold;'
+        + (counts[i] > 0 ? 'background:#ffcc00;color:#221100;' : 'background:rgba(0,15,25,0.95);color:#ffcc00;border:1px solid #ffcc0088;');
+      b.innerText = counts[i] > 0 ? opts.posLabel + counts[i] + '枚' : '全' + h.max + '枚';
+      badges.appendChild(b);
+    });
+    ov.style.clipPath = _holesClipPath(window.innerWidth, window.innerHeight, rects);
+  };
+  const holderAt = (target) => holders.findIndex((h) => { const e = elOf(h.t); return !!(e && target && e.contains(target)); });
+  const onClick = (e) => {
+    if (over) return;
+    const k = holderAt(e.target);
+    if (k === -1) return;
+    e.stopPropagation(); e.preventDefault();
+    if (counts[k] >= holders[k].max || total() >= want) return;
+    counts[k]++;
+    if (total() < want) fillRest();
+    paint();
+  };
+  const block = (e) => { if (!over && holderAt(e.target) !== -1) e.stopPropagation(); };
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('mousedown', block, true);
+  document.addEventListener('touchstart', block, true);
+  window.addEventListener('resize', paint);
+  window.addEventListener('scroll', paint, true);
+  const mo = new MutationObserver(paint);
+  mo.observe(row, { childList: true });
+  { const _sc = document.getElementById('battle-screen'); if (_sc) mo.observe(_sc, { attributes: true, attributeFilter: ['class'] }); }
+  paint();
+}
+
 // ===== トラッシュ・テイマーの下・進化元から選ぶ: まず場所を光らせて選ぶ（12/16 ユーザー指定。プリズムギャレット P-096） =====
 // 候補のある場所（トラッシュの山・下にカードがあるテイマー・進化元にカードがあるデジモン）を光らせ、押した場所のカードを一覧で出す
 // （対象だけ選べる）。一覧の「🔀 他の場所から選ぶ」で場所選びに戻る。選んだカードは場所を移っても保持し、合わせて wantCount 枚。
@@ -8769,6 +8914,11 @@ function _extremeOnlyOne(filter, cands) {
   if (!filter || !Array.isArray(cands) || cands.length !== 1) return false;
   if (!(filter.dp_extreme || filter.cost_extreme || filter.lv_extreme || filter.evo_extreme)) return false;
   return !_vsScreenOpen();
+}
+// VS画面で盤面が隠れているか（盤面上のバトルなら見えて押せる）
+function _vsScreenHides() {
+  const vs = typeof document !== 'undefined' ? document.getElementById('security-check-overlay') : null;
+  return !!(vs && vs.style.display !== 'none' && !window._vsBoardMode);
 }
 // バトルのVS画面が出ている（または決着の途中）か
 function _vsScreenOpen() {

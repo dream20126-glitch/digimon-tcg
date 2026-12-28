@@ -2689,12 +2689,13 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       }
       // 自分と相手の両方（target_both）/ テイマーを含む相手のカード（filter.type_in にテイマー）:
       // バトルエリアの添字だけでは表せないので、カード単位の候補で選んで1体ずつ消滅させる
-      if (defaultTarget && (defaultTarget.code === 'target_both'
+      if (defaultTarget && (defaultTarget.code === 'target_both' || /^target_(own|opponent)_tamer$/.test(defaultTarget.code)
           || (defaultTarget.code === 'target_opponent' && _filterWantsTamer(defaultTarget.filter)))) {
         const _dbBoth = defaultTarget.code === 'target_both';
+        const _dbOwnT = defaultTarget.code === 'target_own_tamer';
         const _dbFilter = defaultTarget.filter;
         const _dbOppTag = ctx.side === 'player' ? 'ai' : 'player';
-        const _dbCands = _collectSideTargets(ctx, { own: _dbBoth, opp: true, filter: _dbFilter, pred: (c, isOwn) => {
+        const _dbCands = _collectSideTargets(ctx, { own: _dbBoth || _dbOwnT, opp: !_dbOwnT, filter: _dbFilter, pred: (c, isOwn) => {
           if (dConds.length > 0 && !checkConditions(dConds, c, ctx.bs, isOwn ? ctx.side : _dbOppTag)) return false;
           if (_dbFilter && !cardMatchesFilter(c, _dbFilter, ctx.bs, ctx.side, ctx.card)) return false;
           if (!isOwn && hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return false;
@@ -2704,6 +2705,18 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         // 1体をバトルエリアから選ぶなら、他の効果と同じく盤面のデジモンをタップして選ぶ（確認画面つき）。
         // 自分のデジモンも相手のデジモンも、条件を満たすものだけが光る
         const _dbPick = (n, cb) => {
+          // 「最もコストの高い〜1体」（ゴクモン BT26-077）で1体だけ、または相手のテイマーが1体だけなら、選ばずに決める
+          // （相手のデジモンが1体だけのときの消滅と同じ）
+          if (effectiveSide !== 'ai' && (n || 1) === 1 && (_extremeOnlyOne(_dbFilter, _dbCands)
+              || (defaultTarget.code === 'target_opponent_tamer' && _dbCands.length === 1 && !_vsScreenOpen()))) {
+            callback = _hideBackdropUntil(callback);
+            cb([_dbCands[0]]);
+            return;
+          }
+          if (defaultTarget.upTo) {
+            _pickSideTargets(_dbCands, n, ctx, effectiveSide, false, '🎯 消滅させる対象を選んでください', cb, true);
+            return;
+          }
           if (effectiveSide !== 'ai' && (n || 1) === 1 && _dbCands.every(e => _boardEnc(e) !== -1)
               && typeof document !== 'undefined' && document.getElementById('pl-battle-row')) {
             const enc = _dbCands.map(_boardEnc);
@@ -8741,9 +8754,13 @@ function applyExtremeFilterIdxs(idxs, area, filter) {
 function _extremeOnlyOne(filter, cands) {
   if (!filter || !Array.isArray(cands) || cands.length !== 1) return false;
   if (!(filter.dp_extreme || filter.cost_extreme || filter.lv_extreme || filter.evo_extreme)) return false;
+  return !_vsScreenOpen();
+}
+// バトルのVS画面が出ている（または決着の途中）か
+function _vsScreenOpen() {
   const vs = typeof document !== 'undefined' ? document.getElementById('security-check-overlay') : null;
-  if (vs && vs.style.display !== 'none') return false;
-  return !(typeof window !== 'undefined' && typeof window._clashIsPending === 'function' && window._clashIsPending());
+  if (vs && vs.style.display !== 'none') return true;
+  return !!(typeof window !== 'undefined' && typeof window._clashIsPending === 'function' && window._clashIsPending());
 }
 // 選択画面を出さずに処理するとき用: バトル演出の黒背景（_combat-backdrop）が残っていると盤面の演出が見えないので、処理の間だけ隠す。
 // 終わったとき（返した関数を呼んだとき）、バトルの演出中なら戻す（メガドラモン EX12-064【アタック終了時】）
@@ -13831,7 +13848,7 @@ function checkPendingDestroys(ctx, callback) {
 const TRIGGER_LABEL_MAP = {
   on_play: '登場時', on_evolve: '進化時', on_attack: 'アタック時', on_attack_end: 'アタック終了時',
   on_destroy: '消滅時', on_battle_destroy: '消滅時', security: 'セキュリティ',
-  on_own_turn_end: '自分のターン終了時', on_opp_turn_end: '相手のターン終了時',
+  on_own_turn_end: '自分のターン終了時', on_opp_turn_end: '相手のターン終了時', on_any_turn_end: 'お互いのターン終了時',
   on_own_turn_start: '自分のターン開始時', on_opp_turn_start: '相手のターン開始時',
   main: 'メイン', during_own_turn: '自分のターン', during_opp_turn: '相手のターン', during_any_turn: 'お互いのターン',
   on_battle_win: 'バトルで勝利した時', on_battle_win_security: 'バトルで勝利した時',
@@ -14045,7 +14062,9 @@ export function extractTriggerSectionText(fullText, triggerCode, recipeSteps) {
       if (para) return para.trim();
     }
   }
-  const label = triggerCode && TRIGGER_LABEL_MAP[triggerCode];
+  let label = triggerCode && TRIGGER_LABEL_MAP[triggerCode];
+  // 自分／相手のターン終了時に発揮する【お互いのターン終了時】の効果は、その見出しの段落を出す
+  if (/^on_(own|opp)_turn_end$/.test(String(triggerCode)) && !fullText.includes('【' + label + '】')) label = TRIGGER_LABEL_MAP.on_any_turn_end;
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let block = fullText;
   if (label) {
@@ -15121,7 +15140,10 @@ const TRIGGER_KEY_ALIASES = { when_evo_discard: 'discard', when_hand_discard: 'd
 // セキュリティデジモンとのバトルで勝った（on_battle_win_security）の両方で発動する。
 // on_win_battle（=on_battle_win）は「バトルで相手のデジモンを消滅させたとき」なので、セキュリティデジモン
 // （負けても消滅しない。総合ルール14-2-3）とのバトルでは発動しない
-const TRIGGER_EXTRA_KEYS = { on_battle_win: ['on_win_battle_any'], on_battle_win_security: ['on_win_battle_any'] };
+// on_any_turn_end =【お互いのターン終了時】（ルーチェモン：サタンモード BT18-101・邪・神・顕・現‼ P-193）。自分のターン終了時と
+// 相手のターン終了時の両方で拾う（以前はどちらでも拾っておらず、発揮しなかった）
+const TRIGGER_EXTRA_KEYS = { on_battle_win: ['on_win_battle_any'], on_battle_win_security: ['on_win_battle_any'],
+  on_own_turn_end: ['on_any_turn_end'], on_opp_turn_end: ['on_any_turn_end'] };
 // 相打ちで、アタックしたデジモンが「消滅しない」「離れない」等で残ったとき: 相手のデジモンを消滅させたので「消滅させたとき」
 // （on_win_battle）・≪貫通≫は発揮するが、バトルに勝ってはいないので「バトルに勝ったとき」（on_win_battle_any）は発揮しない。
 // battle-combat.js が相打ちの後処理の間だけ window._battleTieNoWin を立てる
@@ -24335,6 +24357,13 @@ function executeRecipeStep(step, ctx, store, callback) {
       // opponent_card / opponent_card:N: 相手のカード（filter.type_in にテイマーがあればテイマーも。
       // ゴクモン BT26-077「最も登場コストの高い相手のデジモン/テイマー1体を消滅させる」）
       else if (_t === 'opponent_card' || /^opponent_card:\d+$/.test(_t)) _targetObj = { code: 'target_opponent', count: parseInt(_t.split(':')[1], 10) || 1 };
+      // opponent_tamer:N / own_tamer:N: テイマーだけ（ルーチェモン：サタンモード BT18-101「相手のデジモンとテイマー1体ずつを消滅させる」）。
+      // 以前は対象の指定が無い扱いになり、相手のデジモンが消滅していた
+      else if (/^(opponent|opp|own)_tamer(:|$)/.test(_t)) {
+        const _dtm = /^(opponent|opp|own)_tamer(?::(all|up_to_)?(\d+)?)?$/.exec(_t) || [];
+        _targetObj = { code: _dtm[1] === 'own' ? 'target_own_tamer' : 'target_opponent_tamer',
+          count: _dtm[2] === 'all' ? 99 : (parseInt(_dtm[3], 10) || 1), upTo: _dtm[2] === 'up_to_' };
+      }
       else if (_t === 'own:all') _targetObj = { code: 'target_all_own' };
       else if (_t === 'opponent:all') _targetObj = { code: 'target_all_opponent' };
       else if (_t.startsWith('own:up_to_')) _targetObj = { code: 'target_own', count: parseInt(_t.split('own:up_to_')[1]) || 1, upTo: true };
@@ -24371,6 +24400,10 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 対象の条件エディタ由来のfilterオブジェクト（DP以下等）もrunOneAction側の
       // destroyハンドラに引き継ぐ（これが無いとfilterが黙って無視されていた）
       if (_targetObj && step.filter) _targetObj.filter = resolveDpFilterMarkers(step.filter, ctx.card, ctx.bs, ctx.side);
+      if (_targetObj && /_tamer$/.test(_targetObj.code)) {
+        _targetObj.filter = Object.assign({}, _targetObj.filter, { type: 'テイマー' });
+        delete _targetObj.filter.type_in;
+      }
       // 相手のデジモンを消滅させる効果で対象がいなかった（callback(false)）ときも、「その後」（効果2以降）へは進む
       // （メガドラモン EX12-064「Lv.4以下の相手のデジモン1体を消滅させる。この効果で消滅しなかったなら、【退化1】」）。
       // コストとしての消滅・自分のデジモンの消滅（払えない＝後続を行わない）は従来どおり false を返す

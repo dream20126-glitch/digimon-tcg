@@ -551,7 +551,10 @@ function onRemoteCommand(cmd) {
     case 'acceptHand': break;
     case 'security_init': {
       // 相手のセキュリティ実データを受信 → bs.ai.securityを正しいデータで上書き
-      if (cmd.cards && Array.isArray(cmd.cards)) {
+      // セキュリティが0枚になったときは、空の配列が Firebase で消えて cards 無しで届く → 0枚として扱う
+      // （以前は無視していて、相手が最後の1枚を自分で破棄しても、こちらの画面では残ったままになっていた）
+      if (cmd.cards === undefined || cmd.cards === null) cmd.cards = [];
+      if (Array.isArray(cmd.cards)) {
         bs.ai.security = cmd.cards.map(c => ({ ...c, buffs: c.buffs || [], stack: c.stack || [] }));
         bs._aiSecuritySynced = true;
         // 受信回数（セキュリティ配布演出の途中で届いたかの判定に使う。battle.js animateSecuritySet）

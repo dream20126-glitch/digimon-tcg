@@ -6249,7 +6249,7 @@ function _aiWillReactivateAtTurnEnd(c) {
   const stepsOf = (obj) => {
     const out = [];
     if (!obj || typeof obj !== 'object') return out;
-    Object.keys(obj).forEach(k => { if (k.split(',').map(x => x.trim()).includes('on_own_turn_end') && Array.isArray(obj[k])) out.push(...obj[k].filter(Boolean)); });
+    Object.keys(obj).forEach(k => { if (k.split(',').some(x => /^on_(own|any)_turn_end$/.test(x.trim())) && Array.isArray(obj[k])) out.push(...obj[k].filter(Boolean)); });
     return out;
   };
   const steps = [];

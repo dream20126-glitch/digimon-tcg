@@ -2713,7 +2713,7 @@ function _finishDoEvolve(card, base, handIdx, slotIdx, cost, opts) {
     _noMainAbility: card.type === 'デュアル',
     suspended: base.suspended,
     summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
     dpModifier: base.dpModifier || 0,
     stack: [base].concat(base.stack || []),
   });
@@ -2825,7 +2825,7 @@ function _finishAppGattaiEvolve(card, base, handIdx, slotIdx, appGattai, onDone)
     _noMainAbility: card.type === 'デュアル',
     suspended: base.suspended,
     summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
     dpModifier: base.dpModifier || 0,
     // 公式8-4-3-3: 選んだデジモンのリンクカードを本体の上に重ね、その上にアプ合体先を重ねる
     stack: [base].concat(partners).concat(base.stack || []),
@@ -2930,7 +2930,7 @@ export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback)
     _noMainAbility: card.type === 'デュアル',
     suspended: base.suspended,
     summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
     dpModifier: base.dpModifier || 0,
     stack: [base].concat(base.stack || []),
   });
@@ -2999,7 +2999,7 @@ export function doEvolveFromTamer(card, tamer, cost, side, callback) {
     _noMainAbility: card.type === 'デュアル',
     suspended: !!tamer.suspended,
     summonedThisTurn: !!tamer.summonedThisTurn,
-    buffs: tamer.buffs || [], _grantedRecipes: tamer._grantedRecipes,
+    buffs: tamer.buffs || [], _grantedRecipes: tamer._grantedRecipes, _dormantBuffs: tamer._dormantBuffs, _dormantGrants: tamer._dormantGrants,
     dpModifier: 0,
     linkedCards: [],
     stack: [tamer].concat(tamer.stack || []),
@@ -3284,7 +3284,7 @@ export function doEvolveIku(card, handIdx) {
     _noMainAbility: card.type === 'デュアル',
     suspended: base.suspended,
     summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
     dpModifier: base.dpModifier || 0,
     stack: [base].concat(base.stack || []),
   });
@@ -3400,7 +3400,7 @@ export function doLink(card, handIdx, slotIdx, opts) {
       (card.stack || []).forEach((c) => { if (c) bs.player.trash.push(c); });
       (card.linkedCards || []).forEach((c) => { if (c) bs.player.trash.push(c); });
       card.stack = []; card.linkedCards = [];
-      card.suspended = false; card.buffs = []; card._grantedRecipes = []; card._permEffects = {};
+      card.suspended = false; card.buffs = []; card._grantedRecipes = []; delete card._dormantBuffs; delete card._dormantGrants; card._permEffects = {};
       card.cantAttack = false; card.cantBlock = false; card.cantRest = false;
       if (card.baseDp != null) card.dp = card.baseDp;
       card.dpModifier = 0;
@@ -3481,7 +3481,7 @@ function _placeArtsEvolve(card, target, side) {
     _noMainAbility: true, // recipe.mainはオプション使用時の効果のため進化後は再発動不可にする
     suspended: base.suspended,
     summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants, // 効果で付与された効果（【エグゼキュート】等）も進化後に引き継ぐ
     dpModifier: base.dpModifier || 0,
     stack: [base].concat(base.stack || []),
   });
@@ -7502,6 +7502,8 @@ function _aiCarryEvolveState(evo, base) {
   evo.baseDp = parseInt(evo.dp) || 0;
   evo.buffs = Array.isArray(base.buffs) ? base.buffs : [];
   evo._grantedRecipes = base._grantedRecipes;
+
+  evo._dormantBuffs = base._dormantBuffs; evo._dormantGrants = base._dormantGrants; // 効果を受けない間に与えられた効果（発揮待ち）も引き継ぐ
   evo.dpModifier = base.dpModifier || 0;
   evo.dp = evo.baseDp + evo.dpModifier;
 }
@@ -7687,7 +7689,7 @@ function _aiEvolveIku(card, done) {
     _noMainAbility: card.type === 'デュアル',
     suspended: base.suspended,
     summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes,
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants,
     dpModifier: base.dpModifier || 0,
     stack: [base].concat(base.stack || []),
   });
@@ -8090,7 +8092,7 @@ function _aiDoAppGattai(card, slotIdx, ag, done) {
     type: card.type === 'デュアル' ? 'デジモン' : card.type,
     _noMainAbility: card.type === 'デュアル',
     suspended: base.suspended, summonedThisTurn: base.summonedThisTurn,
-    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes,
+    buffs: base.buffs || [], _grantedRecipes: base._grantedRecipes, _dormantBuffs: base._dormantBuffs, _dormantGrants: base._dormantGrants,
     dpModifier: base.dpModifier || 0,
     stack: [base].concat(partners).concat(base.stack || []),
   });

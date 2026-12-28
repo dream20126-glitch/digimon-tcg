@@ -859,6 +859,8 @@ function _carryDedigiState(oldTop, nc) {
   const keep = (oldTop.buffs || []).filter((b) => b && b.duration !== 'permanent');
   nc.buffs = keep.slice();
   nc._grantedRecipes = Array.isArray(oldTop._grantedRecipes) ? oldTop._grantedRecipes.slice() : [];
+  nc._dormantBuffs = Array.isArray(oldTop._dormantBuffs) ? oldTop._dormantBuffs.slice() : [];
+  nc._dormantGrants = Array.isArray(oldTop._dormantGrants) ? oldTop._dormantGrants.slice() : [];
   nc.summonedThisTurn = !!oldTop.summonedThisTurn;
   if (keep.some((b) => b.type === 'cant_attack_block' || b.type === 'cant_attack')) nc.cantAttack = true;
   if (keep.some((b) => b.type === 'cant_attack_block' || b.type === 'cant_block')) nc.cantBlock = true;
@@ -911,7 +913,7 @@ function _returnOppFieldCardToDeck(opponent, c, top, ctx, done) {
     const hits = opponent.battleArea.filter(x => x && (x.cardNo || '') === (c.cardNo || '') && (x.name || '') === (c.name || ''));
     if (hits.length === 1) { c = hits[0]; idx = opponent.battleArea.indexOf(c); }
   }
-  if (idx === -1) { done && done(false); return; }
+  if (idx === -1 || _immuneHit(c, ctx)) { done && done(false); return; }
   const sideName = (ctx.bs && opponent === ctx.bs.player) ? 'player' : 'ai';
   const ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge,
     _cause: { type: 'effect', causerSide: ctx.side, causerCard: ctx.card } }; // 離れる原因（【守護】「相手の効果で」等）
@@ -1125,7 +1127,7 @@ function _runStackToDeckEffect(step, ctx, player, opponent, effectiveSide, callb
   const oppSide = ctx.side === 'player' ? 'ai' : 'player';
   const eligible = (c) => !!c && _stackReturnMax(c) > 0
     && !(c.buffs && c.buffs.some(b => b && b.type === 'cant_return_deck'))
-    && !hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))
+    && !_immuneExcluded(c, ctx)
     && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card));
   const candIdx = [];
   opponent.battleArea.forEach((c, i) => { if (eligible(c)) candIdx.push(i); });
@@ -1162,7 +1164,9 @@ function _runStackToDeckEffect(step, ctx, player, opponent, effectiveSide, callb
     _moveBatchIntro(ctx, placed, '相手のデジモン', '相手のデッキ' + (top ? '(上)' : '(下)'), anim, { remoteFrom: '自分のデジモン', remoteTo: 'デッキ' + (top ? '(上)' : '(下)') });
   };
 
-  const afterPick = (chosenIdx) => {
+  const afterPick = (chosenIdx0) => {
+    const chosenIdx = chosenIdx0.filter(i => !_immuneHit(opponent.battleArea[i], ctx)); // 効果を受けないデジモンは選んでも戻らない
+    if (chosenIdx.length === 0) { if (ctx.bs) ctx.bs._lastActionCount = 0; ctx.renderAll(); callback(); return; }
     const cards = chosenIdx.map(i => opponent.battleArea[i]);
     const maxes = cards.map(_stackReturnMax);
     const total = Math.min(totalWant, maxes.reduce((a, b) => a + b, 0));
@@ -1192,7 +1196,7 @@ function _runStackToDeckEffect(step, ctx, player, opponent, effectiveSide, callb
     _chooseReturnCounts(cards, maxes, total, withCounts);
   };
 
-  if (effectiveSide === 'ai') { afterPick(candIdx.slice(0, digiCount)); return; }
+  if (effectiveSide === 'ai') { afterPick(_cpuImmLast(candIdx, (x) => opponent.battleArea[x], ctx).slice(0, digiCount)); return; }
   // 1体ずつ選ぶ（選ぶたびにカード詳細で確認）
   const chosen = [];
   const pickNext = () => {
@@ -1999,6 +2003,7 @@ function executeCostAndActions(block, ctx, callback) {
 // ===== オンライン効果結果通知 =====
 // 選択効果の結果（カード画像＋アクション）を相手に送信
 function sendEffectResult(card, actionType, ctx) {
+  if (_isImmuneToEffect(card, ctx)) return; // 効果を受けないカードを選んだ: 結果は出さない（「効果を受けない！」の演出を出す）
   if (actionType === 'bounce' && _hitFxOn()) return; // 手札に戻す演出（fx_effectHit）を送るので出さない
   const imgSrc = card ? (card.imgSrc || getCardImageUrl(card) || '') : '';
   const labels = { summon: '登場！', destroy: '消滅！', bounce: '手札に戻す！', rest: 'レスト！', active: 'アクティブ！', evolve: '進化！', recover: 'リカバリー！', dp_plus: 'DP強化！', dp_minus: 'DP弱体化！' };
@@ -2472,7 +2477,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if (!_dc) continue;
         if (_dpmConds.length > 0 && !checkConditions(_dpmConds, _dc, ctx.bs, _dpmCondSide)) continue;
         if (defaultTarget && defaultTarget.filter && !cardMatchesFilter(_dc, defaultTarget.filter)) continue;
-        if (hasActiveImmuneEffects(_dc, ctx.side, _effectSourceTypeOf(ctx))) continue;
+        if (_immuneExcluded(_dc, ctx, defaultTarget && defaultTarget.code === 'target_all_opponent')) continue;
         if (_dc.buffs && _dc.buffs.some(b => b.type === 'cant_dp_minus')) continue;
         dpTargets.push(i);
       }
@@ -2525,9 +2530,11 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const applyDpMinus = (idx) => {
         const tgt = opponent.battleArea[idx];
         if (!tgt) return;
-        addBuff(tgt, 'dp_minus', val, ctx);
+        const _dpmAdded = addBuff(tgt, 'dp_minus', val, ctx);
         // same_target（「このDPマイナス効果の数値-5000」等、直後の効果が同一対象を再利用する）用に保存
         if (ctx.bs) ctx.bs._lastPickedCard = tgt;
+        // 効果を受けないデジモンを選んだ: 今は付かない。受けるようになったら付くので、相手の端末にも送る（受け取った側が判定する）
+        if (_dpmAdded === false) { sendDpRemoteBuff(idx, tgt); return; }
         ctx.addLog('💥 ' + tgt.name + ' DP-' + val + ' → ' + tgt.dp);
         playEffect(action.code, { value: -val, ctx, label: tgt.name }, () => {}, { visualType: action.visualType, frameColor: action.frameColor });
         if(tgt.dp <= 0) tgt._pendingDestroy = true;
@@ -2579,9 +2586,10 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const applyDpSet = (c, isOpp, idx) => {
         if (!c) return;
         // 既存の dp_set を除去してから「元々のDPを変更」buff を付与（最新が有効）
-        if (Array.isArray(c.buffs)) c.buffs = c.buffs.filter(b => b.type !== 'dp_set');
+        const _dpsImm = _isImmuneToEffect(c, ctx);
+        if (!_dpsImm && Array.isArray(c.buffs)) c.buffs = c.buffs.filter(b => b.type !== 'dp_set');
         addBuffDirect(c, 'dp_set', dpSetVal, dpSetDur, ctx);
-        ctx.addLog('💪 「' + c.name + '」の元々のDPを ' + dpSetVal + ' に変更 → ' + c.dp);
+        if (!_dpsImm) ctx.addLog('💪 「' + c.name + '」の元々のDPを ' + dpSetVal + ' に変更 → ' + c.dp);
         if (isOpp && idx != null && window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
           window._onlineSendCommand({ type: 'fx_remoteBuff', targetIdx: idx, targetName: c.name, buffType: 'dp_set', value: dpSetVal, duration: dpSetDur, appliedFromSender: 'player', appliedDuringOwnTurn: ctx.bs && ctx.bs.isPlayerTurn });
         }
@@ -2704,7 +2712,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         const _dbCands = _collectSideTargets(ctx, { own: _dbBoth || _dbOwnT, opp: !_dbOwnT, filter: _dbFilter, pred: (c, isOwn) => {
           if (dConds.length > 0 && !checkConditions(dConds, c, ctx.bs, isOwn ? ctx.side : _dbOppTag)) return false;
           if (_dbFilter && !cardMatchesFilter(c, _dbFilter, ctx.bs, ctx.side, ctx.card)) return false;
-          if (!isOwn && hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return false;
+          if (!isOwn && _immuneExcluded(c, ctx, /:all$/.test(String(action._stepTarget || '')))) return false;
           return true;
         } });
         if (_dbCands.length === 0) { if (ctx.bs) ctx.bs._lastActionCount = 0; ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, () => callback(false)); break; }
@@ -2740,8 +2748,9 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (!picked || picked.length === 0) { if (ctx.bs) ctx.bs._lastActionCount = 0; callback(false); return; }
           if (ctx.bs) ctx.bs._lastActionCount = picked.length;
           let _dbi = 0;
+          const _dbImmN = picked.filter(e => e && !e.own && _isImmuneToEffect(e.card, ctx)).length; // 効果を受けず、消滅しない数
           const _dbNext = () => {
-            if (_dbi >= picked.length) { callback(true); return; }
+            if (_dbi >= picked.length) { if (_dbImmN > 0 && ctx.bs) ctx.bs._lastActionCount = Math.max(0, picked.length - _dbImmN); callback(true); return; }
             const e = picked[_dbi++];
             const owner = e.own ? player : opponent;
             const _dbFx = (c, cb) => playEffect(action.code, { card: c, ctx }, cb, { visualType: action.visualType, frameColor: action.frameColor });
@@ -2845,10 +2854,10 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         bounceTargets.push(i);
       }
       // 「最もLvの高い相手のデジモン1体を手札に戻す」（BT27-032・BT25-029）: 候補がそろってから絞る（以前は絞っておらず、
-      // どのデジモンでも選べていた）。「効果を受けない」「手札に戻らない」デジモンも「最も〜」の判定には数え、その後で外す
+      // どのデジモンでも選べていた）。「手札に戻らない」デジモンも「最も〜」の判定には数え、その後で外す（「効果を受けない」デジモンは選べる）
       {
         const _bKept = applyExtremeFilterIdxs(bounceTargets, opponent.battleArea, defaultTarget && defaultTarget.filter)
-          .filter(i => !hasActiveImmuneEffects(opponent.battleArea[i], ctx.side, _effectSourceTypeOf(ctx))
+          .filter(i => !_immuneExcluded(opponent.battleArea[i], ctx, defaultTarget && defaultTarget.code === 'target_all_opponent')
             && !(opponent.battleArea[i].buffs || []).some(b => b.type === 'cant_return_hand'));
         bounceTargets.length = 0; bounceTargets.push(..._bKept);
       }
@@ -3050,7 +3059,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (!c.suspended || _cannotBeActivated(c)) return false;
           if (_activeConds.length > 0 && !checkConditions(_activeConds, c, ctx.bs, isOwn ? ctx.side : _abOppTag)) return false;
           if (_abFilter && !cardMatchesFilter(c, _abFilter, ctx.bs, ctx.side, ctx.card)) return false;
-          if (!isOwn && hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return false;
+          if (!isOwn && _immuneExcluded(c, ctx)) return false;
           return true;
         } });
         if (_abCands.length === 0) { ctx.addLog && ctx.addLog('💨 アクティブにできるレスト中のデジモンがいません'); ctx.renderAll(); callback(); break; }
@@ -3059,6 +3068,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           const _ownActivated = [];
           (picked || []).forEach(e => {
             if (e.own) { activateOne(e.card); _ownActivated.push(e.card); return; }
+            if (_immuneHit(e.card, ctx)) return;
             e.card.suspended = false;
             if (ctx.bs) ctx.bs._lastPickedCard = e.card;
             ctx.addLog('🔄 「' + e.card.name + '」アクティブ');
@@ -3427,6 +3437,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (_live) tgt = _live;
         }
         if (!tgt || !Array.isArray(tgt.stack)) { onDone && onDone(false); return; }
+        if (edOwner === opponent && _immuneHit(tgt, ctx)) { onDone && onDone(false); return; } // 効果を受けない: 選んでも破棄されない
         const edTrash = edOwner.trash;
         _edInfo = null;
         _edBefore.set(tgt, Array.isArray(tgt.stack) ? tgt.stack.slice() : []);
@@ -3582,6 +3593,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         const _pickCardOf = (tgt) => {
           const q = _edPoolQual(tgt);
           if (q.length === 0) { _nextS(); return; }
+          if (edOwner === opponent && _immuneHit(tgt, ctx)) { _left--; _flushImmuneHits(() => _nextS()); return; } // 効果を受けない: その1枚は破棄されない（すぐに演出で知らせてから、次の1枚へ）
           if (!_selS) { _takeFrom(tgt, _topS ? q[0] : q[q.length - 1]); return; }
           if (effectiveSide === 'ai') { _takeFrom(tgt, q[0]); return; }
           showEvoSourceSelection(tgt, q, null, (chosen) => _takeFrom(tgt, chosen), _edCanCancel(action, ctx),
@@ -3599,7 +3611,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
             if (_hi >= _holders.length) { _finish(); return; }
             const t = _holders[_hi++];
             const cards = _edPoolQual(t).slice();
-            if (cards.length === 0) { _nextH(); return; }
+            if (cards.length === 0 || (edOwner === opponent && _immuneHit(t, ctx))) { _nextH(); return; }
             _edInfo = null;
             _edBefore.set(t, t.stack.slice());
             const discarded = [];
@@ -3621,7 +3633,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (_left <= 0) { _finish(); return; }
           const cands = _qualIdx();
           if (cands.length === 0) { _finish(); return; }
-          if (effectiveSide === 'ai') { _pickCardOf(_area()[cands[0]]); return; }
+          if (effectiveSide === 'ai') { _pickCardOf(_area()[(edOwner === opponent ? _cpuImmLast(cands, (x) => _area()[x], ctx) : cands)[0]]); return; }
           ctx.addLog('🎯 進化元を破棄するデジモンを選んでください（' + (_done + 1) + '/' + n + '枚目）');
           showTargetSelection(edRowSide, cands, null, uiColor, (idx) => {
             if (idx === null || idx === undefined) { _finish(); return; }
@@ -3725,7 +3737,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       // AIは自動選択、プレイヤーは対象選択UI
       if (effectiveSide === 'ai') {
         // オンラインの相手が選んだときと同じく「相手が対象を選択中…」を出してから（AI対戦の CPU）
-        _cpuSelectPause(ctx, ctx._forceTargetIdx == null && evoTargets.length > 1, () => discardFromTarget(edArea[ctx._forceTargetIdx ?? evoTargets[0]], (didDiscard) => {
+        _cpuSelectPause(ctx, ctx._forceTargetIdx == null && evoTargets.length > 1, () => discardFromTarget(edArea[ctx._forceTargetIdx ?? (edOwner === opponent ? _cpuImmLast(evoTargets, (x) => edArea[x], ctx) : evoTargets)[0]], (didDiscard) => {
           afterDiscard(didDiscard, callback);
         }));
         break;
@@ -4037,9 +4049,9 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const smTarget = defaultTarget || { code: 'target_opponent', count: 1 };
       const applySM = (tgt, idx) => {
         if (!tgt) return;
-        addBuffDirect(tgt, 'security_attack_minus', smVal, smDur, ctx);
+        const _smAdded = addBuffDirect(tgt, 'security_attack_minus', smVal, smDur, ctx);
         console.log('[grant-SA-]', tgt.name, 'val=' + smVal, 'dur=' + smDur, 'appliedSide=' + ctx.side, 'isPlayerTurn=' + ctx.bs.isPlayerTurn, 'buffs after:', JSON.stringify(tgt.buffs));
-        ctx.addLog('⚔ 「' + tgt.name + '」にSアタック-' + smVal + '（' + smDur + '）');
+        if (_smAdded !== false) ctx.addLog('⚔ 「' + tgt.name + '」にSアタック-' + smVal + '（' + smDur + '）');
         // オンライン: 相手側に buff を反映（state_sync は oppBattleArea を上書きしないため
         // 個別に fx_remoteBuff を送信する。ctx.side === 'player' の時だけ送信）
         if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && idx != null && window._onlineSendCommand) {
@@ -4131,13 +4143,16 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (c.suspended || c.cantRest) return false;
           if (_rbConds.length > 0 && !checkConditions(_rbConds, c, ctx.bs, isOwn ? ctx.side : _rbOppTag)) return false;
           if (_rbFilter && !cardMatchesFilter(c, _rbFilter, ctx.bs, ctx.side, ctx.card)) return false;
-          if (!isOwn && hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return false;
+          if (!isOwn && _immuneExcluded(c, ctx)) return false;
           return true;
         } });
         if (_rbCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, () => callback(false)); break; }
         const _rbN = (defaultTarget && defaultTarget.count) || action.value || 1;
         _pickSideTargets(_rbCands, _rbN, ctx, effectiveSide, false, '🎯 レストさせる対象を選んでください', (picked) => {
           if (!picked || picked.length === 0) { ctx.renderAll(); callback(false); return; }
+          if (ctx.bs) ctx.bs._lastPickedCard = picked[0].card;
+          picked = picked.filter(e => e.own || !_immuneHit(e.card, ctx)); // 効果を受けないカードは選んでもレストしない
+          if (picked.length === 0) { ctx.renderAll(); callback(); return; }
           let _anyOpp = false;
           picked.forEach(e => {
             e.card.suspended = true;
@@ -4197,7 +4212,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if(!_rc || _rc.suspended || _rc.cantRest) continue;
         if(_restConds.length > 0 && !checkConditions(_restConds, _rc, ctx.bs, _restCondTag)) continue;
         if (defaultTarget && defaultTarget.filter && !cardMatchesFilter(_rc, defaultTarget.filter)) continue;
-        if (hasActiveImmuneEffects(_rc, ctx.side, _effectSourceTypeOf(ctx))) continue;
+        if (_immuneExcluded(_rc, ctx, restTarget.code === 'target_all_opponent')) continue;
         restTargets.push(i);
       }
       // テイマーも対象に含む（デジモン/テイマー）・複数体指定は、下の専用処理で候補を数える（ここでデジモンだけ数えて
@@ -4245,24 +4260,27 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const _restCount = (defaultTarget && defaultTarget.count) || 1;
       if (_restWantsTamer || _restCount > 1) {
         const _rmCands = [];
+        const _rmAll = /:all$/.test(String(action._stepTarget || ''));
         (opponent.battleArea || []).forEach(c => {
           if (!c || c.suspended || c.cantRest) return;
           if (_restConds.length > 0 && !checkConditions(_restConds, c, ctx.bs, _restCondTag)) return;
           if (defaultTarget && defaultTarget.filter && !cardMatchesFilter(c, defaultTarget.filter, ctx.bs, ctx.side, ctx.card)) return;
-          if (hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return;
+          if (_immuneExcluded(c, ctx, _rmAll)) return;
           _rmCands.push(c);
         });
         if (_restWantsTamer) {
           (opponent.tamerArea || []).forEach(c => {
             if (!c || c.suspended || c.cantRest) return;
             if (defaultTarget && defaultTarget.filter && !cardMatchesFilter(c, defaultTarget.filter, ctx.bs, ctx.side, ctx.card)) return;
-            if (hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return;
+            if (_immuneExcluded(c, ctx, _rmAll)) return;
             _rmCands.push(c);
           });
         }
         if (_rmCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
         const _rmN = Math.min(_restCount, _rmCands.length);
-        const _rmApply = (list) => {
+        const _rmApply = (list0) => {
+          const list = list0.filter(c => !_immuneHit(c, ctx)); // 効果を受けないカードは選んでもレストしない
+          if (list0.length > 0 && list.length === 0) { ctx.renderAll(); callback(); return; }
           list.forEach(c => {
             c.suspended = true;
             ctx.addLog('💤 「' + c.name + '」をレスト');
@@ -4277,7 +4295,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           ctx.renderAll();
           finishWithTrigger(list);
         };
-        if (effectiveSide === 'ai') { _rmApply(_rmCands.slice(0, _rmN)); break; }
+        if (effectiveSide === 'ai') { _rmApply(_cpuImmLast(_rmCands, null, ctx).slice(0, _rmN)); break; }
         showCardListPicker(_rmCands, _rmN, '🎯 レストさせる対象を選んでください', (picked) => {
           _rmApply(picked || []);
         });
@@ -4288,6 +4306,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         // オンラインの相手が選んだときと同じく「相手が対象を選択中…」→ 結果の表示（AI対戦の CPU）
         _cpuSelectPause(ctx, ctx._forceTargetIdx == null && restTargets.length > 1, () => {
           if (_cpuHeadless(ctx)) sendEffectResult(opponent.battleArea[ri], 'rest', ctx);
+          if (_immuneHit(opponent.battleArea[ri], ctx)) { ctx.renderAll(); callback(); return; }
           opponent.battleArea[ri].suspended = true;
           ctx.addLog('💤 「' + opponent.battleArea[ri].name + '」をレスト');
           syncRest(ri);
@@ -4300,6 +4319,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       showTargetSelection(opponentRowSide, restTargets, null, restColor, (selectedIdx) => {
         if(selectedIdx !== null) {
           sendEffectResult(opponent.battleArea[selectedIdx], 'rest', ctx);
+          if (_immuneHit(opponent.battleArea[selectedIdx], ctx)) { ctx.renderAll(); callback(); return; }
           opponent.battleArea[selectedIdx].suspended = true;
           ctx.addLog('💤 「' + opponent.battleArea[selectedIdx].name + '」をレスト');
           syncRest(selectedIdx);
@@ -5154,6 +5174,7 @@ function _returnOwnFieldCardToDeck(owner, card, toTop, ctx, done) {
 function _doDestroyTamer(targetSide, tamerIdx, ctx, callback) {
   const destroyed = (targetSide.tamerArea || [])[tamerIdx];
   if (!destroyed) { callback && callback(); return; }
+  if (_immuneHit(destroyed, ctx)) { callback && callback(); return; }
   if (destroyed.buffs && destroyed.buffs.some((b) => b.type === 'keyword_prevent_destroy' || b.type === 'keyword_prevent_nonbattle_destroy')) {
     ctx.addLog && ctx.addLog('🛡 「' + destroyed.name + '」は消滅しない！');
     callback && callback();
@@ -5329,7 +5350,7 @@ if (typeof window !== 'undefined') window._cpuTargetUseless = (target, srcCard, 
 };
 function _cpuOrder(idxs, area, mode, opt) {
   const r = _cpuOrderBase(idxs, area, mode, opt);
-  if (!_cpuMidActive() || mode === 'buff' || !Array.isArray(r) || r.length < 2) return r;
+  if (mode === 'buff' || !Array.isArray(r) || r.length < 2) return r;
   const bsN = typeof window !== 'undefined' ? window._lastBattleState : null;
   if (!bsN || !bsN.player || area !== bsN.player.battleArea) return r;
   const ctx = _curEffectCtx;
@@ -5526,7 +5547,7 @@ function _pickSideTargets(cands, n, ctx, effSide, preferOwn, title, cb0, upTo) {
     const sorted = cands.slice().sort((a, b) => (a.own === b.own)
       ? ((_mid && !a.own) ? (_cpuStrength(b.card) - _cpuStrength(a.card)) : 0)
       : ((a.own === !!preferOwn) ? -1 : 1));
-    cb(sorted.slice(0, want));
+    cb(_cpuImmLast(sorted, (e) => (e && !e.own ? e.card : null), ctx).slice(0, want));
     return;
   }
   const _boardPick = cands.every(e => _boardEnc(e) !== -1) && typeof document !== 'undefined' && document.getElementById('pl-battle-row');
@@ -5796,6 +5817,7 @@ function _doBounceTamer(targetSide, tamer, ctx, callback) {
   const finish = () => { try { callback && callback(); } catch (_) {} };
   const ta = targetSide.tamerArea || [];
   if (!tamer || ta.indexOf(tamer) === -1) { finish(); return; }
+  if (_immuneHit(tamer, ctx)) { finish(); return; }
   const targetSideName = (ctx.bs && targetSide === ctx.bs.player) ? 'player' : 'ai';
   const ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge,
     _cause: { type: 'effect', causerSide: ctx.side, causerCard: ctx.card } }; // 離れる原因（【守護】「相手の効果で」等）
@@ -5833,6 +5855,7 @@ function _resetLeftFieldCard(c) {
   c.dp = c.baseDp;
   c._permEffects = {};
   c._grantedRecipes = [];
+  delete c._dormantBuffs; delete c._dormantGrants;
   delete c._evoGrantedKeywords; delete c._grantedKw;
   c.suspended = false;
   c.cantAttack = false; c.cantBlock = false; c.cantEvolve = false; c.cantRest = false; c.cantBeActive = false;
@@ -5844,6 +5867,7 @@ function doBounce(targetSide, slotIdx, ctx, callback) {
   const finish = () => { try { callback && callback(); } catch (_) {} };
   const bounced = targetSide.battleArea[slotIdx];
   if (!bounced) { finish(); return; }
+  if (_immuneHit(bounced, ctx)) { finish(); return; }
   const targetSideName = (ctx.bs && targetSide === ctx.bs.player) ? 'player' : 'ai';
   const ctxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge,
     _cause: { type: 'effect', causerSide: ctx.side, causerCard: ctx.card } }; // 離れる原因（【守護】「相手の効果で」等）
@@ -9517,7 +9541,7 @@ function _deckOpenAuto(opened, step, ctx, callback) {
         if (_slot < 0) { left.push(c); nextSel(); return; }
         const _evolved = Object.assign({}, c, {
           suspended: _base.suspended, summonedThisTurn: _base.summonedThisTurn,
-          buffs: _base.buffs || [], dpModifier: _base.dpModifier || 0, _grantedRecipes: _base._grantedRecipes,
+          buffs: _base.buffs || [], dpModifier: _base.dpModifier || 0, _grantedRecipes: _base._grantedRecipes, _dormantBuffs: _base._dormantBuffs, _dormantGrants: _base._dormantGrants,
           stack: [_base].concat(_base.stack || []),
         });
         _evolved.baseDp = parseInt(c.dp) || parseInt(c.baseDp) || 0;
@@ -9933,7 +9957,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
             const _evolved = Object.assign({}, entry.card, {
               suspended: _base.suspended,
               summonedThisTurn: _base.summonedThisTurn,
-              buffs: _base.buffs || [], _grantedRecipes: _base._grantedRecipes,
+              buffs: _base.buffs || [], _grantedRecipes: _base._grantedRecipes, _dormantBuffs: _base._dormantBuffs, _dormantGrants: _base._dormantGrants,
               dpModifier: _base.dpModifier || 0,
               stack: [_base].concat(_base.stack || []),
             });
@@ -10497,14 +10521,9 @@ export function showHandSelection(hand, validIndices, borderColor, callback) {
 
 function addBuff(card, type, value, ctx) {
   if (!card) return;
-  if (_isImmuneToEffect(card, ctx)) { ctx && ctx.addLog && ctx.addLog('🛡 「' + card.name + '」は効果を受けない'); return; }
-  if (!card.buffs) card.buffs = [];
+  // 付け方は addBuffDirect と同じ（効果を受けないカードには発揮待ちとして残し、false を返す）
   const block = ctx.block || {};
-  const dur = block.duration ? block.duration.code : 'dur_this_turn';
-  const _turnSide = ctx.bs ? (ctx.bs.isPlayerTurn ? 'player' : 'ai') : null;
-  card.buffs.push({ type, value, duration: dur, source: ctx.card ? ctx.card.cardNo : '',
-    _appliedSide: ctx.side || _turnSide, _appliedDuringOwnTurn: ctx.side ? (_turnSide === ctx.side) : true, _ticks: 0 });
-  recalcDp(card);
+  return addBuffDirect(card, type, value, block.duration ? block.duration.code : 'dur_this_turn', ctx);
 }
 
 function applyDpBuff(val, isPlus, target, ctx, callback) {
@@ -10842,6 +10861,7 @@ function addBuffDirect(card, type, value, duration, ctx, extra) {
   if (_immuneNow) {
     _addDormantBuff(card, _nb, ctx.side, _effectSourceTypeOf(ctx));
     ctx.addLog && ctx.addLog('🛡 「' + card.name + '」は効果を受けない（効果を受けるようになったときに、まだ期間内なら付く）');
+    if (!ctx._inApplyPerm) _noteImmuneHit(card, ctx);
     return false;
   }
   card.buffs.push(_nb);
@@ -10915,6 +10935,20 @@ function _wakeDormantBuffs(bs) {
       });
       card._dormantBuffs = still;
       try { recalcDp(card); } catch (_) {}
+    });
+  });
+  // 発揮待ちの「効果の付与」（grant_effect）も同じ
+  ['player', 'ai'].forEach((side) => {
+    [...(bs[side].battleArea || []), ...(bs[side].tamerArea || [])].forEach((card) => {
+      if (!card || !Array.isArray(card._dormantGrants) || card._dormantGrants.length === 0) return;
+      card._dormantGrants = card._dormantGrants.filter((g) => {
+        if (hasActiveImmuneEffects(card, g._immSide, g._immType)) return true;
+        delete g._immSide; delete g._immType;
+        if (!Array.isArray(card._grantedRecipes)) card._grantedRecipes = [];
+        card._grantedRecipes.push(g);
+        try { if (typeof window !== 'undefined' && window._addLog) window._addLog('🔓 「' + card.name + '」が効果を受けるようになったので、与えられていた効果' + (g.granterName ? '（' + g.granterName + '）' : '') + 'が付いた'); } catch (_) {}
+        return false;
+      });
     });
   });
 }
@@ -11100,14 +11134,16 @@ function _expireBuffsBody(bs, timing, ownerSide, endingSide) {
   // buffs と同じサイド判定（付与本人 g.side と endingSide の比較）
   ['player', 'ai'].forEach(side => {
     [...bs[side].battleArea, ...(bs[side].tamerArea || [])].forEach(card => {
-      if (!card || !Array.isArray(card._grantedRecipes) || card._grantedRecipes.length === 0) return;
-      card._grantedRecipes = card._grantedRecipes.filter(g => {
+      const _grantStays = (g) => {
         if (!g || g.duration !== timing) return true;
         if (timing === 'dur_this_turn') return g.side !== endingSide;
         if (timing === 'dur_next_opp_turn') return g.side === endingSide;
         if (timing === 'permanent') return false;
         return false;
-      });
+      };
+      if (card && Array.isArray(card._dormantGrants) && card._dormantGrants.length > 0) card._dormantGrants = card._dormantGrants.filter(_grantStays);
+      if (!card || !Array.isArray(card._grantedRecipes) || card._grantedRecipes.length === 0) return;
+      card._grantedRecipes = card._grantedRecipes.filter(_grantStays);
     });
   });
 
@@ -11184,6 +11220,8 @@ function _purgeOffFieldGrants(bs) {
     ['hand', 'trash', 'deck', 'security'].forEach(z => {
       (p[z] || []).forEach(c => {
         if (!c) return;
+        if (c._dormantBuffs) delete c._dormantBuffs; // 効果を受けない間に与えられていた効果（発揮待ち）も引き継がない
+        if (c._dormantGrants) delete c._dormantGrants;
         // 場を離れた直後の【消滅時】等は、離れる直前の情報（付与されていた効果）で発揮する。描き直しのたびにここで消えるので、
         // 消す前に _leftGrantedRecipes に残す（セキュリティバトルで消滅したパンプモン BT26-030 が得ていた【天昇】が、
         // 【消滅時】の処理の前の描き直しで消え、発動しなかった）。場に出直したら freshOnFieldEnter で消す
@@ -21848,7 +21886,7 @@ function _summonCardFromEffect(c, ctx, opts, done) {
   if (opts.toBreed && !player.ikusei && String(c.type || '') === 'デジモン') {
     player.ikusei = c;
     freshOnFieldEnter(c, true);
-    c.summonedThisTurn = true; c.suspended = false; c.buffs = []; c.stack = []; c._grantedRecipes = [];
+    c.summonedThisTurn = true; c.suspended = false; c.buffs = []; c.stack = []; c._grantedRecipes = []; delete c._dormantBuffs; delete c._dormantGrants;
     if (Array.isArray(opts._assemblyStack)) c.stack = opts._assemblyStack.slice();
     c._pendingDestroy = false; delete c._dp0RequestSent; delete c._destroyInProgress;
     c.dpModifier = 0; if (c.baseDp != null) c.dp = c.baseDp;
@@ -21894,7 +21932,7 @@ function _summonCardFromEffect(c, ctx, opts, done) {
   // アルゴモン(BT2-047)「レスト状態で登場できる」等、レスト状態での登場を
   // 指定できるようにする（enterSuspended）。省略時は従来通り活動状態で登場
   freshOnFieldEnter(c, true);
-  c.summonedThisTurn = true; c.suspended = !!opts.enterSuspended; c.buffs = []; c.stack = []; c._grantedRecipes = [];
+  c.summonedThisTurn = true; c.suspended = !!opts.enterSuspended; c.buffs = []; c.stack = []; c._grantedRecipes = []; delete c._dormantBuffs; delete c._dormantGrants;
   if (Array.isArray(opts._assemblyStack)) c.stack = opts._assemblyStack.slice();
   // 前に場にいたときの状態（DP0 の「消滅予定」の印・DP 修正）を持ち越さない（トラッシュから再登場したカード）
   c._pendingDestroy = false; delete c._dp0RequestSent; delete c._destroyInProgress;
@@ -22443,9 +22481,63 @@ function _applyEffectCapMods(step, ctx) {
   return out;
 }
 
-// 今処理している手順が「期間のある効果」か（効果を受けないカードも対象に選べる。公式ルール 15-15-5-3。
-// 選んでも、効果を受けない間は付かない＝発揮待ちのバフになる）。その場で終わる効果（消滅・レスト等）では従来どおり候補から外す
+// 今処理している手順で、効果を受けないカードも対象に選べるか（公式ルール 15-15-5-3「効果を受けないカードを、効果で選ぶことはできる」。
+// 12/28 に、期間のある効果だけでなくその場で終わる効果でも選べるようにした）。選んでも影響は受けない:
+//   期間のある効果 … addBuffDirect が発揮待ちのバフにする（受けるようになった時点で付く。15-15-5-2）
+//   その場で終わる効果 … かける側で _immuneHit を見て、何もせずに先へ進む
+// 下の一覧に無いアクションは、かける側の判定が無いので従来どおり候補から外す。コストで選ぶときも外す（受けないカードでは支払えない）
 let _stepAllowsImmunePick = false;
+const _IMMUNE_PICK_ACTIONS = new Set(['destroy', 'bounce', 'return_hand', 'return_deck', 'rest', 'active', 'dedigivolve',
+  'discard', 'evo_discard', 'evo_discard_top', 'evo_discard_bottom', 'evo_discard_select', 'evo_discard_all', 'trash_evo_bottom',
+  'place_on_security_top', 'select', 'select_multi',
+  'dp_minus', 'dp_plus', 'security_attack_minus', 'security_attack_plus', 'grant_keyword', 'grant_keyword_to', 'grant_effect', 'negate',
+  'not_active', 'prevent_unsuspend', 'cant_rest', 'cant_attack', 'cant_block', 'cant_attack_block', 'cant_evolve',
+  // アタックの対象に選ぶ・アタックの対象を変更するのは、効果を受けないデジモンにもできる（11-2-7-5）
+  'attack', 'redirect_attack']);
+let _immStep = null; // 今処理している手順（選んだカードがはじいたことを知らせる演出の判断用）
+const _immHits = []; // この手順で選んだが、効果を受けなかったカード（手順の最後にまとめて演出を出す）
+let _immLastFx = null; // 直前に演出を出したカード（同じカードに続けてかける手順では、演出をくり返さない）
+// カード card が今の効果を受けないなら true（ログを出し、演出を予約する）。その場で終わる効果の「かける側」で使う
+function _immuneHit(card, ctx, effectAction) {
+  if (!card || !(_isImmuneToEffect(card, ctx) || (effectAction && _isImmuneToEffect(card, ctx, effectAction)))) return false;
+  if (ctx && ctx.addLog) ctx.addLog('🛡 「' + card.name + '」は効果を受けない');
+  _noteImmuneHit(card, ctx);
+  return true;
+}
+function _noteImmuneHit(card, ctx) {
+  if (!_stepAllowsImmunePick || !_immStep || !card || !ctx || !ctx.bs) return;
+  if (/:all$/.test(String(_immStep.target || ''))) return; // 「全て」は選んでいないので演出は出さない
+  if (_immHits.some(h => h.card === card)) return;
+  _immHits.push({ card, ctx });
+}
+// 手順の処理が終わったら「効果を受けない！」の演出（両方の画面）を出してから続ける
+function _flushImmuneHits(cb) {
+  if (_immHits.length === 0) { cb(); return; }
+  const list = _immHits.splice(0);
+  let i = 0;
+  const next = () => {
+    if (i >= list.length) { cb(); return; }
+    const h = list[i++];
+    if (_immLastFx && _immLastFx.card === h.card && _immLastFx.by === h.ctx.card && Date.now() - _immLastFx.at < 800) { next(); return; }
+    const pl = h.ctx.bs.player;
+    const owner = ((pl.battleArea || []).includes(h.card) || (pl.tamerArea || []).includes(h.card)) ? 'player' : 'ai';
+    _ddDodgeFx(h.ctx, h.card, owner, { label: '効果を受けない！', sub: '選ばれても、この効果は受けない', absorb: true }, () => {
+      _immLastFx = { card: h.card, by: h.ctx.card, at: Date.now() };
+      next();
+    });
+  };
+  next();
+}
+// 候補から外すか。効果を受けないカードも選べる手順では外さない（「全て」は選ぶのではなく、受けないカードにはかからないので外す）
+function _immuneExcluded(card, ctx, all, effectAction) {
+  if (!all && _stepAllowsImmunePick) return false;
+  return _isImmuneToEffect(card, ctx) || !!(effectAction && _isImmuneToEffect(card, ctx, effectAction));
+}
+// CPU が選ぶときは、効果を受けないカードを後回しにする（ほかに選べるカードが無いときだけ選ぶ）
+function _cpuImmLast(arr, cardOf, ctx, effectAction) {
+  const imm = (x) => { const c = cardOf ? cardOf(x) : x; return _isImmuneToEffect(c, ctx) || !!(effectAction && _isImmuneToEffect(c, ctx, effectAction)); };
+  return Array.isArray(arr) && arr.some(imm) ? [...arr.filter(x => !imm(x)), ...arr.filter(imm)] : arr;
+}
 function executeRecipeStep(step, ctx, store, callback) {
   // AI対戦の CPU: 選ぶ余地のある手順は、オンラインの相手が選ぶ画面を開いたときと同じく「相手が対象を選択中…」を出してから進める。
   // この手順の中で入れ子に呼ばれる処理（コスト・形の変換等）では出さない（ctx._cpuPauseHold）
@@ -22465,8 +22557,13 @@ function executeRecipeStep(step, ctx, store, callback) {
     return;
   }
   if (step && step.action) _curStepForLabel = step;
-  _stepAllowsImmunePick = !!(step && step.duration && !_COST_STEP_SET.has(step)
-    && !/until_(battle|attack)_end/.test(String(normalizeRecipeDuration(step.duration) || step.duration)));
+  _stepAllowsImmunePick = !!(step && !_COST_STEP_SET.has(step) && (step.duration || _IMMUNE_PICK_ACTIONS.has(step.action)));
+  _immStep = step;
+  if (_stepAllowsImmunePick && !(callback && callback._immWrapped)) {
+    const _immCb = callback;
+    callback = (...a) => _flushImmuneHits(() => { _immCb && _immCb(...a); });
+    callback._immWrapped = true;
+  }
   // trigger_conditions ゲート: 発火元カードへのフィルタが NG ならステップスキップ
   if (!checkStepTriggerConditions(step, ctx)) {
     console.log('[executeRecipeStep] trigger_conditions blocked → skip step');
@@ -24818,14 +24915,15 @@ function executeRecipeStep(step, ctx, store, callback) {
         // （サイバードラモンACE LM-025 の【退化1】で、Lv.2 を進化元に持つ Lv.3 も選べていた）
         const _dvLv = c ? parseInt(c.level, 10) : NaN;
         if (c && Number.isFinite(_dvLv) && _dvLv > 0 && _dvLv <= 3) continue;
-        if (c && c.stack && c.stack.length > 0 && !(c.buffs && c.buffs.some(b => b.type === 'cant_discard')) && !_isImmuneToEffect(c, ctx) && !_isImmuneToEffect(c, ctx, 'dedigivolve')) valid.push(i);
+        if (c && c.stack && c.stack.length > 0 && !(c.buffs && c.buffs.some(b => b.type === 'cant_discard')) && !_immuneExcluded(c, ctx, /:all$/.test(tStr), 'dedigivolve')) valid.push(i);
       }
       if (valid.length === 0) {
         ctx.addLog && ctx.addLog('⚠ 進化元を持つ対象がいません');
         showEffectFailed(EFFECT_FAILED_NO_TARGET, callback);
         return;
       }
-      const applyDedigi = (idxs) => {
+      const applyDedigi = (idxs0) => {
+        const idxs = idxs0.filter(x => !_immuneHit(tgtPlayer.battleArea[x], ctx, 'dedigivolve')); // 効果を受けないデジモンは選んでも退化しない
         let i = 0;
         // 2体以上を退化させるときは、全部退化させてから1回の演出で並べて見せる（カオスドラモン EX12-060「相手のデジモン全てを【退化2】」）
         const _dgCollect = (_hitFxOn() && idxs.length >= 2) ? [] : null;
@@ -24931,7 +25029,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (/:all$/.test(tStr)) { applyDedigi(valid.slice()); break; }
       if (effectiveSide === 'ai') {
         // AI: 先頭から wantCount 件を自動選択
-        applyDedigi(valid.slice(0, wantCount));
+        applyDedigi(_cpuImmLast(valid, (x) => tgtPlayer.battleArea[x], ctx, 'dedigivolve').slice(0, wantCount));
         break;
       }
       if (isUpTo) {
@@ -25833,8 +25931,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _naDur = normalizeRecipeDuration(step.duration) || 'dur_this_turn';
         const _naApply = (list) => {
           list.forEach(c => {
-            addBuffDirect(c, 'prevent_unsuspend', 0, _naDur, ctx);
-            ctx.addLog('🔒 「' + c.name + '」は次のアクティブフェイズでアクティブにならない');
+            if (addBuffDirect(c, 'prevent_unsuspend', 0, _naDur, ctx) !== false) ctx.addLog('🔒 「' + c.name + '」は次のアクティブフェイズでアクティブにならない');
             if (_naIsOpp) _sendRemotePreventUnsuspend(ctx, opponent, c, _naDur);
           });
           ctx.renderAll();
@@ -25845,7 +25942,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _naF = (_naPool.battleArea || [])[ctx._forceTargetIdx];
           if (_naF && _naCands.includes(_naF)) { _naApply([_naF]); break; }
         }
-        if (effectiveSide === 'ai' || _naCands.length <= _naCount) { _naApply(_naCands.slice(0, _naCount)); break; }
+        if (effectiveSide === 'ai' || _naCands.length <= _naCount) { _naApply((_naIsOpp ? _cpuImmLast(_naCands, null, ctx) : _naCands).slice(0, _naCount)); break; }
         // 盤面（デジモン・テイマー）から選ぶ（以前はカード一覧から選ぶ画面だった）
         const _naEntries = _naCands.map((c) => {
           const inB = (_naPool.battleArea || []).indexOf(c);
@@ -25925,8 +26022,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (!c) return;
         // same_target（alt_actionsで同一対象に別のキーワードを続けて付与する等）用に保存
         if (ctx.bs) ctx.bs._lastPickedCard = c;
-        if (_isImmuneToEffect(c, ctx)) { ctx.addLog && ctx.addLog('🛡 「' + c.name + '」は効果を受けない'); return; }
+        const _geImm = _immuneHit(c, ctx); // 効果を受けない: 今は付かず、受けるようになった時点で付く（15-15-5-2）
         if (!c._grantedRecipes) c._grantedRecipes = [];
+        if (_geImm && !Array.isArray(c._dormantGrants)) c._dormantGrants = [];
         // 付与効果の説明文: 付与元カードの効果テキストの「」内（＝付与される効果本体）
         // のみを使う。無ければ全文。
         // デュアルカードのオプション側の効果（進化元テキストの欄）・セキュリティ効果の「」内も探す。「【〜】…」のように
@@ -25947,12 +26045,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (_gSent.length) _gQ = _gSent[0] + '。';
         }
         const _gQuoted = _gQ ? [null, _gQ] : null;
-        c._grantedRecipes.push({
+        const _gRec = {
           recipe: granted, duration: dur, side: ctx.side, kwFlag: step._grantKw || null,
           granterName: ctx.card ? ctx.card.name : '',
           granterText: _gQuoted ? _gQuoted[1] : _gFullText,
-        });
-        ctx.addLog && ctx.addLog('🎁 「' + c.name + '」に効果を付与');
+        };
+        if (_geImm) c._dormantGrants.push(Object.assign(_gRec, { _immSide: ctx.side, _immType: _effectSourceTypeOf(ctx) }));
+        else { c._grantedRecipes.push(_gRec); ctx.addLog && ctx.addLog('🎁 「' + c.name + '」に効果を付与'); }
         // 相手のカードに付けた効果は、相手の端末にも付ける（state_sync は持ち主の状態で上書きし、付けた効果を発揮するのも
         // 持ち主の端末。ベアキャットモン＆ペネトレイトブロウ BT26-057「相手のデジモン1体に『【自分のメインフェイズ開始時】
         // このデジモンでアタックする』を与える」）
@@ -25961,13 +26060,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _ti = _bi === -1 ? (opponent.tamerArea || []).indexOf(c) : -1;
           if (_bi !== -1 || _ti !== -1) {
             try {
-              window._onlineSendCommand({ type: 'fx_remoteGrantEffect', targetIdx: _bi !== -1 ? _bi : _ti, zone: _bi !== -1 ? 'battle' : 'tamer', targetName: c.name,
+              window._onlineSendCommand({ type: 'fx_remoteGrantEffect', sourceType: _effectSourceTypeOf(ctx) || undefined, targetIdx: _bi !== -1 ? _bi : _ti, zone: _bi !== -1 ? 'battle' : 'tamer', targetName: c.name,
                 recipe: granted, duration: dur, kwFlag: step._grantKw || null, granterName: ctx.card ? ctx.card.name : '', granterText: _gQuoted ? _gQuoted[1] : _gFullText });
             } catch (_) {}
           }
         }
         // キーワードの付与（【エグゼキュート】等のレシピ型キーワード）なら、キーワード付与の演出を出す
-        if (step._grantKw && window._showKeywordGrantBanner) {
+        if (!_geImm && step._grantKw && window._showKeywordGrantBanner) {
           try { window._showKeywordGrantBanner(c, _keywordJpName(step._grantKw)); } catch (_) {}
         }
       };
@@ -25988,7 +26087,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const validTargets = [];
         for (let i = 0; i < tgtPlayer.battleArea.length; i++) {
           const _geC = tgtPlayer.battleArea[i];
-          if (_geC && (!step.filter || cardMatchesFilter(_geC, step.filter)) && !_isImmuneToEffect(_geC, ctx)) validTargets.push(i);
+          if (_geC && (!step.filter || cardMatchesFilter(_geC, step.filter)) && !_immuneExcluded(_geC, ctx)) validTargets.push(i);
         }
         if (validTargets.length === 0) { showEffectFailed(null, callback); return; }
         if (effectiveSide === 'ai' || ctx._forceTargetIdx !== undefined) {
@@ -26606,14 +26705,14 @@ function executeRecipeStep(step, ctx, store, callback) {
               try { window._onlineSendCommand({ type: 'fx_remoteBuff', targetIdx: idx, targetName: tgt.name, buffType, value, duration: dur, appliedFromSender: 'player', appliedDuringOwnTurn: !!(ctx.bs && ctx.bs.isPlayerTurn) }); } catch (_) {}
             };
             if (flag === 'security_attack_minus') {
-              addBuffDirect(tgt, 'security_attack_minus', val, dur, ctx);
-              ctx.addLog('⚔ 「' + tgt.name + '」にSアタック-' + val);
-              if (window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, 'Sアタック-' + val); } catch(_) {}
+              const _kwOk = addBuffDirect(tgt, 'security_attack_minus', val, dur, ctx) !== false;
+              if (_kwOk) ctx.addLog('⚔ 「' + tgt.name + '」にSアタック-' + val);
+              if (_kwOk && window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, 'Sアタック-' + val); } catch(_) {}
               _sendOpp('security_attack_minus', val);
             } else if (flag === 'security_attack_plus') {
-              addBuffDirect(tgt, 'security_attack_plus', val, dur, ctx);
-              ctx.addLog('⚔ 「' + tgt.name + '」にSアタック+' + val);
-              if (window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, 'Sアタック+' + val); } catch(_) {}
+              const _kwOk = addBuffDirect(tgt, 'security_attack_plus', val, dur, ctx) !== false;
+              if (_kwOk) ctx.addLog('⚔ 「' + tgt.name + '」にSアタック+' + val);
+              if (_kwOk && window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, 'Sアタック+' + val); } catch(_) {}
               // オンライン: 相手画面にも buff を同期（カード左上「チェック+」表示のため）
               if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
                 window._onlineSendCommand({
@@ -26624,10 +26723,10 @@ function executeRecipeStep(step, ctx, store, callback) {
                 });
               }
             } else {
-              addBuffDirect(tgt, 'keyword_' + flag, 0, dur, ctx);
+              const _kwOk = addBuffDirect(tgt, 'keyword_' + flag, 0, dur, ctx) !== false;
               const _kwJp = _keywordJpName(flag);
-              ctx.addLog('✨ 「' + tgt.name + '」に【' + _kwJp + '】付与');
-              if (window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, _kwJp); } catch(_) {}
+              if (_kwOk) ctx.addLog('✨ 「' + tgt.name + '」に【' + _kwJp + '】付与');
+              if (_kwOk && window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, _kwJp); } catch(_) {}
               _sendOpp('keyword_' + flag, 0);
             }
           });
@@ -26641,7 +26740,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         // CPU（'ai'）の効果は CPU が選ぶ（公式ルール: 効果の持ち主が選ぶ）。先頭から選べるだけ
         if (effectiveSide === 'ai') {
-          applyAll(validIdxs.slice(0, wantCount));
+          applyAll((isOwnSelect ? validIdxs : _cpuImmLast(validIdxs, (x) => tgtPlayer2.battleArea[x], ctx)).slice(0, wantCount));
           return;
         }
         if (isUpTo) {
@@ -26695,22 +26794,25 @@ function executeRecipeStep(step, ctx, store, callback) {
       };
       targets.forEach(tgt => {
         if (flag === 'security_attack_minus') {
-          addBuffDirect(tgt, 'security_attack_minus', val, dur, ctx);
+          const _kwOk = addBuffDirect(tgt, 'security_attack_minus', val, dur, ctx) !== false;
           _sendOppAll(tgt, 'security_attack_minus', val);
+          if (!_kwOk) return;
           ctx.addLog('⚔ 「' + tgt.name + '」にSアタック-' + val);
           if (window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, 'Sアタック-' + val); } catch(_) {}
         } else if (flag === 'security_attack_plus') {
           // addBuffDirect 経由で _appliedSide / _appliedDuringOwnTurn を正しく設定
           // → expireBuffs の dur_next_own_turn 等のサイド判定が正しく動く
-          addBuffDirect(tgt, 'security_attack_plus', val, dur, ctx);
+          const _kwOk = addBuffDirect(tgt, 'security_attack_plus', val, dur, ctx) !== false;
           _sendOppAll(tgt, 'security_attack_plus', val);
+          if (!_kwOk) return;
           console.log('[grant_keyword_all] applied buff to', tgt.name, 'buffs.length=' + tgt.buffs.length, 'last=', tgt.buffs[tgt.buffs.length - 1]);
           ctx.addLog('⚔ 「' + tgt.name + '」にSアタック+' + val);
           if (window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, 'Sアタック+' + val); } catch(_) {}
         } else {
           // 一般キーワードバフ (blocker, piercing 等)
-          addBuffDirect(tgt, 'keyword_' + flag, 0, dur, ctx);
+          const _kwOk = addBuffDirect(tgt, 'keyword_' + flag, 0, dur, ctx) !== false;
           _sendOppAll(tgt, 'keyword_' + flag, 0);
+          if (!_kwOk) return;
           const _kwJp = _keywordJpName(flag);
           ctx.addLog('✨ 「' + tgt.name + '」に【' + _kwJp + '】付与');
           if (window._showKeywordGrantBanner) try { window._showKeywordGrantBanner(tgt, _kwJp); } catch(_) {}
@@ -26861,6 +26963,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _edOwner = _edIsOpp ? opponent : player; // 破棄した進化元は所有者のトラッシュへ
       const _discardEvoAll = (tgt) => {
         if (!tgt || !Array.isArray(tgt.stack) || tgt.stack.length === 0) return false;
+        if (_edIsOpp && _immuneHit(tgt, ctx)) return false; // 効果を受けない: 選んでも破棄されない
         if (_edIsOpp && _hasCantDiscard(tgt)) { ctx.addLog('🛡 「' + tgt.name + '」の重ねられているカードは破棄されない'); return false; }
         const _cnt = tgt.stack.length;
         const _names = tgt.stack.map(s => (s && s.name) || '???').join('、');
@@ -26921,7 +27024,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _edCandImm = [];
       (_edOwner.battleArea || []).forEach((c, i) => {
         if (!c || !Array.isArray(c.stack) || c.stack.length === 0) return;
-        if (_edIsOpp && _isImmuneToEffect(c, ctx)) { _edCandImm.push(c); return; } // 効果を受けない相手のデジモンは選べない
+        if (_edIsOpp && _immuneExcluded(c, ctx)) { _edCandImm.push(c); return; } // コストでは、効果を受けない相手のデジモンは選べない
         _edCands.push(i);
       });
       if (_edCandImm.length) _logImmuneExcluded(_edCandImm);
@@ -26932,7 +27035,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       }
       const _edRowId = _edIsOpp ? (ctx.side === 'player' ? 'ai' : 'pl') : (ctx.side === 'player' ? 'pl' : 'ai');
       if (effectiveSide === 'ai' || _edCands.length === 1) {
-        const _edDid = _discardEvoAll(_edOwner.battleArea[ctx._forceTargetIdx != null ? ctx._forceTargetIdx : _edCands[0]]);
+        const _edDid = _discardEvoAll(_edOwner.battleArea[ctx._forceTargetIdx != null ? ctx._forceTargetIdx : (_edIsOpp ? _cpuImmLast(_edCands, (x) => _edOwner.battleArea[x], ctx) : _edCands)[0]]);
         ctx.renderAll();
         _fireEvoDiscardReactIfNeeded(_edDid, callback);
         break;
@@ -28005,7 +28108,7 @@ function executeRecipeStep(step, ctx, store, callback) {
               const _psOpp = !e.own;
               const _psP = _psOpp ? opponent : player;
               const _psSideName = (ctx.bs && _psP === ctx.bs.player) ? 'player' : 'ai';
-              if (_psOpp && _isImmuneToEffect(c, ctx)) { ctx.addLog && ctx.addLog('🛡 「' + c.name + '」は効果を受けない'); _psNext(k + 1); return; }
+              if (_psOpp && _immuneHit(c, ctx)) { _psNext(k + 1); return; }
               const _prevLeaveCause = ctx.bs ? ctx.bs._leaveCause : undefined;
               if (ctx.bs) ctx.bs._leaveCause = { type: 'effect', causerSide: ctx.side, causerCard: ctx.card };
               tryCancelViaLeaveBattle(c, _psSideName, ctx.bs, _psCtxBase, (canceled) => {
@@ -28060,7 +28163,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             _psNext(0);
           };
           // both は CPU なら相手のデジモンを優先して選ぶ（_pickSideTargets の preferOwn=false）。相手の「効果を受けない」も外す
-          if (!_psBoth && (effectiveSide === 'ai' || _psEntries.length <= _psCount)) { _psMove(_psEntries.slice(0, _psCount)); break; }
+          if (!_psBoth && (effectiveSide === 'ai' || _psEntries.length <= _psCount)) { _psMove(_cpuImmLast(_psEntries, (e) => (e.own ? null : e.card), ctx).slice(0, _psCount)); break; }
           _pickSideTargets(_psEntries, _psCount, ctx, effectiveSide, _psM[1] === 'own',
             '🛡 セキュリティに置く対象を選んでください', (list) => _psMove((list || []).filter(Boolean)));
           break;
@@ -28725,8 +28828,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (step.filter && !cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card)) return false;
           return true;
         };
-        // 「デッキに戻らない」「効果を受けない」デジモン。「最も〜」の判定には数えるので、絞った後で外す
-        const _rdCan = (c) => !(c.buffs && c.buffs.some(b => b.type === 'cant_return_deck')) && !_isImmuneToEffect(c, ctx);
+        // 「デッキに戻らない」デジモン。「最も〜」の判定には数えるので、絞った後で外す（「効果を受けない」デジモンは選べる）
+        const _rdCan = (c) => !(c.buffs && c.buffs.some(b => b.type === 'cant_return_deck')) && !_immuneExcluded(c, ctx, /:all$/.test(_rdTStr));
         const _rdCands = [];
         for (let i = 0; _rdWantDigi && i < opponent.battleArea.length; i++) {
           const c = opponent.battleArea[i];
@@ -28744,7 +28847,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _rdColor = getUIColor(step.action, '#ff4444', step.frame_color);
         const _doReturnDeck = (idx, doneCb) => {
           const c = opponent.battleArea[idx];
-          if (!c) { doneCb && doneCb(); return; }
+          if (!c || _immuneHit(c, ctx)) { doneCb && doneCb(); return; }
           const _rdSideName = (ctx.bs && opponent === ctx.bs.player) ? 'player' : 'ai';
           const _rdCtxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge,
     _cause: { type: 'effect', causerSide: ctx.side, causerCard: ctx.card } }; // 離れる原因（【守護】「相手の効果で」等）
@@ -28776,7 +28879,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         // テイマーを持ち主のデッキに戻す（下のカード・リンクカードはトラッシュ。オンラインは card_removed zone:'tamer' reason:'return_deck'）
         const _rdReturnTamer = (c, doneCb) => {
           const ti = (opponent.tamerArea || []).indexOf(c);
-          if (ti === -1) { doneCb && doneCb(); return; }
+          if (ti === -1 || _immuneHit(c, ctx)) { doneCb && doneCb(); return; }
           const _rdSideName = (ctx.bs && opponent === ctx.bs.player) ? 'player' : 'ai';
           const _rdSusp = !!c.suspended;
           opponent.tamerArea.splice(ti, 1);
@@ -28853,7 +28956,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           break;
         }
         if (effectiveSide === 'ai') {
-          _doReturnDeck(ctx._forceTargetIdx ?? _rdCands[0], () => callback());
+          _doReturnDeck(ctx._forceTargetIdx ?? _cpuImmLast(_rdCands, (x) => opponent.battleArea[x], ctx)[0], () => callback());
           break;
         }
         if (_extremeOnlyOne(step.filter, _rdCands)) {
@@ -28905,7 +29008,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           && (_rdoTamer ? (!c.type || c.type === 'テイマー') : (!c.type || c.type === 'デジモン'))
           && (_rdoConds.length === 0 || checkConditions(_rdoConds, c, ctx.bs, _rdoIsOpp(c) ? _rdoOppTag : ctx.side))
           && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card))
-          && !(_rdoIsOpp(c) && (_isImmuneToEffect(c, ctx) || (c.buffs && c.buffs.some(b => b && b.type === 'cant_return_deck')))));
+          && !(_rdoIsOpp(c) && (_immuneExcluded(c, ctx) || (c.buffs && c.buffs.some(b => b && b.type === 'cant_return_deck')))));
         const _rdoFail = (msg) => {
           if (ctx.bs) ctx.bs._lastActionCount = 0;
           ctx.addLog(msg);
@@ -28952,7 +29055,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           next();
         };
         const _rdoCanSkip = _rdoIsCost || !!step.optional || _rdoUpTo;
-        if (effectiveSide === 'ai') { _rdoDo(_rdoCands.slice(0, _rdoN)); break; }
+        if (effectiveSide === 'ai') { _rdoDo(_cpuImmLast(_rdoCands, (c) => (_rdoIsOpp(c) ? c : null), ctx).slice(0, _rdoN)); break; }
         if (_rdoCands.length <= _rdoN && !_rdoCanSkip) { _rdoDo(_rdoCands.slice(0, _rdoN)); break; }
         // 場のカードは一覧ではなく盤面のカードをタップして選ぶ（_pickSideTargets。自分/相手どちらの場からも）
         const _rdoEntries = _rdoCands.map((c) => {
@@ -30154,16 +30257,16 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (_cxPF) ['target_stack', 'target_stack_position', 'target_evo_source', 'target_evo_source_position'].forEach((k) => delete _cxPF[k]);
         const _cxPCands = [...(_cxPPool.battleArea || []), ...(_cxPickM[2] ? (_cxPPool.tamerArea || []) : [])]
           .filter((c) => c && (!_cxPF || Object.keys(_cxPF).length === 0 || cardMatchesFilter(c, _cxPF, ctx.bs, ctx.side, ctx.card))
-            && (_cxPickM[1] === 'own' || !_isImmuneToEffect(c, ctx)));
+            && (_cxPickM[1] === 'own' || !_immuneExcluded(c, ctx)));
         if (_cxPCands.length === 0) { ctx.addLog('⚠ 対象がいません'); callback(); break; }
         const _cxPDur = normalizeRecipeDuration(step.duration) || 'dur_this_turn';
         const _cxPLabel = step.action === 'cant_return_hand' ? '手札に戻らない' : step.action === 'cant_return_deck' ? 'デッキに戻らない' : '破棄されない';
         const _cxPApply = (picked) => {
           const c = picked && picked[0];
           if (c) {
-            addBuffDirect(c, step.action, 0, _cxPDur, ctx);
+            const _cxPOk = addBuffDirect(c, step.action, 0, _cxPDur, ctx) !== false;
             if (ctx.bs) ctx.bs._lastPickedCard = c;
-            ctx.addLog('🛡 「' + c.name + '」は' + _cxPLabel);
+            if (_cxPOk) ctx.addLog('🛡 「' + c.name + '」は' + _cxPLabel);
           }
           ctx.renderAll();
           callback();
@@ -30274,7 +30377,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _ngLabel = _ngTriggerKey === 'on_evolve' ? '【進化時】' : _ngTriggerKey;
       const _ngApplyCard = (c) => {
         if (!c) return;
-        addBuffDirect(c, 'negate_trigger', _ngTriggerKey, _ngDur, ctx);
+        const _ngOk = addBuffDirect(c, 'negate_trigger', _ngTriggerKey, _ngDur, ctx) !== false;
         // オンラインで相手のカードなら、持ち主の端末にも付与する（state_sync は相手のカードを上書きしないため個別に送る）
         if (_ngIsOpponent && ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
           const bi = (_ngPool.battleArea || []).indexOf(c), ti = bi === -1 ? (_ngPool.tamerArea || []).indexOf(c) : -1;
@@ -30284,7 +30387,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         // same_target（alt_actions の not_active / dp_minus 等が同じ対象を使う）用に保存
         if (ctx.bs) ctx.bs._lastPickedCard = c;
-        ctx.addLog('🚫 「' + c.name + '」の' + _ngLabel + '効果は発揮しない');
+        if (_ngOk) ctx.addLog('🚫 「' + c.name + '」の' + _ngLabel + '効果は発揮しない');
       };
       const _ngDone = () => { ctx.renderAll(); callback(); };
       // 対象が決まっている（「そのデジモンの【進化時】効果は発揮しない」same_target → _forceTargetIdx）ならそのカード
@@ -30295,7 +30398,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         _ngDone();
         break;
       }
-      if (effectiveSide === 'ai' || _ngEntries.length === 1) { _ngApplyCard(_ngEntries[0].card); _ngDone(); break; }
+      if (effectiveSide === 'ai' || _ngEntries.length === 1) { _ngApplyCard((_ngIsOpponent ? _cpuImmLast(_ngEntries, (e) => e.card, ctx) : _ngEntries)[0].card); _ngDone(); break; }
       _pickSideTargets(_ngEntries, 1, ctx, effectiveSide, !_ngIsOpponent, '🚫 ' + _ngLabel + '効果を発揮しなくする対象を選んでください', (list) => {
         const e = list && list[0];
         if (e) _ngApplyCard(e.card);
@@ -30460,8 +30563,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           break;
         }
         const _boRun = (picked) => {
-          const done = (picked || []).map((e) => e.card).filter(Boolean);
-          if (done.length === 0) { callback && callback(_dIsCost ? false : undefined); return; }
+          const done = (picked || []).filter((e) => e && e.card && (e.own || !_immuneHit(e.card, ctx))).map((e) => e.card);
+          if (done.length === 0) { if (ctx.bs && !_dIsCost) { ctx.bs._lastActionCount = 0; ctx.bs._lastActionCards = []; } callback && callback(_dIsCost ? false : undefined); return; }
           const _boOppDone = [];
           done.forEach((c) => {
             const _boIsOwn = player.battleArea.includes(c) || (player.tamerArea || []).includes(c);

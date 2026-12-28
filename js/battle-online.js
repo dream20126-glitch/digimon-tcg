@@ -2051,8 +2051,17 @@ function onRemoteCommand(cmd) {
       const _gArea = cmd.zone === 'tamer' ? (bs.player.tamerArea || []) : bs.player.battleArea;
       const _gc = _gArea[cmd.targetIdx];
       if (_gc && cmd.recipe) {
+        const _gRec = { recipe: cmd.recipe, duration: cmd.duration || 'dur_this_turn', side: 'ai', kwFlag: cmd.kwFlag || null, granterName: cmd.granterName || '', granterText: cmd.granterText || '' };
+        // 効果を受けない間に与えられた効果は、今は付けず、受けるようになったときに（まだ期間内なら）付ける（公式ルール 15-15-5-2）
+        if (typeof window._isImmuneFrom === 'function' && window._isImmuneFrom(_gc, 'ai', cmd.sourceType)) {
+          if (!Array.isArray(_gc._dormantGrants)) _gc._dormantGrants = [];
+          _gc._dormantGrants.push(Object.assign(_gRec, { _immSide: 'ai', _immType: cmd.sourceType }));
+          addLog('🛡 「' + _gc.name + '」は相手の効果を受けない（効果を受けるようになったときに、まだ期間内なら付く）');
+          renderAll();
+          break;
+        }
         if (!Array.isArray(_gc._grantedRecipes)) _gc._grantedRecipes = [];
-        _gc._grantedRecipes.push({ recipe: cmd.recipe, duration: cmd.duration || 'dur_this_turn', side: 'ai', kwFlag: cmd.kwFlag || null, granterName: cmd.granterName || '', granterText: cmd.granterText || '' });
+        _gc._grantedRecipes.push(_gRec);
         addLog('🎁 相手の効果で「' + (cmd.targetName || _gc.name) + '」に効果が付与された');
         renderAll();
         sendStateSync();

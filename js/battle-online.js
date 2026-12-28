@@ -10,6 +10,7 @@ import { addLog, showScreen } from './battle-ui.js';
 import { renderAll, updateMemGauge, updatePhaseBadge, cardImg } from './battle-render.js';
 import { rtdb, ref, set, onValue, remove } from './firebase-config.js';
 import { applyBattleBuffs, removeBattleBuffs } from './battle-combat.js';
+import { hasRecipeTrigger as _hasRecipeTrigger } from './effect-engine.js';
 
 // ===== オンライン状態 =====
 let _onlineMode = false;
@@ -986,15 +987,10 @@ function onRemoteCommand(cmd) {
       // セキュリティから登場したテイマーの【登場時】効果を「所有者(自分)」の機械で発動。
       // （攻撃側ではなくカード所有者側で処理する。高石タケルの security_open 等は
       //   所有者だけがセキュリティ中身を見る非公開効果のため必須）
-      let _stHasOnPlay = false;
-      try {
-        const _r = tamer.recipe
-          ? (typeof tamer.recipe === 'string'
-              ? JSON.parse(tamer.recipe.replace(/[\x00-\x1F\x7F]\s*/g, ''))
-              : tamer.recipe)
-          : null;
-        _stHasOnPlay = !!(_r && _r.on_play);
-      } catch (_) {}
+      // 【登場時】があるかは攻撃側（battle-combat.js の _secTamerHasOnPlay）と同じ判定で見る。以前は recipe.on_play だけを
+      // 見ていて、「【自分のメインフェイズ開始時】【登場時】」のようにまとめたレシピ（on_play,on_main_phase_start。
+      // 天馬トモロウ＆沢城キョウ ST23-13 等）では発動せず、攻撃側は次のチェックの前で返事を待ち続けていた
+      const _stHasOnPlay = _hasRecipeTrigger(tamer, 'on_play');
       if (_stHasOnPlay && window._triggerEffectFn) {
         const _stCtx = { card: tamer, side: 'player', bs, addLog, renderAll: () => renderAll(), updateMemGauge: () => {} };
         const _ackSecTamerDone = () => {

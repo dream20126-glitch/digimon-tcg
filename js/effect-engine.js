@@ -5322,46 +5322,127 @@ function _cpuIsBlocker(c) {
 }
 // CPU（中・高）が相手のデジモンに効果を使うときの「効果を受けない」の扱い（公式ルール 15-15-5）:
 //  ・効果を受けないデジモンは、選んでも何も起きないので後回し（ほかに選べるデジモンがあればそちら）
-//  ・高（デジモンマスター）だけ: 相手のターンまで続く効果（相手のターン終了まで）で、効果を受けない状態がこのターンで
-//    切れるなら、相手のターンになった時点で効く（15-15-5-2）ので、ふつうの候補として選ぶ（脅威の大きい順）
-function _cpuImmuneEndsThisTurn(card) {
-  if (!card) return false;
-  try { if (_continuousImmune(card, 'ai', undefined, undefined)) return false; } catch (_) { return false; }
-  const ims = (card.buffs || []).filter(b => b && b.type === 'keyword_immune');
-  if (ims.length === 0) return false;
-  return ims.every(b => {
-    const d = String(b.duration || '');
-    if (/^dur_(this_turn|until_attack_end|until_battle_end)$/.test(d)) return true;
-    // 相手（プレイヤー）が自分のターンに付けた「相手のターン終了まで」＝ この CPU のターンの終わりまで
-    return d === 'dur_next_opp_turn' && b._appliedSide === 'player';
-  });
+//  ・高（デジモンマスター）だけ: 期間つきの効果で、期間内の先のターンに相手が効果を受けるようになるなら、そのときに効き始める
+//    （15-15-5-2）ので、ふつうの候補として選ぶ＝脅威の大きい順（12/28 ユーザー要望。_cpuWorksLater）
+// ターンは 0＝今のターン・1＝次のターン・2＝その次…で数える。
+// 期間 dur の効果（与えた側 side、与えたのが自分のターンか duringOwn）が残っている最後のターン（expireBuffs と同じ規則）
+function _durLastTurn(dur, side, duringOwn, ticks, cur) {
+  const d = String(normalizeRecipeDuration(dur) || '');
+  const other = side === 'player' ? 'ai' : 'player';
+  const at = (s) => (s === cur ? 0 : 1);
+  if (d === 'dur_until_attack_end' || d === 'dur_until_battle_end') return 0;
+  if (d === 'dur_this_turn') return side == null ? 0 : at(duringOwn === false ? other : side);
+  if (d === 'dur_next_opp_turn' || d === 'dur_next_opp_unsuspend') return at(other);
+  if (d === 'dur_next_own_turn') return at(side) + 2 * Math.max(0, (duringOwn === false ? 1 : 2) - (ticks || 0) - 1);
+  if (d === 'dur_next_own_unsuspend') return side === cur ? 2 : 1;
+  return Infinity; // 期間なし（場にいる間）・継続効果
 }
-// CPU の判断用（battle-combat.js）: 相手のデジモン target が、srcCard の効果（期間 dur）を今は受けず、選んでも無駄か。
-// 高は「相手のターンまで続く効果で、効果を受けない状態がこのターンで切れる」なら無駄ではない（15-15-5-2）
-if (typeof window !== 'undefined') window._cpuTargetUseless = (target, srcCard, dur) => {
+// 先のターンに効き始めても意味がある効果。そのターン（turn）に役に立たないもの（相手のターンの「ブロックできない」等）は数えない
+const _CPU_LATER_ACTIONS = new Set(['dp_minus', 'dp', 'security_attack_minus', 'grant_keyword', 'grant_effect', 'negate',
+  'not_active', 'prevent_unsuspend', 'cant_rest', 'cant_attack', 'cant_attack_block', 'cant_block', 'cant_evolve']);
+function _cpuUsefulOnTurn(action, turn, card) {
+  if (turn === 'player') {
+    if (action === 'cant_block') return false;
+    if (action === 'not_active' || action === 'prevent_unsuspend') return !!(card && card.suspended);
+    return true;
+  }
+  return !['cant_attack', 'security_attack_minus', 'not_active', 'prevent_unsuspend', 'cant_evolve'].includes(action);
+}
+// 相手（プレイヤー）のカード card が、t ターン後（turn のターン）にも、CPU の効果（種別 srcType）を受けないか
+function _immuneAtTurn(card, srcType, action, t, turn, bs) {
+  const cur = bs.isPlayerTurn ? 'player' : 'ai';
+  const byBuff = (card.buffs || []).some((b) => b && b.type === 'keyword_immune' && b._appliedSide
+    && (b._appliedSide !== 'ai' || (b.anySide && srcType)) && (!b.actionOnly || b.actionOnly === action)
+    && !(b.sourceType && srcType && b.sourceType !== srcType)
+    && _durLastTurn(b.duration, b._appliedSide, b._appliedDuringOwnTurn, b._ticks, cur) >= t);
+  if (byBuff) return true;
+  // 継続効果（「レスト状態の間、効果を受けない」シーヴァモンACE LM-024 等）は、そのターンの状態にして判定する:
+  // 相手のターンになればアクティブフェイズでアクティブになる（アクティブにならないデジモンはレストのまま）
+  const live = (typeof window !== 'undefined' && window._lastBattleState) || bs;
+  const keepTurn = live.isPlayerTurn, keepRest = card.suspended;
+  try {
+    live.isPlayerTurn = turn === 'player';
+    if (turn === 'player' && action !== 'not_active' && action !== 'prevent_unsuspend'
+      && !(card.buffs || []).some((b) => b && b.type === 'prevent_unsuspend')) card.suspended = false;
+    return _continuousImmune(card, 'ai', srcType, action);
+  } finally { live.isPlayerTurn = keepTurn; card.suspended = keepRest; }
+}
+// 高: 今は効果を受けない card に、この手順 st の効果が、期間内の先のターンで効き始めるか
+function _cpuWorksLater(card, ctx, st) {
+  try {
+    if (!_cpuHighActive() || !card || !st || !ctx || !ctx.bs || ctx.side !== 'ai') return false;
+    if (!st.duration || !_CPU_LATER_ACTIONS.has(st.action)) return false;
+    const cur = ctx.bs.isPlayerTurn ? 'player' : 'ai';
+    const last = Math.min(2, _durLastTurn(st.duration, 'ai', cur === 'ai', 0, cur));
+    const srcType = _effectSourceTypeOf(ctx);
+    for (let t = 1; t <= last; t++) {
+      const turn = (t % 2 === 1) ? (cur === 'player' ? 'ai' : 'player') : cur;
+      if (_cpuUsefulOnTurn(st.action, turn, card) && !_immuneAtTurn(card, srcType, st.action, t, turn, ctx.bs)) return true;
+    }
+    return false;
+  } catch (e) { console.error('[cpuWorksLater]', e); return false; }
+}
+// 発揮待ちの DP- を引いた後のDP（効果を受けるようになった時点のDP）
+function _cpuDpAfterDormant(c) {
+  const wait = (c && Array.isArray(c._dormantBuffs) ? c._dormantBuffs : []).reduce((s, b) => s + (b && b.type === 'dp_minus' ? (parseInt(b.value, 10) || 0) : 0), 0);
+  return (parseInt(c && c.dp, 10) || 0) - wait;
+}
+// 高: その手順の効果を重ねても意味がないか（発揮待ちの DP- で倒れることが決まっている・同じ状態がもう付いている／発揮待ちにある）
+const _CPU_SAME_STATE = { cant_rest: ['cant_rest'], cant_attack: ['cant_attack', 'cant_attack_block', 'cant_rest'], cant_attack_block: ['cant_attack_block', 'cant_rest'],
+  cant_block: ['cant_block', 'cant_attack_block', 'cant_rest'], cant_evolve: ['cant_evolve'], not_active: ['prevent_unsuspend'], prevent_unsuspend: ['prevent_unsuspend'] };
+function _cpuAlreadyDone(c, st) {
+  if (!c || !st) return false;
+  const wait = Array.isArray(c._dormantBuffs) ? c._dormantBuffs : [];
+  if (wait.some((b) => b && b.type === 'dp_minus') && _cpuDpAfterDormant(c) <= 0 && st.duration) return true;
+  const same = _CPU_SAME_STATE[st.action];
+  return !!same && [...(c.buffs || []), ...wait].some((b) => b && same.includes(b.type));
+}
+// 高: 今は受けない相手をあえて選ぶ理由を「AIの考え」に出す（同じターンの同じ効果・同じ対象では1回だけ）
+let _cpuLaterSaid = '';
+function _cpuSayLater(card, ctx, others) {
+  try {
+    if (!card || (ctx && ctx._forceTargetIdx != null) || typeof window === 'undefined' || typeof window._aiWhy !== 'function') return;
+    const key = [ctx.bs.turn, ctx.bs.isPlayerTurn, ctx.card && ctx.card.name, card.name, card.uid || ''].join('|');
+    if (key === _cpuLaterSaid) return;
+    _cpuLaterSaid = key;
+    const top = others.length > 0 && others.every((c) => _cpuStrength(c) <= _cpuStrength(card));
+    window._aiWhy('「' + card.name + '」を選びます ← 今は効果を受けない状態ですが、' + (ctx.bs.isPlayerTurn ? '次のターン' : 'あなたのターン') + 'になれば受けるようになり、そのときに効き始めるからです。'
+      + (top ? '一番の脅威を、先に止めておきます' : ''));
+  } catch (_) {}
+}
+// CPU の判断用（battle-combat.js）: 相手のデジモン target が、srcCard の効果（手順 st）を今は受けず、選んでも無駄か。
+// 高は、期間内の先のターンで効き始めるなら無駄ではない
+if (typeof window !== 'undefined') window._cpuTargetUseless = (target, srcCard, dur, st) => {
   try {
     const bsN = window._lastBattleState;
     if (!bsN || !target) return false;
-    if (!_isImmuneToEffect(target, { bs: bsN, side: 'ai', card: srcCard })) return false;
-    const d = String(normalizeRecipeDuration(dur) || dur || '');
-    if (window._aiLevel === 'high' && bsN.isPlayerTurn === false && d === 'dur_next_opp_turn' && _cpuImmuneEndsThisTurn(target)) return false;
-    return true;
+    const cx = { bs: bsN, side: 'ai', card: srcCard };
+    if (!_isImmuneToEffect(target, cx)) return false;
+    return !_cpuWorksLater(target, cx, st || { action: 'dp_minus', duration: dur });
   } catch (_) { return false; }
 };
 function _cpuOrder(idxs, area, mode, opt) {
   const r = _cpuOrderBase(idxs, area, mode, opt);
-  if (mode === 'buff' || !Array.isArray(r) || r.length < 2) return r;
+  if (mode === 'buff' || !Array.isArray(r) || r.length === 0) return r;
   const bsN = typeof window !== 'undefined' ? window._lastBattleState : null;
   if (!bsN || !bsN.player || area !== bsN.player.battleArea) return r;
   const ctx = _curEffectCtx;
   if (!ctx) return r;
-  const imm = (i) => { try { return _isImmuneToEffect(area[i], ctx); } catch (_) { return false; } };
-  if (!r.some(imm)) return r;
+  return _cpuSortImmune(r, (i) => area[i], ctx);
+}
+// 選ぶ順: 効く（高は、先のターンで効き始めるものも） → 効くが重ねても意味がない（高） → 効かない
+function _cpuSortImmune(list, cardOf, ctx, effectAction) {
   const st = _curStepForLabel;
-  const effDur = String((st && (normalizeRecipeDuration(st.duration) || st.duration)) || '');
-  const lastsToOppTurn = bsN.isPlayerTurn === false && effDur === 'dur_next_opp_turn';
-  const keep = (i) => typeof window !== 'undefined' && window._aiLevel === 'high' && lastsToOppTurn && _cpuImmuneEndsThisTurn(area[i]);
-  return [...r.filter(i => !imm(i) || keep(i)), ...r.filter(i => imm(i) && !keep(i))];
+  const high = _cpuHighActive() && ctx && ctx.side === 'ai';
+  const imm = (c) => { try { return _isImmuneToEffect(c, ctx) || !!(effectAction && _isImmuneToEffect(c, ctx, effectAction)); } catch (_) { return false; } };
+  const rank = new Map(list.map((x) => {
+    const c = cardOf(x);
+    const im = imm(c), later = im && high && _cpuWorksLater(c, ctx, st);
+    return [x, { im, later, n: (im && !later) ? 2 : (high && c && _cpuAlreadyDone(c, st) ? 1 : 0) }];
+  }));
+  const out = [0, 1, 2].reduce((a, n) => a.concat(list.filter((x) => rank.get(x).n === n)), []);
+  if (out.length > 0 && rank.get(out[0]).later) _cpuSayLater(cardOf(out[0]), ctx, out.slice(1).map(cardOf).filter(Boolean));
+  return out;
 }
 function _cpuOrderBase(idxs, area, mode, opt) {
   if (!_cpuMidActive() || !Array.isArray(idxs) || idxs.length < 2 || !Array.isArray(area)) return idxs;
@@ -5387,7 +5468,7 @@ function _cpuOrderBase(idxs, area, mode, opt) {
   }
   if (mode === 'dpminus') {
     const v = parseInt(opt, 10) || 0;
-    const kill = (i) => ((parseInt(at(i) && at(i).dp, 10) || 0) <= v ? 1 : 0);
+    const kill = (i) => ((_cpuHighActive() ? _cpuDpAfterDormant(at(i)) : (parseInt(at(i) && at(i).dp, 10) || 0)) <= v ? 1 : 0);
     return s.sort((a, b) => (kill(b) - kill(a)) || (str(b) - str(a)));
   }
   return s.sort((a, b) => str(b) - str(a));
@@ -5446,6 +5527,13 @@ function _cpuHasKeyword(c, kw) {
 // 1つの効果（手順）が、今使って得になるか
 function _cpuStepWorthIt(st, bs, card) {
   if (!st) return false;
+  // 相手のデジモン/テイマーにかける効果: 相手の場に、効く（高は先のターンで効き始めるものも含む）カードが1枚も無いなら意味がない
+  const _om = /^opp(?:onent)?(_card|_tamer|_digimon)?(?::(?:all|up_to_\d+|\d+))?$/.exec(String(st.target || ''));
+  if (_om && bs && bs.player && _IMMUNE_PICK_ACTIONS.has(st.action) && !/^(attack|redirect_attack)$/.test(st.action)) {
+    const pool = [...(_om[1] !== '_tamer' ? (bs.player.battleArea || []) : []), ...(_om[1] === '_card' || _om[1] === '_tamer' ? (bs.player.tamerArea || []) : [])]
+      .filter((c) => c && (!st.filter || cardMatchesFilter(c, st.filter, bs, 'ai', card)));
+    if (pool.length > 0 && typeof window !== 'undefined' && pool.every((c) => window._cpuTargetUseless(c, card, st.duration, st))) return false;
+  }
   const dur = String(normalizeRecipeDuration(st.duration) || st.duration || '');
   // 「ターン終了まで」（このターンで終わる）。アタック/バトル終了までも同じ扱い
   const thisTurnOnly = !dur || dur === 'dur_this_turn' || /until_(attack|battle)_end/.test(dur);
@@ -10918,8 +11006,10 @@ function _wakeDormantBuffs(bs) {
     [...(bs[side].battleArea || []), ...(bs[side].tamerArea || [])].forEach((card) => {
       if (!card || !Array.isArray(card._dormantBuffs) || card._dormantBuffs.length === 0) return;
       const still = [];
+      let _wokeDp = false;
       card._dormantBuffs.forEach((b) => {
         if (hasActiveImmuneEffects(card, b._immSide, b._immType)) { still.push(b); return; }
+        if (b.type === 'dp_minus') _wokeDp = true;
         delete b._immSide; delete b._immType; delete b._dormant;
         if (!Array.isArray(card.buffs)) card.buffs = [];
         card.buffs.push(b);
@@ -10935,6 +11025,14 @@ function _wakeDormantBuffs(bs) {
       });
       card._dormantBuffs = still;
       try { recalcDp(card); } catch (_) {}
+      // 発揮待ちだった DP- が付いて DP が0以下になったら、ルールで消滅する（12/28。以前は DP0 のまま場に残っていた）。
+      // オンラインの相手のデジモンは、持ち主の端末が同じ判定をして消滅させる
+      const _online = typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
+      if (_wokeDp && (parseInt(card.dp, 10) || 0) <= 0 && (bs[side].battleArea || []).includes(card) && (card.type === 'デジモン' || card.type === 'デュアル')
+        && (side === 'player' || !_online)) {
+        card._pendingDestroy = true;
+        _scheduleRuleDestroyCheck(bs);
+      }
     });
   });
   // 発揮待ちの「効果の付与」（grant_effect）も同じ
@@ -11036,6 +11134,15 @@ export function expireBuffs(bs, timing, ownerSide, endingSide) {
       });
     });
     try { _wakeDormantBuffs(bs); } catch (e) { console.error('[wakeDormantBuffs]', e); }
+    // DP+ だけが先に切れて（DP- は残って）DP が0以下になったデジモンも、ルールで消滅する（12/28。以前は DP がマイナスのまま場に
+    // 残っていた）。続けて DP- も切れて0より大きく戻ったときは、checkPendingDestroys が印を外す。オンラインの相手のデジモンは持ち主の端末が行う
+    try {
+      const _onl = typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
+      (_onl ? ['player'] : ['player', 'ai']).forEach(sd => (bs[sd].battleArea || []).forEach((c) => {
+        if (c && !c._pendingDestroy && !c._destroyInProgress && (c.type === 'デジモン' || c.type === 'デュアル') && (parseInt(c.dp, 10) || 0) <= 0
+          && Array.isArray(c.buffs) && c.buffs.some(b => b && b.type === 'dp_minus')) c._pendingDestroy = true;
+      }));
+    } catch (_) {}
     // 「バトル以外で消滅しない」が切れて、DP0 のまま残っていたデジモンがいれば消滅の判定をする（セッカモン BT27-029）
     try {
       if (['player', 'ai'].some(sd => (bs[sd].battleArea || []).some(c => c && c._pendingDestroy && (parseInt(c.dp, 10) || 0) <= 0
@@ -22533,10 +22640,23 @@ function _immuneExcluded(card, ctx, all, effectAction) {
   if (!all && _stepAllowsImmunePick) return false;
   return _isImmuneToEffect(card, ctx) || !!(effectAction && _isImmuneToEffect(card, ctx, effectAction));
 }
-// CPU が選ぶときは、効果を受けないカードを後回しにする（ほかに選べるカードが無いときだけ選ぶ）
+// CPU が選ぶときは、効果を受けないカードを後回しにする（ほかに選べるカードが無いときだけ選ぶ）。
+// 高（デジモンマスター）は相手のカードを脅威の大きい順にし、先のターンで効き始めるなら効果を受けないカードも選ぶ（_cpuSortImmune）
 function _cpuImmLast(arr, cardOf, ctx, effectAction) {
-  const imm = (x) => { const c = cardOf ? cardOf(x) : x; return _isImmuneToEffect(c, ctx) || !!(effectAction && _isImmuneToEffect(c, ctx, effectAction)); };
-  return Array.isArray(arr) && arr.some(imm) ? [...arr.filter(x => !imm(x)), ...arr.filter(imm)] : arr;
+  if (!Array.isArray(arr) || arr.length === 0) return arr;
+  const of = (x) => (cardOf ? cardOf(x) : x);
+  let list = arr;
+  if (_cpuHighActive() && ctx && ctx.side === 'ai' && ctx.bs && ctx.bs.player) {
+    const P = ctx.bs.player;
+    const isOpp = (x) => { const c = of(x); return !!c && ((P.battleArea || []).includes(c) || (P.tamerArea || []).includes(c)); };
+    const a = _curStepForLabel && _curStepForLabel.action;
+    // 「アクティブにならない」は、レストしているカードに付けてこそ意味がある
+    const first = (c) => ((a === 'not_active' || a === 'prevent_unsuspend') && c.suspended ? 1 : 0);
+    const sorted = arr.filter(isOpp).sort((x, y) => (first(of(y)) - first(of(x))) || (_cpuStrength(of(y)) - _cpuStrength(of(x))));
+    let k = 0;
+    list = arr.map((x) => (isOpp(x) ? sorted[k++] : x)); // 自分のカードの位置は変えない
+  }
+  return _cpuSortImmune(list, of, ctx, effectAction);
 }
 function executeRecipeStep(step, ctx, store, callback) {
   // AI対戦の CPU: 選ぶ余地のある手順は、オンラインの相手が選ぶ画面を開いたときと同じく「相手が対象を選択中…」を出してから進める。
@@ -26576,7 +26696,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           ctx.renderAll(); _syncStateAfterCant(); callback();
         };
         if (ctx._forceTargetIdx !== undefined && _c1Idx.includes(ctx._forceTargetIdx)) { _c1Do(ctx._forceTargetIdx); break; }
-        if (effectiveSide === 'ai') { _c1Do(_c1Idx[0]); break; }
+        if (effectiveSide === 'ai') { _c1Do(_c1Own ? _c1Idx[0] : _cpuOrder(_c1Idx, _c1Pool.battleArea, step.action === 'cant_block' ? 'rest' : 'harm')[0]); break; }
         const _c1Lbl = step.action === 'cant_attack_block' ? 'アタック・ブロック不可' : step.action === 'cant_attack' ? 'アタック不可' : step.action === 'cant_block' ? 'ブロック不可' : '進化不可';
         ctx.addLog('🎯 ' + _c1Lbl + 'にする対象を選んでください');
         showTargetSelection(_c1Own ? (ctx.side === 'player' ? 'pl' : 'ai') : (ctx.side === 'player' ? 'ai' : 'pl'), _c1Idx, null, getUIColor(step.action, '#9933ff', step.frame_color), (sel) => _c1Do(sel));
@@ -30165,7 +30285,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 候補が体数以下なら選ばずに全部、多ければ体数分を選ぶ（以前は常に1体だけだった）
       const _crN = Math.max(1, parseInt((/:(\d+)$/.exec(_crTgtStr) || [])[1], 10) || 1);
       if (effectiveSide === 'ai' || _crCands.length <= _crN) {
-        _crCands.slice(0, _crN).forEach(_crApply);
+        (effectiveSide === 'ai' && _crIsOpponent ? _cpuImmLast(_crCands, null, ctx) : _crCands).slice(0, _crN).forEach(_crApply);
         ctx.renderAll();
         callback();
         break;

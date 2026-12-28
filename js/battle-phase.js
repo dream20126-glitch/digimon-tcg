@@ -906,6 +906,7 @@ export function onEndTurn() {
     _hooks.expireBuffs('dur_next_own_turn', null, 'player');
     _hooks.expireBuffs('permanent', 'player');
     renderAll();
+    await _ruleCheckAfterExpire();
     const _toAi = () => {
       if (bs._battleAborted) return;
       bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
@@ -1117,6 +1118,7 @@ export function checkAutoTurnEnd() {
       }
       _expirePlayerTurn();
       renderAll(true);
+      await _ruleCheckAfterExpire();
       // AI対戦: 相手メモリーは超過した絶対値（AI側なので負の値）
       bs.memory = -over;
       applyTurnEndMemoryShift();
@@ -1129,6 +1131,17 @@ export function checkAutoTurnEnd() {
 }
 
 // ===== AI ターン =====
+
+// ターンの終わりに期間が切れて、DP が0以下になったデジモン（「効果を受けない」が切れて、発揮待ちだった DP- が付いた等）を、
+// 次のターンに進む前に消滅させる（オンラインは持ち主の端末が _scheduleRuleDestroyCheck で行う）
+async function _ruleCheckAfterExpire() {
+  try {
+    if (_onlineMode || typeof window._runRuleDestroyCheckNow !== 'function') return;
+    if (!['player', 'ai'].some((sd) => (bs[sd].battleArea || []).some((c) => c && c._pendingDestroy && (parseInt(c.dp, 10) || 0) <= 0))) return;
+    await new Promise((res) => window._runRuleDestroyCheckNow(res));
+    if (window._aiBattleActive && typeof window._cpuFxIdle === 'function') await new Promise((res) => window._cpuFxIdle(res));
+  } catch (e) { console.error('[ruleCheckAfterExpire]', e); }
+}
 
 export async function aiTurn() {
   // AI対戦（マスター）: あなたのターンを見て、このターンの方針を「AIの考え」に出す
@@ -1469,6 +1482,7 @@ async function endAiTurn() {
   _hooks.expireBuffs('dur_next_own_turn', null, 'ai');
   _hooks.expireBuffs('permanent', 'ai');
   renderAll();
+  await _ruleCheckAfterExpire();
 
   // チュートリアル割り込み: 相手ターン終了（自分ターン開始前）
   if (window._tutorialRunner && window._tutorialRunner.active) {

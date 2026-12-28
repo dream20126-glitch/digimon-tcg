@@ -7774,7 +7774,7 @@ function _aiMidStepTargetCount(st, srcCard) {
   const oppM = /^opp(?:onent)?(_suspended)?(?::|$)/.exec(t);
   // 相手のデジモンのうち、この効果を受けない（選んでも何も起きない）ものは数えない（公式ルール 15-15-5。高は相手のターンまで
   // 続く効果で、効果を受けない状態がこのターンで切れるなら数える）
-  const _useless = (c) => !!(srcCard && typeof window !== 'undefined' && typeof window._cpuTargetUseless === 'function' && window._cpuTargetUseless(c, srcCard, st && st.duration));
+  const _useless = (c) => !!(srcCard && typeof window !== 'undefined' && typeof window._cpuTargetUseless === 'function' && window._cpuTargetUseless(c, srcCard, st && st.duration, st));
   // 「相手のデジモン/テイマー」（opponent_card）・「相手のテイマー」（opponent_tamer）: 以前は数えておらず、相手に何もいないのに
   // 「対象を選ばない効果」として使っていた（12/10）
   const oppK = /^opp(?:onent)?_(card|tamer|digimon)(?::|$)/.exec(t);

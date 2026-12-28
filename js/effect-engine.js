@@ -1905,7 +1905,8 @@ function executeQueueEntry(entry, context, callback0) {
         if (!st) return true;
         const tcNg = Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
           && !checkStepTriggerConditions(st, _tcCtx);
-        const costNg = Array.isArray(st.cost) && st.cost.length > 0 && _costStepsInfeasible(st.cost, card, ctx.bs, actualSide);
+        const costNg = Array.isArray(st.cost) && st.cost.length > 0 && (_costStepsInfeasible(st.cost, card, ctx.bs, actualSide)
+          || _handDiscardCostShort(st.cost, _tcCtx));
         return tcNg || costNg;
       }));
     } catch (_) { _allNg = false; }
@@ -18087,6 +18088,41 @@ function _handDiscardWantCount(handLen, poolLen, spec) {
   return Math.max(0, Math.min(want, poolLen));
 }
 
+// 破棄できる手札（spec.filter と、破棄するカードの条件 spec.gate を満たすカード）
+function _handDiscardPool(owner, spec, bs, side, selfCard) {
+  return ((owner && owner.hand) || []).filter((c) => c
+    && (!spec.filter || cardMatchesFilter(c, spec.filter, bs, side, selfCard))
+    && (!spec.gate || _evalStepConditionGate(spec.gate, c, bs, side)));
+}
+// 「自分の手札から、オプションカード1枚を破棄する」等の、破棄するカードの条件（condition / when / extra_conditions /
+// condition_chain）。エディタはカードの条件を filter ではなくこちらに書く。以前は見ておらず、手札の全てのカードを破棄できた
+// （インプモンX抗体 BT12-073・リュウダモン BT27-008・ポーンチェスモン BT27-057・P-193）。
+// コストの条件は必ず破棄するカードの条件。コスト以外は「手札が7枚以上なら」等の発動の条件と区別し、カード自身の性質だけのとき
+function _handDiscardGateOf(step, isCost) {
+  if (!_stepHasCondGate(step)) return null;
+  if (isCost) return step;
+  const codes = [];
+  _collectStepCondGroups(step).forEach((g) => g.forEach((c) => codes.push(c && c.code)));
+  (Array.isArray(step.condition_chain) ? step.condition_chain : []).forEach((seg) => ((seg && seg.conditions) || []).forEach((cs) => {
+    if (cs) parseRecipeCondition(String(cs)).forEach((c) => codes.push(c && c.code));
+  }));
+  return codes.length > 0 && codes.every((c) => TARGET_FILTER_COND_CODES.has(c)) ? step : null;
+}
+// 「自分の手札から〜N枚を破棄することで」が、条件に合う手札の枚数で払えないか。同時に誘発した別の効果のドローで手札が増えることが
+// あるので、_tamerUnderCostShort と同じく、効果に進んだ時点でだけ見る（誘発の判定には使わない）
+function _handDiscardCostShort(costSteps, ctx) {
+  const me = ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai;
+  return costSteps.some((c) => {
+    if (!c || c.action !== 'discard' || (Array.isArray(c.alt_actions) && c.alt_actions.length > 0)) return false;
+    const sp = _parseDiscardTarget(c.target);
+    if (!sp || sp.zone !== 'own_hand' || sp.until != null || sp.upTo) return false;
+    const f = _srcCardFilterOf(c);
+    sp.filter = f ? resolveDpFilterMarkers(f, ctx.card, ctx.bs, ctx.side) : null;
+    sp.gate = _handDiscardGateOf(c, true);
+    return _handDiscardPool(me, sp, ctx.bs, ctx.side, ctx.card).length < (sp.all ? 1 : sp.count);
+  });
+}
+
 // handSide の手札候補 pool から want 枚を選ぶ（選ぶのは手札の持ち主）。
 //  - ai 側（CPU）: ランダム（ユーザー決定事項: CPUが自分の手札から選ぶ場面はランダム）
 //  - player 側: 任意でなく候補が want 枚以下なら選択の余地が無いため自動、それ以外は手札ピッカー
@@ -18177,7 +18213,7 @@ function _cpuHandKeepScore(c, owner, bs, pool) {
   }
   return { s, why };
 }
-function _pickHandDiscards(handSide, pool, want, optional, done, title, upTo) {
+function _pickHandDiscards(handSide, pool, want, optional, done, title, upTo, always) {
   if (want <= 0) { done([]); return; }
   if (handSide !== 'player') {
     const lvl = typeof window !== 'undefined' ? window._aiLevel : null;
@@ -18204,7 +18240,8 @@ function _pickHandDiscards(handSide, pool, want, optional, done, title, upTo) {
     done(picked);
     return;
   }
-  if (!optional && !upTo && pool.length <= want) { done(pool.slice(0, want)); return; }
+  // 選ぶ余地が無い（手札を全部破棄する等）なら自動。破棄できるカードを条件で絞ったとき（always）は、候補が1枚でも選んでもらう
+  if (!optional && !upTo && !always && pool.length <= want) { done(pool.slice(0, want)); return; }
   // 「N枚まで」は好きな枚数（1枚以上。0枚は「破棄しない」）を選べる（アンフィモン＆クリスタルフリーザー EX12-033「手札3枚までを破棄できる」で、
   // 3枚選ばないと決定できなかった）
   showHandDiscardPicker(pool.slice(), want, (picked) => done(picked && picked.length > 0 ? picked : null), { optional: optional || upTo, title, upTo: !!upTo });
@@ -18300,7 +18337,7 @@ function _runHandDiscardForSide(handSide, spec, ctx, done) {
     else onRes({ count: 0 });
     return;
   }
-  const pool = owner.hand.filter(c => c && (!spec.filter || cardMatchesFilter(c, spec.filter, bs, handSide, ctx.card)));
+  const pool = _handDiscardPool(owner, spec, bs, handSide, ctx.card);
   const want = _handDiscardWantCount(owner.hand.length, pool.length, spec);
   if (want <= 0) { done({ count: 0 }); return; }
   // 「〜できる」は効果の発動者の任意。相手に破棄させる場合は相手側に拒否の選択肢は無い
@@ -18312,7 +18349,7 @@ function _runHandDiscardForSide(handSide, spec, ctx, done) {
       if (picked.length > 0) _enqueueHandDiscardTriggers(ctx, handSide, null, picked);
       done({ count: picked.length, cards: picked.slice() });
     });
-  }, title, !!spec.upTo && handSide === ctx.side);
+  }, title, !!spec.upTo && handSide === ctx.side, !!(spec.filter || spec.gate) && !spec.all && spec.until == null);
 }
 
 // security_init（自分のセキュリティの実カードを相手へ再同期）用のシリアライズ。
@@ -20672,7 +20709,7 @@ function runWithAltActions(step, ctx, store, callback) {
         if (aRun && Array.isArray(aRun.cost) && aRun.cost.length > 0 && !aRun._costsResolved && step.action !== 'delay'
             && ctx.side === 'player' && _stepCondsPassNow(aRun, ctx)) {
           let _aNg = false;
-          try { _aNg = _costStepsInfeasible(aRun.cost, ctx.card, ctx.bs, ctx.side) || _tamerUnderCostShort(aRun.cost, ctx) || _stepNothingToDo(aRun, ctx); } catch (_) { _aNg = false; }
+          try { _aNg = _costStepsInfeasible(aRun.cost, ctx.card, ctx.bs, ctx.side) || _tamerUnderCostShort(aRun.cost, ctx) || _handDiscardCostShort(aRun.cost, ctx) || _stepNothingToDo(aRun, ctx); } catch (_) { _aNg = false; }
           if (_aNg) {
             ctx.addLog && ctx.addLog('💨 「' + (ctx.card ? ctx.card.name : '?') + '」の続きの効果は、コストを支払えないため発動しない');
             nextAlt();
@@ -30328,6 +30365,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _dFilterRaw = _srcCardFilterOf(step);
       _dSpec.filter = _dFilterRaw ? resolveDpFilterMarkers(_dFilterRaw, ctx.card, ctx.bs, ctx.side) : null;
       _dSpec.optional = !!step.optional || _dSpec.upTo;
+      if (_dSpec.zone === 'own_hand') _dSpec.gate = _handDiscardGateOf(step, _dIsCost);
       const _dOwnSide = ctx.side;
       const _dOppSide = ctx.side === 'player' ? 'ai' : 'player';
       if (_dSpec.zone === 'own_security') {
@@ -30340,7 +30378,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       }
       // コストの手札破棄は規定枚数を払えなければ不成立
       if (_dIsCost && _dSpec.zone === 'own_hand' && _dSpec.until == null && !_dSpec.upTo) {
-        const _dPoolLen = player.hand.filter(c => c && (!_dSpec.filter || cardMatchesFilter(c, _dSpec.filter, ctx.bs, _dOwnSide, ctx.card))).length;
+        const _dPoolLen = _handDiscardPool(player, _dSpec, ctx.bs, _dOwnSide, ctx.card).length;
         if (_dPoolLen < (_dSpec.all ? 1 : _dSpec.count)) { callback && callback(false); break; }
       }
       const _dSides = _dSpec.zone === 'own_hand' ? [_dOwnSide]

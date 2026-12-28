@@ -13,7 +13,7 @@ import { cardAliasHasName } from './name-alias.js';
 import { classifyCard as _aiTagsOf, buildDeckProfile as _aiBuildProfile } from './ai-brain.js';
 import { showYourTurn, showPhaseAnnounce, doDraw, showDrawEffect, aiTurn, exitBreedPhase, checkAutoTurnEnd, setPhaseHooks } from './battle-phase.js';
 import { fireOptionUsedTriggers as _fireOptionUsed, hasOwnMainEffect as _hasOwnMainEffect, mainEffectButtonState as _mainEffectButtonState, mainEffectWillDoAnything as _mainEffectWillDoAnything, cpuMainEffectWorthIt as _cpuMainEffectWorthIt } from './effect-engine.js';
-import { expireBuffs as _expireBuffs, applyPermanentEffects as _applyPermanent, triggerEffect as _triggerEffect, fireOnDestroyTriggers as _fireOnDestroy, fireOnDestroySubjectReactions as _fireOnDestroySubjectReactions, fireOnDestroySubjectReactionsSide as _fireOnDestroySubjectReactionsSide, fireOnBattleDestroyTriggers as _fireOnBattleDestroy, fireWhenBattleDestroyTriggers as _fireWhenBattleDestroy, fireWhenOppRestTriggers as _fireWhenOppRest, fireWhenRestTriggers as _fireWhenRest, collectOwnRestReactions as _collectOwnRestReactions, fireWhenOwnBlockTriggers as _fireWhenOwnBlock, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyed, hasRecipeTrigger as _hasRecipeTrigger, hasEvoStackTrigger as _hasEvoStackTrigger, whenDestroyApplies as _whenDestroyApplies, getEffectivePlayCost as _getEffectivePlayCost, getAltEvolve as _getAltEvolve, getBurstEvolve as _getBurstEvolve, filterBurstEvolveTamerCandidates as _filterBurstEvolveTamerCandidates, getAppGattaiEvolve as _getAppGattaiEvolve, checkBeforeEvolveDiscount as _checkBeforeEvolveDiscount, fireBeforeEvolveEffects as _fireBeforeEvolveEffects, checkAbsorbEvolveDiscount as _checkAbsorbEvolveDiscount, showEffectAnnounce as _showEffectAnnounce, extractTriggerSectionText as _extractTriggerSectionText, hasNoAnnounceOverride as _hasNoAnnounceOverride, evoSourceEffectLabel as _evoSourceEffectLabel, showTargetSelection as _showTargetSelection, getAssemblyOptions as _getAssemblyOptions, filterAssemblyCandidates as _filterAssemblyCandidates, showTrashCardPicker as _showTrashCardPicker, fireKeywordAttackEffects as _fireKeywordAttackEffects, tryCancelViaLeaveBattle as _tryCancelViaLeaveBattle, hasTrainingKeyword as _hasTrainingKeyword, fireWhenSecurityDecreaseTriggers as _fireWhenSecurityDecrease, fireLinkTriggers as _fireLinkTriggers, isCardInAnyZone as _isCardInAnyZone, fireWhenEvoSourceIncreaseTriggers as _fireWhenEvoSourceIncrease, checkWhenPlayDiscount as _checkWhenPlayDiscount, checkWhenOptionUseDiscount as _checkWhenOptionUseDiscount, checkCostedSummonDiscount as _checkCostedSummonDiscount, cardHasActivePassiveFlag as _cardHasActivePassiveFlag, fireWhenTargetChangedTriggers as _fireWhenTargetChanged, getStaticEvoCostReduction as _getStaticEvoCostReduction, getJogressConditions as _getJogressConditions, jogressSlotMatches as _jogressSlotMatches, hasCostRestPending as _hasCostRestPending, getAltUseColors as _getAltUseColors } from './effect-engine.js';
+import { expireBuffs as _expireBuffs, applyPermanentEffects as _applyPermanent, triggerEffect as _triggerEffect, fireOnDestroyTriggers as _fireOnDestroy, fireOnDestroySubjectReactions as _fireOnDestroySubjectReactions, fireOnDestroySubjectReactionsSide as _fireOnDestroySubjectReactionsSide, fireOnBattleDestroyTriggers as _fireOnBattleDestroy, fireWhenBattleDestroyTriggers as _fireWhenBattleDestroy, fireWhenOppRestTriggers as _fireWhenOppRest, collectOwnRestReactions as _collectOwnRestReactions, fireWhenOwnBlockTriggers as _fireWhenOwnBlock, fireWhenOwnDestroyedTriggers as _fireWhenOwnDestroyed, hasRecipeTrigger as _hasRecipeTrigger, hasEvoStackTrigger as _hasEvoStackTrigger, whenDestroyApplies as _whenDestroyApplies, getEffectivePlayCost as _getEffectivePlayCost, getAltEvolve as _getAltEvolve, getBurstEvolve as _getBurstEvolve, filterBurstEvolveTamerCandidates as _filterBurstEvolveTamerCandidates, getAppGattaiEvolve as _getAppGattaiEvolve, checkBeforeEvolveDiscount as _checkBeforeEvolveDiscount, fireBeforeEvolveEffects as _fireBeforeEvolveEffects, checkAbsorbEvolveDiscount as _checkAbsorbEvolveDiscount, showEffectAnnounce as _showEffectAnnounce, extractTriggerSectionText as _extractTriggerSectionText, hasNoAnnounceOverride as _hasNoAnnounceOverride, evoSourceEffectLabel as _evoSourceEffectLabel, showTargetSelection as _showTargetSelection, getAssemblyOptions as _getAssemblyOptions, filterAssemblyCandidates as _filterAssemblyCandidates, showTrashCardPicker as _showTrashCardPicker, fireKeywordAttackEffects as _fireKeywordAttackEffects, tryCancelViaLeaveBattle as _tryCancelViaLeaveBattle, hasTrainingKeyword as _hasTrainingKeyword, fireWhenSecurityDecreaseTriggers as _fireWhenSecurityDecrease, fireLinkTriggers as _fireLinkTriggers, isCardInAnyZone as _isCardInAnyZone, fireWhenEvoSourceIncreaseTriggers as _fireWhenEvoSourceIncrease, checkWhenPlayDiscount as _checkWhenPlayDiscount, checkWhenOptionUseDiscount as _checkWhenOptionUseDiscount, checkCostedSummonDiscount as _checkCostedSummonDiscount, cardHasActivePassiveFlag as _cardHasActivePassiveFlag, fireWhenTargetChangedTriggers as _fireWhenTargetChanged, getStaticEvoCostReduction as _getStaticEvoCostReduction, getJogressConditions as _getJogressConditions, jogressSlotMatches as _jogressSlotMatches, hasCostRestPending as _hasCostRestPending, getAltUseColors as _getAltUseColors } from './effect-engine.js';
 
 // ===== 戦闘フック =====
 // 効果エンジンとの連携。Phase後半で差し替え可能
@@ -90,17 +90,20 @@ function _fireAttackRestThen(side, card, cb) {
     const entries = _collectOwnRestReactions(side, card, bs, { bs, addLog, renderAll, updateMemGauge });
     bs._attackRestExtras = entries.length > 0 ? { card, entries } : null;
   } catch (e) { console.error('[attackRest]', e); bs._attackRestExtras = null; }
-  fireOppRestThen(side, cb);
+  const next = () => _fireComboRestThen(side, card, cb);
+  try { _fireWhenOppRest(side, bs, { bs, addLog, renderAll, updateMemGauge }, next, [card], { oppositeOnly: true }); }
+  catch (e) { console.error('[attackRest/opp]', e); next(); }
+}
+// 【連携】でアタックと一緒にレストさせたデジモン（CPU。_tryCombo が記録する）の「レストしたとき」
+function _fireComboRestThen(side, card, cb) {
+  const combo = bs._comboRestedCard;
+  bs._comboRestedCard = null;
+  if (combo) fireOppRestThen(side, cb, combo); else cb && cb();
 }
 function fireOppRestThen(restedOwnerSide, cb, restedCard) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
-  const own = () => {
-    if (!restedCard) { cb && cb(); return; }
-    try { _fireWhenRest(restedOwnerSide, restedCard, bs, ctxBase, () => cb && cb()); }
-    catch (e) { console.error('[fireOppRestThen/own]', e); cb && cb(); }
-  };
-  try { _fireWhenOppRest(restedOwnerSide, bs, ctxBase, own); }
-  catch (e) { console.error('[fireOppRestThen]', restedOwnerSide, e); own(); }
+  try { _fireWhenOppRest(restedOwnerSide, bs, ctxBase, () => cb && cb(), restedCard ? [restedCard] : null); }
+  catch (e) { console.error('[fireOppRestThen]', restedOwnerSide, e); cb && cb(); }
 }
 
 // ブロック専用: blocker のオーナー側のテイマー/デジモンを反応させる
@@ -114,8 +117,9 @@ function fireOwnBlockThen(blockOwnerSide, cb) {
 // 最後に「アタックの対象が変更されたとき」(when_target_changed) を発火する
 // （公式ルール 12-1-1: ブロックは≪ブロッカー≫を持つデジモンがアタックの対象をそのデジモンに
 // 変更するルール。ウルヴァモン BT26-053 / ベアキャットモン BT26-057 等）
-function fireBlockReactionThen(blockerSide, cb) {
-  fireOppRestThen(blockerSide, () => fireOwnBlockThen(blockerSide, () => fireTargetChangedThen(blockerSide === 'player' ? 'ai' : 'player', cb)));
+// blocker: ブロックしてレストしたデジモン（ブロックした側の「デジモンがレストしたとき」天馬トモロウ BT25-090 等も発火する）
+function fireBlockReactionThen(blockerSide, blocker, cb) {
+  fireOppRestThen(blockerSide, () => fireOwnBlockThen(blockerSide, () => fireTargetChangedThen(blockerSide === 'player' ? 'ai' : 'player', cb)), blocker);
 }
 function fireTargetChangedThen(attackerSide, cb) {
   const ctxBase = { bs, addLog, renderAll, updateMemGauge };
@@ -1004,6 +1008,7 @@ function _tryCombo(atk, ownerSidePlayer, target) {
     target = others[0];
   }
   target.suspended = true;
+  if (ownerSidePlayer === bs.ai) bs._comboRestedCard = target; // CPU: アタックのレストと一緒に「レストしたとき」を発火する（_fireAttackRestThen）
   var addedDp = parseInt(target.dp) || 0;
   if (!atk.buffs) atk.buffs = [];
   atk.buffs.push({ type: 'dp_plus', value: addedDp, duration: 'dur_until_attack_end', source: 'combo' });
@@ -1103,7 +1108,7 @@ function _askCombo(atk, done) {
       if (tgt) _tryCombo(atk, bs.player, tgt);
       renderAll();
       if (_onlineMode && typeof window._onlineSendStateSync === 'function') { try { window._onlineSendStateSync(); } catch (_) {} }
-      finish();
+      if (tgt) fireOppRestThen('player', finish, tgt); else finish();
     };
     if (cands.length === 1) { pick(cands[0]); return; }
     _showTargetSelection('pl', cands, null, '#00ff88', (idx) => {
@@ -3175,7 +3180,8 @@ function _doHandJogress(card, base, pairs) {
 // 上から1枚をこのデジモンの進化元の下に裏向きで置く。この効果は育成エリアでも発揮できる」
 // レシピ非依存のハードコード実装（passive の training フラグのみで判定・発動）。
 // card はバトルエリア/育成エリアどちらのカード参照でもよい（呼び出し側が対象を渡す）
-export function doTrainingEffect(card, side) {
+// after（省略可）: レストしたとき・進化元が増えたときの効果まで全て終わったら呼ぶ（CPU が次の行動に進む前に待つため）
+export function doTrainingEffect(card, side, after) {
   if (!card) return false;
   if (!_hasTrainingKeyword(card)) return false;
   if (card.suspended || card.cantRest) return false;
@@ -3195,11 +3201,14 @@ export function doTrainingEffect(card, side) {
   // バトルエリアのデジモンなら「進化元にカードが（効果で）置かれたとき」を発火
   // （トレーマニュアル BT26-099「自分のデジモンの進化元に裏向きのカードが置かれたとき」等）
   const _afterMove = () => {
-    if ((p.battleArea || []).includes(card)) {
+    const end = () => { renderAll(); after && after(); };
+    if (!(p.battleArea || []).includes(card)) { after && after(); return; }
+    // 【トレーニング】のコストでレストした →「デジモンがレストしたとき」（お互いの側）
+    fireOppRestThen(side, () => {
       try {
-        _fireWhenEvoSourceIncrease(card, side, bs, { bs, addLog, renderAll, updateMemGauge }, () => renderAll(), [top], { type: 'effect', causerSide: side, causerCard: card });
-      } catch (e) { console.error('[doTrainingEffect] evo source increase trigger', e); }
-    }
+        _fireWhenEvoSourceIncrease(card, side, bs, { bs, addLog, renderAll, updateMemGauge }, end, [top], { type: 'effect', causerSide: side, causerCard: card });
+      } catch (e) { console.error('[doTrainingEffect] evo source increase trigger', e); end(); }
+    }, card);
   };
   // デッキ→進化元の移動演出（自分の画面は表向き、相手の画面は裏向き）
   if (typeof window !== 'undefined' && typeof window._fxMoveSyncSide === 'function') {
@@ -3645,7 +3654,7 @@ function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx, onNoBlock) {
       blocker.suspended = true; _markRuleRest(blocker);
       addLog('🛡 相手の「' + blocker.name + '」でブロック！');
       renderAll();
-      fireBlockReactionThen('ai', () => {
+      fireBlockReactionThen('ai', blocker, () => {
         afterBlockedEffect(atk, atkSlotIdx, 'player', () => { resolveBattle(atk, atkSlotIdx, blocker, bi, 'ai'); });
       });
     };
@@ -3689,7 +3698,7 @@ function _aiBattleTryBlock(atk, atkSlotIdx, targetIdx, onNoBlock) {
   addLog('🛡 [AI] 「' + blocker.name + '」でブロック！');
   renderAll();
   // AI 側のブロッカーがレストした → プレイヤー側の when_opp_rest + AI 側の when_own_block 発火
-  fireBlockReactionThen('ai', () => {
+  fireBlockReactionThen('ai', blocker, () => {
     afterBlockedEffect(atk, atkSlotIdx, 'player', () => {
       resolveBattle(atk, atkSlotIdx, blocker, blockerIdx, 'ai');
     });
@@ -3837,8 +3846,10 @@ function _sendBlockedEffectDone(atk, idx) {
 // 防御側から「いまのDPは？」と聞かれたとき（防御側の効果でこちらのDPが変わった後）の返事
 if (typeof window !== 'undefined') window._blockAtkNow = () => _blockAtkNow(_blockAtkRef);
 if (typeof window !== 'undefined') window._isSameDigimon = (a, b) => _isSameDigimon(a, b);
-function _onlineBlockedThen(atk, atkSlotIdx, cb) {
+function _onlineBlockedThen(atk, atkSlotIdx, cb, resp) {
   _beginAttackResolution();
+  // ブロックした相手のデジモン（相手の側の「デジモンがレストしたとき」天馬トモロウ BT25-090 等も発火する）
+  const _blk = (resp && resp.blockerIdx != null) ? ((bs.ai.battleArea || [])[resp.blockerIdx] || null) : null;
   const go = () => afterBlockedEffect(atk, atkSlotIdx, 'player', cb);
   const tc = () => {
     if (typeof window._fireWhenTargetChangedLocal === 'function') window._fireWhenTargetChangedLocal('player', go);
@@ -3847,7 +3858,7 @@ function _onlineBlockedThen(atk, atkSlotIdx, cb) {
   // 相手のデジモンがブロックでレストした → こちら（攻撃側）の「相手のデジモンがレストしたとき」を先に発火する
   // （オフライン・AI対戦の fireBlockReactionThen と同じ順番。マメティラモン P-141 の進化元を持つラストティラノモンが
   // ブロックされても、アクティブにする効果が出なかった）
-  try { fireOppRestThen('ai', tc); } catch (e) { console.error('[_onlineBlockedThen oppRest]', e); tc(); }
+  try { fireOppRestThen('ai', tc, _blk); } catch (e) { console.error('[_onlineBlockedThen oppRest]', e); tc(); }
 }
 // noBlock: 効果でアタックの対象を変更した後（どちらの効果でも）。変更先はもう選ばれているので、相手の画面に
 // 「ブロックしますか？」を出さない（ブロックの確認は、ブロックする側が選べるときだけ出す。ユーザー決定事項。
@@ -3865,7 +3876,7 @@ function _sendAndResolveOnlineDigimonAttack(atk, atkSlotIdx, def, targetIdx, noB
           _sendBlockedEffectDone(atk, atkSlotIdx);
           renderAll();
           _afterOnlineBlockBattle(atk, atkSlotIdx);
-        });
+        }, resp);
       }
     });
   } else {
@@ -4013,7 +4024,7 @@ export function resolveAttackTarget(target, targetIdx) {
         } catch (_) {}
         renderAll();
         // AI 側のブロッカーがレストした → プレイヤー側の when_opp_rest + AI 側の when_own_block 発火
-        fireBlockReactionThen('ai', () => {
+        fireBlockReactionThen('ai', blocker, () => {
           afterAtkEffect(atk, atkSlotIdx, () => { if (_attackerLeftField(atk, atkSlotIdx)) return; atk = _evolvedAttacker(atk, atkSlotIdx);
             afterBlockedEffect(atk, atkSlotIdx, 'player', () => {
               resolveBattle(atk, atkSlotIdx, blocker, blockerIdx, 'ai');
@@ -4045,7 +4056,7 @@ export function resolveAttackTarget(target, targetIdx) {
                 _sendBlockedEffectDone(atk, atkSlotIdx);
                 renderAll();
                 _afterOnlineBlockBattle(atk, atkSlotIdx);
-              });
+              }, resp);
             }
           });
         } else { resolveSecurityCheck(atk, atkSlotIdx); }
@@ -4121,7 +4132,7 @@ export function resolveAttackTarget(target, targetIdx) {
         } catch (_) {}
         renderAll();
         // AI 側のブロッカーがレストした → プレイヤー側の when_opp_rest + AI 側の when_own_block 発火
-        fireBlockReactionThen('ai', () => {
+        fireBlockReactionThen('ai', blocker, () => {
           afterAtkEffect(atk, atkSlotIdx, () => { if (_attackerLeftField(atk, atkSlotIdx)) return; atk = _evolvedAttacker(atk, atkSlotIdx);
             // ブロックされた側 (player) の効果
             afterBlockedEffect(atk, atkSlotIdx, 'player', () => {
@@ -6813,7 +6824,7 @@ function _aiAttackPhaseBody(callback) {
   // アタック宣言による自身のレスト → プレイヤー側の when_opp_rest 誘発（ヴェノムヴァンデモン等）。
   // この誘発（効果発動ポップアップのOK待ち）が解決するまでアタック演出・バトル進行に進めない
   // レストしなかった（レストせずアタック）なら「レストしたとき」は誘発しない
-  ((_aiEffectAtkSet && _aiEffectAtkWithoutRest) ? ((s, c, f) => f()) : _fireAttackRestThen)('ai', atk, () => {
+  ((_aiEffectAtkSet && _aiEffectAtkWithoutRest) ? _fireComboRestThen : _fireAttackRestThen)('ai', atk, () => {
 
   showPhaseAnnounce('⚔ AIアタック！', '#ff4444', () => {
     const doAfterAtkEffect = (cb) => {
@@ -6871,7 +6882,7 @@ function _aiAttackPhaseBody(callback) {
         try { window._tutorialRunner.notifyEvent('block', { cardNo: blocker.cardNo, cardName: blocker.name, side: 'player' }); } catch (e) {}
       }
       renderAll();
-      fireBlockReactionThen('player', () => {
+      fireBlockReactionThen('player', blocker, () => {
         afterBlockedEffect(_evolvedAiAttacker(), atkIdx, 'ai', () => {
           resolveBattleAI(_evolvedAiAttacker(), atkIdx, blocker, blockerIdx, _endAiAttack);
         });
@@ -8133,10 +8144,9 @@ function _aiTryTraining(callback) {
     const prevPhase = bs.phase;
     bs.phase = 'main';
     let ok = false;
-    try { ok = doTrainingEffect(c, 'ai'); } catch (e) { console.error('[aiTraining]', e); } finally { bs.phase = prevPhase; }
+    try { ok = doTrainingEffect(c, 'ai', () => setTimeout(() => aiPlayAuto(callback), 600)); } catch (e) { console.error('[aiTraining]', e); } finally { bs.phase = prevPhase; }
     if (!ok) continue;
     _aiWhy('「' + c.name + '」で【トレーニング】します ← このターンはもうアタックしないので、レストさせて進化元を増やしておきます。');
-    setTimeout(() => aiPlayAuto(callback), 600);
     return true;
   }
   return false;
@@ -10266,7 +10276,7 @@ export function aiScriptAttack(attackerKey, target, onDone) {
                       try { window._tutorialRunner.notifyEvent('block', { cardNo: blocker.cardNo, cardName: blocker.name, side: 'player' }); } catch (e) {}
                     }
                     renderAll();
-                    fireBlockReactionThen('player', () => {
+                    fireBlockReactionThen('player', blocker, () => {
                       afterBlockedEffect(atk, atkIdx, 'ai', () => {
                         resolveBattleAI(atk, atkIdx, blocker, selectedIdx, () => {
                           checkPendingTurnEnd();

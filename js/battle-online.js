@@ -3202,7 +3202,7 @@ function resolveOnlineBlock(blockerIdx, cmd) {
   const _cA = _ice0 ? _ice0.a : atk.dp, _cB = _ice0 ? _ice0.b : blocker.dp;
   let atkResult = 'survived';
   if (_cA <= _cB) atkResult = _cA === _cB ? 'both_destroyed' : 'destroyed';
-  sendCommand({ type: 'block_response', blocked: true, atkIdx: cmd.atkIdx, atkResult, blockerName: blocker.name, blockerImg: cardImg(blocker), blockerDp: blocker.dp });
+  sendCommand({ type: 'block_response', blocked: true, blockerIdx, atkIdx: cmd.atkIdx, atkResult, blockerName: blocker.name, blockerImg: cardImg(blocker), blockerDp: blocker.dp });
 
   // 攻撃側の「ブロックされた時」効果完了を待ってからバトル解決
   // now: 攻撃側の端末から届いた、いまの状態 { atkGone, atkDp }（古い画面の相手なら null）

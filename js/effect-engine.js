@@ -4061,7 +4061,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           const _restedCard = ctx.card;
           ctx.renderAll();
           try {
-            fireWhenRestTriggers(ctx.side, _restedCard, ctx.bs, ctx, () => callback());
+            fireWhenOppRestTriggers(ctx.side, ctx.bs, ctx, () => callback(), [_restedCard]);
           } catch (_) { callback(); }
           break;
         }
@@ -4096,18 +4096,13 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (ctx.bs) ctx.bs._lastPickedCard = picked[0].card;
           ctx.renderAll();
           // 自分のカードのレスト → when_rest（自分側）、相手のカードのレスト → when_opp_rest（相手側）
-          const _owns = picked.filter(e => e.own);
-          let _ri = 0;
-          const _nextOwn = () => {
-            if (_ri >= _owns.length) {
-              if (_anyOpp) fireWhenOppRestTriggers(ctx.side === 'player' ? 'ai' : 'player', ctx.bs, ctx, () => callback(true), picked.filter(e => !e.own).map(e => e.card));
-              else callback(true);
-              return;
-            }
-            const c = _owns[_ri++].card;
-            try { fireWhenRestTriggers(ctx.side, c, ctx.bs, ctx, _nextOwn); } catch (_) { _nextOwn(); }
+          const _owns = picked.filter(e => e.own).map(e => e.card);
+          const _thenOpp = () => {
+            if (_anyOpp) fireWhenOppRestTriggers(ctx.side === 'player' ? 'ai' : 'player', ctx.bs, ctx, () => callback(true), picked.filter(e => !e.own).map(e => e.card));
+            else callback(true);
           };
-          _nextOwn();
+          if (_owns.length > 0) fireWhenOppRestTriggers(ctx.side, ctx.bs, ctx, _thenOpp, _owns);
+          else _thenOpp();
         });
         break;
       }
@@ -4127,15 +4122,10 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if (_rownCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
         const _rownN = Math.min(restTarget.count || 1, _rownCands.length);
         const _rownApply = (list) => {
-          let ri = 0;
-          const next = () => {
-            if (ri >= list.length) { ctx.renderAll(); callback(); return; }
-            const c = list[ri++];
-            c.suspended = true;
-            ctx.addLog('💤 「' + c.name + '」をレスト');
-            try { fireWhenRestTriggers(ctx.side, c, ctx.bs, ctx, next); } catch (_) { next(); }
-          };
-          next();
+          list.forEach((c) => { c.suspended = true; ctx.addLog('💤 「' + c.name + '」をレスト'); });
+          ctx.renderAll();
+          if (list.length === 0) { callback(); return; }
+          fireWhenOppRestTriggers(ctx.side, ctx.bs, ctx, () => { ctx.renderAll(); callback(); }, list);
         };
         if (effectiveSide === 'ai' || _rownCands.length <= _rownN) { _rownApply(_rownCands.slice(0, _rownN)); break; }
         showCardListPicker(_rownCands, _rownN, '🎯 レストさせるデジモンを選んでください', (picked) => {
@@ -16691,6 +16681,15 @@ export function fireDelegatedReactionTriggers(recipeKey, bs, ctxBase, done, cmd)
     // 相手のデジモンがアタックした（こちら視点でアタックしたのは ai 側）→ こちらのカードが反応
     return fireOnAttackOppSubjectTriggers('ai', bs, ctxBase, done, { local: true });
   }
+  if (kind === 'opp_rested') {
+    // 相手のカードがレストした（アタック・ブロック・相手自身の効果等）→ こちらの「相手の／お互いの〜がレストしたとき」（天馬トモロウ BT25-090 等）
+    const opp = bs.ai || {};
+    const cards = (Array.isArray(cmd.cards) ? cmd.cards : []).map((r) => {
+      const c = r && (r.area === 'tamer' ? (opp.tamerArea || [])[r.idx] : r.area === 'battle' ? (opp.battleArea || [])[r.idx] : null);
+      return (c && (!r.cardNo || c.cardNo === r.cardNo)) ? c : r;
+    }).filter(Boolean);
+    return fireWhenOppRestTriggers('ai', bs, ctxBase, () => _drainAfterReaction(bs, ctxBase, done), cards, { oppositeOnly: true });
+  }
   if (kind === 'rested_card') {
     // 相手の効果でこちらのカードがレストした → そのカードの側の「レストしたとき」（バステモン P-093 等）
     const me = bs.player || {};
@@ -18655,8 +18654,14 @@ function _deferReactionDuringEffect(bs, ctxBase, run, done) {
 // restedCards（省略可）: 効果でレストさせた相手のカード。渡すと、続けてそのカードの側の「レストしたとき」
 // （バステモン P-093「【お互いのターン】このデジモンがレストしたとき」等）も発火する。オンラインで相手のカードなら
 // 持ち主の端末に委譲する（kind:'rested_card'）
-export function fireWhenOppRestTriggers(restedSide, bs, ctxBase, done, restedCards) {
-  if (_deferReactionDuringEffect(bs, ctxBase, (c, d) => fireWhenOppRestTriggers(restedSide, bs, c, d, restedCards), done)) return;
+// カードがレストしたときは、どちらのカードでも（自分の効果で自分のカードをレストさせたときも）この関数を呼ぶ:
+// レストしたカードの反対側の「相手の／お互いの〜がレストしたとき」と、レストした側の「レストしたとき」の両方を発火する。
+// 以前は、自分の効果で自分のカードをレストさせたときに反対側を調べておらず、天馬トモロウ BT25-090「【お互いのターン】デジモンが
+// レストしたとき」が、相手が効果で自分のデジモンをレストさせても発動しなかった（12/28）。
+// opts.oppositeOnly: 反対側だけを発火する（レストした側は呼び出し元が別に扱う）
+export function fireWhenOppRestTriggers(restedSide, bs, ctxBase, done, restedCards, opts) {
+  if (_deferReactionDuringEffect(bs, ctxBase, (c, d) => fireWhenOppRestTriggers(restedSide, bs, c, d, restedCards, opts), done)) return;
+  const _rested = (restedCards || []).filter(Boolean);
   // reactSide（レストしたデジモンの相手側）が発動主体。_fireSidedReactionTriggers に委譲する
   // ことで、evo_source ネストされた反応（ガルルモン等と同種の構造）も自動的に拾えるようになり、
   // アナウンス/確認/close送信の定型処理も他の反応系トリガーと完全に統一される
@@ -18665,22 +18670,42 @@ export function fireWhenOppRestTriggers(restedSide, bs, ctxBase, done, restedCar
   // digimon/tamer/card）で表現できるようにする（レシピエディタ側の設計）。
   // ここでは「相手がレストしたとき」に該当する opp系/both系 の subject のみ拾う
   // （own系は fireWhenRestTriggers 側の担当のため対象外＝二重発火防止）。
-  // 注意: このパスは「具体的にどのカードがレストしたか」を特定できない呼び出し元がある
-  // （rest_chain等で複数体レストのケース）ため、型指定(opp_digimon/opp_tamer)は
-  // 判定できず、型を問わずマッチする（既知の制約。型を厳密に見たい場合は既存の
-  // 'when_opp_rest' キー + when_rest とは別カードでの運用を推奨）
+  // レストしたカードが分かっているとき（restedCards）は、種類（デジモン/テイマー）と発動の条件（trigger_conditions）を
+  // そのカードで判定する。分からない呼び出し元（restedCards 無し）は種類を問わない
+  const _typeOk = (base, c) => (/card/.test(base) ? true : /tamer/.test(base) ? c.type === 'テイマー' : c.type === 'デジモン');
+  const _cardsOk = (base, step) => _rested.length === 0 || _rested.some((c) => _typeOk(base, c)
+    && _evalTriggerConditionsArray(step.trigger_conditions, step.trigger_conditions_op, c, bs, reactSide, step.trigger_conditions_chain));
   const whenRestStepFilter = (step) => {
     if (!step) return false;
-    const subj = _resolveStepSubject(step, 'when_rest');
-    if (!subj) return false; // 未指定は対象外（'when_rest'単独キー使用時の既定=own側と衝突させないため）
-    const base = String(subj).replace(/(_evo)?_stack(_top|_bottom)?$/, '');
-    if (base === 'own' || base.indexOf('own_') === 0) return false;
-    return true;
+    const base = String(_resolveStepSubject(step, 'when_rest') || '').replace(/(_evo)?_stack(_top|_bottom)?$/, '');
+    // 相手・お互いの指定だけ（未指定・このデジモン・自分の指定は、レストした側＝fireWhenRestTriggers の担当）
+    if (!/^(opp|opponent|both)(_|$)/.test(base)) return false;
+    return _cardsOk(base, step);
   };
-  return _fireSidedReactionTriggers(reactSide, 'when_opp_rest', bs, ctxBase, () => {
-    _fireSidedReactionTriggers(reactSide, 'when_rest', bs, ctxBase,
-      () => _fireRestedCardsWhenRest(restedSide, restedCards, bs, ctxBase, done), whenRestStepFilter);
-  });
+  const oppRestStepFilter = (step) => !!step && _cardsOk(String(_resolveStepSubject(step, 'when_opp_rest') || 'opp'), step);
+  // レストした側の反対側
+  const fireOpposite = (k) => {
+    // オンラインで反対側が相手なら、相手の端末に頼む（確認の画面・効果の処理は持ち主の端末で行う）。以前は「when_rest」の分を
+    // こちらの端末の中だけで処理していて、相手のデジモンがアタックでレストしても、持ち主に確認が出なかった
+    if (reactSide === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
+      const p = bs[restedSide] || {};
+      const refs = _rested.map((c) => {
+        const bIdx = (p.battleArea || []).indexOf(c);
+        const tIdx = bIdx >= 0 ? -1 : (p.tamerArea || []).indexOf(c);
+        return { area: bIdx >= 0 ? 'battle' : tIdx >= 0 ? 'tamer' : '', idx: bIdx >= 0 ? bIdx : tIdx, cardNo: c.cardNo || '', name: c.name || '', type: c.type || '' };
+      });
+      _delegateReactionToOpponent({ recipeKey: 'when_opp_rest', kind: 'opp_rested', cards: refs }, k);
+      return;
+    }
+    _fireSidedReactionTriggers(reactSide, 'when_opp_rest', bs, ctxBase, () => {
+      _fireSidedReactionTriggers(reactSide, 'when_rest', bs, ctxBase, k, whenRestStepFilter);
+    }, oppRestStepFilter);
+  };
+  const fireRested = (k) => ((opts && opts.oppositeOnly) ? k() : _fireRestedCardsWhenRest(restedSide, _rested, bs, ctxBase, k));
+  const end = () => { try { done && done(); } catch (_) {} };
+  // ターンプレイヤーの側から先に発揮する
+  if ((restedSide === 'player') === !!bs.isPlayerTurn) fireRested(() => fireOpposite(end));
+  else fireOpposite(() => fireRested(end));
 }
 
 // 効果でレストさせられたカードそれぞれの「レストしたとき」（レストした側の反応）を順に発火する
@@ -30352,17 +30377,20 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (step.action === 'rest' && step.target === 'own_tamer:all') {
         const _tFilter = step.filter || {};
         let _newlyRested = 0;
+        const _restedTamers = [];
         (player.tamerArea || []).forEach((t) => {
           if (!t || t.suspended) return;
           if (_tFilter.color && t.color !== _tFilter.color) return;
           if (_tFilter.type && t.type !== _tFilter.type) return;
           t.suspended = true;
+          _restedTamers.push(t);
           _newlyRested++;
           ctx.addLog('💤 「' + t.name + '」をレスト');
         });
         if (ctx.bs) ctx.bs._lastRestCount = _newlyRested;
         ctx.renderAll();
-        callback();
+        if (_restedTamers.length > 0) fireWhenOppRestTriggers(ctx.side, ctx.bs, ctx, () => callback(), _restedTamers);
+        else callback();
         break;
       }
       // rest で target が opponent:all / own:all → 条件フィルタを適用して全体をレスト
@@ -30397,9 +30425,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         });
         if (!_restedAny) ctx.addLog('⚠ レスト対象がいません');
         ctx.renderAll();
-        if (!_isOwnAll && _restedAny) {
-          // 相手デジモンをレストさせた → when_opp_rest 反応を発火
-          const _restedSide = ctx.side === 'player' ? 'ai' : 'player';
+        if (_restedAny) {
+          // レストしたカードの持ち主と、その相手の両方の「レストしたとき」を発火
+          const _restedSide = _restTag;
           try { fireWhenOppRestTriggers(_restedSide, ctx.bs, ctx, () => callback(), _restedList); return; }
           catch (_) {}
         }
@@ -31694,7 +31722,7 @@ function _restSelfAsCost(card, side, bs, done) {
   if (!card || !bs) { done && done(); return; }
   card.suspended = true;
   if (_queueResolveDepth > 0 && _curEffectCtx && _curEffectCtx.bs === bs) {
-    try { fireWhenRestTriggers(side, card, bs, _curEffectCtx, done); } catch (e) { console.error('[restSelfAsCost]', e); done && done(); }
+    try { fireWhenOppRestTriggers(side, bs, _curEffectCtx, done, [card]); } catch (e) { console.error('[restSelfAsCost]', e); done && done(); }
     return;
   }
   if (!Array.isArray(bs._costRestPending)) bs._costRestPending = [];

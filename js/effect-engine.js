@@ -2781,18 +2781,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if (ctx.bs) ctx.bs._lastActionCount = 1;
         // バトル演出の黒背景（_combat-backdrop）が残っていると盤面の消滅演出が見えず、画面が真っ黒のままになる（メガドラモン
         // EX12-064【アタック終了時】）。対象の選択画面と同じく消滅させる間は隠し、終わったらバトルの演出中のときだけ戻す
-        if (_dAuto && typeof document !== 'undefined') {
-          const _dBd = document.getElementById('_combat-backdrop');
-          if (_dBd && _dBd.style.display !== 'none') {
-            _dBd.style.display = 'none';
-            console.log('[destroy auto] バトルの黒背景を隠して消滅させる');
-            const _cbOrig = callback;
-            callback = (...a) => {
-              if (typeof window !== 'undefined' && typeof window._isCombatAnimating === 'function' && window._isCombatAnimating()) _dBd.style.display = 'block';
-              _cbOrig && _cbOrig(...a);
-            };
-          }
-        }
+        if (_dAuto) callback = _hideBackdropUntil(callback);
         // doDestroy（離れなかったら演出なし）→ 消滅演出 → callback
         void card;
         // 「この効果で消滅しなかったなら」（メガドラモン EX12-064）: 実際に消滅したかで処理した数を決める
@@ -2834,9 +2823,15 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if (onlySuspended && !c.suspended) continue;
         if (_bounceConds.length > 0 && !checkConditions(_bounceConds, c, ctx.bs, _bounceCondSide)) continue;
         if (defaultTarget && defaultTarget.filter && !cardMatchesFilter(c, defaultTarget.filter, ctx.bs, ctx.side, ctx.card)) continue;
-        if (hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) continue;
-        if (c.buffs && c.buffs.some(b => b.type === 'cant_return_hand')) continue;
         bounceTargets.push(i);
+      }
+      // 「最もLvの高い相手のデジモン1体を手札に戻す」（BT27-032・BT25-029）: 候補がそろってから絞る（以前は絞っておらず、
+      // どのデジモンでも選べていた）。「効果を受けない」「手札に戻らない」デジモンも「最も〜」の判定には数え、その後で外す
+      {
+        const _bKept = applyExtremeFilterIdxs(bounceTargets, opponent.battleArea, defaultTarget && defaultTarget.filter)
+          .filter(i => !hasActiveImmuneEffects(opponent.battleArea[i], ctx.side, _effectSourceTypeOf(ctx))
+            && !(opponent.battleArea[i].buffs || []).some(b => b.type === 'cant_return_hand'));
+        bounceTargets.length = 0; bounceTargets.push(..._bKept);
       }
       if(bounceTargets.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
       const bounceColor = uiColor;
@@ -2903,6 +2898,12 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       }
       if(effectiveSide === 'ai') {
         doBounce(opponent, ctx._forceTargetIdx ?? _cpuOrder(bounceTargets, opponent.battleArea, 'harm')[0], ctx, callback);
+        break;
+      }
+      if (_extremeOnlyOne(defaultTarget && defaultTarget.filter, bounceTargets)) {
+        callback = _hideBackdropUntil(callback);
+        sendEffectResult(opponent.battleArea[bounceTargets[0]], 'bounce', ctx);
+        doBounce(opponent, bounceTargets[0], ctx, callback);
         break;
       }
       ctx.addLog('🎯 手札に戻す対象を選んでください' + (onlySuspended ? '（レスト状態のみ）' : ''));
@@ -8732,6 +8733,29 @@ function applyExtremeFilterIdxs(idxs, area, filter) {
   if (!filter || !filter.dp_extreme && !filter.cost_extreme && !filter.lv_extreme && !filter.evo_extreme) return idxs.slice();
   const keep = new Set(applyExtremeFilter(idxs.map(i => area[i]), filter));
   return idxs.filter(i => keep.has(area[i]));
+}
+
+// 「最もDPの高い〜1体」等で、当てはまるカードが1体だけなら、選ぶ余地がないので選択画面を出さずにそのカードで決める
+// （アトラタスモン＆エクリプスインパクト ST23-09「最もDPの高いレスト状態の相手のデジモン1体をデッキの下に戻す」。12/28 ユーザー指定）。
+// 2体以上並んでいるときは選ぶ。バトルのVS画面の途中は、従来どおり選択画面で選ぶ（消滅の _dAuto と同じ）
+function _extremeOnlyOne(filter, cands) {
+  if (!filter || !Array.isArray(cands) || cands.length !== 1) return false;
+  if (!(filter.dp_extreme || filter.cost_extreme || filter.lv_extreme || filter.evo_extreme)) return false;
+  const vs = typeof document !== 'undefined' ? document.getElementById('security-check-overlay') : null;
+  if (vs && vs.style.display !== 'none') return false;
+  return !(typeof window !== 'undefined' && typeof window._clashIsPending === 'function' && window._clashIsPending());
+}
+// 選択画面を出さずに処理するとき用: バトル演出の黒背景（_combat-backdrop）が残っていると盤面の演出が見えないので、処理の間だけ隠す。
+// 終わったとき（返した関数を呼んだとき）、バトルの演出中なら戻す（メガドラモン EX12-064【アタック終了時】）
+function _hideBackdropUntil(cb) {
+  const bd = typeof document !== 'undefined' ? document.getElementById('_combat-backdrop') : null;
+  if (!bd || bd.style.display === 'none') return cb;
+  bd.style.display = 'none';
+  console.log('[auto target] バトルの黒背景を隠して処理する');
+  return (...a) => {
+    if (typeof window !== 'undefined' && typeof window._isCombatAnimating === 'function' && window._isCombatAnimating()) bd.style.display = 'block';
+    cb && cb(...a);
+  };
 }
 
 // === 効果による進化の進化条件チェック ===
@@ -27530,6 +27554,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           };
           if (_psBoth || _psM[1] === 'own') _psCollect(player, false);
           if (_psBoth || _psM[1] === 'opponent') _psCollect(opponent, true);
+          // 「最もDPの低い相手のデジモン1体をセキュリティの上に置く」（ハバキリモン ST23-05）: 候補がそろってから絞る
+          // （以前は絞っておらず、どのデジモンでも選べていた）。1体だけになれば下の処理で選ばずに置く
+          if (step.filter) {
+            const _psKeep = new Set(applyExtremeFilter(_psEntries.map(e => e.card), step.filter));
+            const _psKept = _psEntries.filter(e => _psKeep.has(e.card));
+            _psEntries.length = 0; _psEntries.push(..._psKept);
+          }
           // コスト（「〜をセキュリティの上に置くことで」）で1体も置けなければ支払えなかった扱い（本体を実行しない）
           const _psIsCost = _COST_STEP_SET.has(step);
           if (_psEntries.length === 0) { console.warn('[place_on_security_top] 候補なし', step.target, step.condition); ctx.addLog && ctx.addLog('⚠ 対象がいません'); callback(_psIsCost ? false : undefined); break; }
@@ -28274,10 +28305,10 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _rdOk = (c) => {
           if (_rdConds.length > 0 && !checkConditions(_rdConds, c, ctx.bs, _rdCondSide)) return false;
           if (step.filter && !cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card)) return false;
-          if (c.buffs && c.buffs.some(b => b.type === 'cant_return_deck')) return false;
-          if (_isImmuneToEffect(c, ctx)) return false;
           return true;
         };
+        // 「デッキに戻らない」「効果を受けない」デジモン。「最も〜」の判定には数えるので、絞った後で外す
+        const _rdCan = (c) => !(c.buffs && c.buffs.some(b => b.type === 'cant_return_deck')) && !_isImmuneToEffect(c, ctx);
         const _rdCands = [];
         for (let i = 0; _rdWantDigi && i < opponent.battleArea.length; i++) {
           const c = opponent.battleArea[i];
@@ -28286,8 +28317,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           _rdCands.push(i);
         }
         // 「最もLvの低い相手のデジモン」等（filter.lv_extreme 等）は候補がそろってから絞る（イーランモン EX12-034）
-        if (step.filter) { const _rdExt = applyExtremeFilterIdxs(_rdCands, opponent.battleArea, step.filter); _rdCands.length = 0; _rdCands.push(..._rdExt); }
-        const _rdTamerCands = _rdWantTamer ? (opponent.tamerArea || []).filter((c) => _tamerSlotOk(c, step.filter, _rdKind) && _rdOk(c)) : [];
+        { const _rdExt = applyExtremeFilterIdxs(_rdCands, opponent.battleArea, step.filter).filter(i => _rdCan(opponent.battleArea[i])); _rdCands.length = 0; _rdCands.push(..._rdExt); }
+        const _rdTamerCands = _rdWantTamer ? (opponent.tamerArea || []).filter((c) => _tamerSlotOk(c, step.filter, _rdKind) && _rdOk(c) && _rdCan(c)) : [];
         if (_rdCands.length === 0 && _rdTamerCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
         const _rdTop = step.position === 'top' || step.deck_top;
         // executeRecipeStep では opponentRowSide / uiColor が未定義のため、ここで構築する
@@ -28399,6 +28430,11 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         if (effectiveSide === 'ai') {
           _doReturnDeck(ctx._forceTargetIdx ?? _rdCands[0], () => callback());
+          break;
+        }
+        if (_extremeOnlyOne(step.filter, _rdCands)) {
+          const _rdDone = _hideBackdropUntil(callback);
+          _doReturnDeck(_rdCands[0], () => _rdDone());
           break;
         }
         showTargetSelection(_rdRowId, _rdCands, null, _rdColor, (selectedIdx) => {

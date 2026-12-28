@@ -8181,7 +8181,9 @@ function _effectSourceTypeOf(ctx) {
   if (t === 'デュアル') {
     const bs = ctx.bs;
     const onField = !!(bs && ['player', 'ai'].some(sd => bs[sd] && (bs[sd].battleArea || []).includes(ctx.card)));
-    return onField ? 'digimon' : 'option';
+    // 【消滅時】はデジモン側の効果（場を離れた後に解決するが、デジモンの効果として扱う。公式ルール 4-6-5-3）
+    const _code = String((ctx.block && ctx.block.trigger && ctx.block.trigger.code) || '');
+    return (onField || /destroy/.test(_code)) ? 'digimon' : 'option';
   }
   return undefined;
 }
@@ -11008,7 +11010,25 @@ function _syncTreatAsDigimon(bs, sd) {
   }
 }
 
+// 進化して場に出たデュアルカードは type を「デジモン」にしている（エリアではデジモンとしてだけ扱う。公式ルール 4-6-3）。
+// 場を離れてトラッシュ・手札・デッキ・セキュリティへ行ったら、デジモンカードとオプションカード両方のカードに戻す（4-6-1）。
+// 以前は「デジモン」のままで、トラッシュのオプションカードとして選べなかった（ノスフェラモン＆ランページバレット BT27-082 を
+// 久遠寺マコト BT27-097「トラッシュから〜オプションカード1枚を使用」で選べない）
+function _restoreDualType(c) {
+  if (!c || c.type !== 'デジモン' || !_isDualCard(c)) return;
+  c.type = 'デュアル';
+  delete c._noMainAbility;
+}
+function _restoreDualTypes(bs) {
+  if (!bs) return;
+  ['player', 'ai'].forEach((sd) => {
+    const p = bs[sd];
+    if (p) ['trash', 'hand', 'deck', 'security'].forEach((z) => (p[z] || []).forEach(_restoreDualType));
+  });
+}
+
 export function applyPermanentEffects(bs, side, context) {
+  try { _restoreDualTypes(bs); } catch (e) { console.error('[restoreDualTypes]', e); }
   const _keepSynced = side === 'ai' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode();
   if (!_keepSynced) {
     try { _syncTreatAsDigimon(bs, side); } catch (e) { console.error('[treatAsDigimon]', e); }
@@ -19313,7 +19333,9 @@ function _buildBaseCtx(ctxBase, bs) {
 // trigger_conditions（AND）の文字列を判定のまとまりに分ける。cond_evo_exists / cond_{hand|trash}_match_* の直後に続く
 // 陣営 subject の無い属性条件（cond_name 等）はそのメタ条件のフィルタとして同じまとまりに入れる
 // （天ノ河宙 P-062「進化元に『ガンマモン』を持つ自分のデジモンがアタックしたとき」= cond_evo_exists:1@own ＋ cond_name:ガンマモン）
-const _TRIG_GROUP_META_RE = /^cond_(evo_exists|evo_match_(le|eq|gt|lt)|(hand|trash)_match_(ge|le|eq|gt|lt))$/;
+// 「〜がいるなら／いないなら」（cond_exists / cond_not_exists）も同じ。直後の名称等は、いるカードの条件（ベアキャットモン BT27-064
+// 「名称に『咲夜レーナ』を含む自分のテイマーがいるなら」。以前は名称をこのカード自身で判定し、手札の効果が使えなかった）
+const _TRIG_GROUP_META_RE = /^cond_(exists|not_exists|evo_exists|evo_match_(le|eq|gt|lt)|(hand|trash)_match_(ge|le|eq|gt|lt))$/;
 function _groupTriggerConditions(list) {
   const groups = [];
   let cur = null;
@@ -19948,6 +19970,24 @@ function _dgFeasible(step, pl, bs, side) {
   return true;
 }
 
+// 「自分のテイマーの下にあるカードをN枚破棄することで」が、条件に合うカードの枚数で払えないか（テイマーが複数いれば合計で数える。
+// evo_discard_* の実行時と同じ数え方）。同時に誘発した別の効果でカードが増えることがあるので、効果に進んだ時点でだけ見る
+// （誘発の判定にも使う _costStepsInfeasible には入れない）
+function _tamerUnderCostShort(costSteps, ctx) {
+  const me = ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai;
+  return costSteps.some((c) => {
+    const a = String((c && c.action) || '');
+    if (!/^evo_discard/.test(a) || !(/^evo_discard_tamer/.test(a) || /^own_tamer/.test(String(c.target || '')))) return false;
+    const conds = c.condition ? parseRecipeCondition(String(c.condition)) : [];
+    let n = 0;
+    (me.tamerArea || []).forEach((t) => {
+      if (!t || !Array.isArray(t.stack)) return;
+      if (c.filter && !cardMatchesFilter(t, c.filter, ctx.bs, ctx.side, ctx.card)) return;
+      n += t.stack.filter((s) => s && (conds.length === 0 || checkConditions(conds, s, ctx.bs, ctx.side))).length;
+    });
+    return n < Math.max(1, parseInt(c.value, 10) || 1);
+  });
+}
 function _costStepsInfeasible(costSteps, carrier, bs, side) {
   if (!Array.isArray(costSteps) || !carrier) return false;
   return costSteps.some((c) => {
@@ -20364,6 +20404,36 @@ function runWithAltActions(step, ctx, store, callback) {
         else if (aRun && (aRun.target === 'same_target' || aRun.target === 'picked') && /(^|:)all$/.test(String(step.target || ''))) {
           aRun = Object.assign({}, aRun, { target: step.target });
           if (step.filter && !aRun.filter) aRun.filter = step.filter;
+        }
+        // 効果2以降の「さらに、〜することで〜できる」（コスト付き。咲夜レーナ BT27-094・久遠寺マコト BT27-097・マッハガオガモン BT27-030）は、
+        // その効果に進むところで「発動しますか？」を確認する（以前は確認なしで、テイマーの下のカード4枚を破棄していた）。
+        // 先頭が≪ディレイ≫の効果は、使うときの確認で同じ文章を見せているので聞かない
+        if (aRun && Array.isArray(aRun.cost) && aRun.cost.length > 0 && !aRun._costsResolved && step.action !== 'delay'
+            && ctx.side === 'player' && _stepCondsPassNow(aRun, ctx)) {
+          let _aNg = false;
+          try { _aNg = _costStepsInfeasible(aRun.cost, ctx.card, ctx.bs, ctx.side) || _tamerUnderCostShort(aRun.cost, ctx) || _stepNothingToDo(aRun, ctx); } catch (_) { _aNg = false; }
+          if (_aNg) {
+            ctx.addLog && ctx.addLog('💨 「' + (ctx.card ? ctx.card.name : '?') + '」の続きの効果は、コストを支払えないため発動しない');
+            nextAlt();
+            return;
+          }
+          const _evoSrcC = (ctx._sourceCard && ctx._sourceCard !== ctx.card) ? ctx._sourceCard : undefined;
+          const _askA = (typeof aRun.display_text === 'string' && aRun.display_text.trim())
+            || _inlineCostConfirmText(aRun, step.display_text || (ctx.card && ctx.card.effect) || '', _evoSrcC || ctx.card);
+          showConfirmDialog(ctx.card, _askA, (accepted) => {
+            if (accepted) {
+              const _prevHead = ctx._confirmedHead;
+              _markConfirmedStep(ctx, aRun);
+              executeRecipeStep(aRun, ctx, store, () => { ctx._confirmedHead = _prevHead; nextAlt(); });
+              return;
+            }
+            ctx.addLog && ctx.addLog('☓ 「' + (ctx.card ? ctx.card.name : '?') + '」の続きの効果は使わなかった');
+            if (window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
+              window._onlineSendCommand({ type: 'fx_effectDeclined', cardName: ctx.card ? ctx.card.name : '' });
+            }
+            nextAlt();
+          }, _evoSrcC);
+          return;
         }
         // 効果2以降に表示テキストがあれば、その効果に進むときに効果発動ポップアップで出す（効果1とは別の文章。
         // エディタの効果2以降の「効果発動ポップアップの表示テキスト」）。「〜なら」を満たさないときは出さない
@@ -22519,6 +22589,7 @@ function executeRecipeStep(step, ctx, store, callback) {
   }
 
   console.log('[executeRecipeStep] step:', JSON.stringify(step).substring(0, 200));
+  try { _restoreDualTypes(ctx.bs); } catch (e) { console.error('[restoreDualTypes]', e); }
   _curStepConfirmed = _isConfirmedStep(ctx, step);
   // 「その後」の効果のうち「効果1のコストを支払ったときだけ」（requires_prev_cost。鼓堂リツ P-087「このテイマーを
   // レストさせることで、Aなら〜。Bなら〜」の「Bなら〜」）: 前のコストを払っていなければ、この効果だけ行わない
@@ -23185,10 +23256,19 @@ function executeRecipeStep(step, ctx, store, callback) {
             }
           }
         }
+        // 種類の指定が無い「カード1枚を登場/使用できる」（アトラタスモン BT27-052。summon / summon_use）はオプションの使用も含む。
+        // 「登場」だけ（summon_appear・種類の指定あり）なら、オプションと、登場コストを持たないデュアルカードは候補にしない
+        // （手札/トラッシュからの登場と同じ決め方。以前は手札の Glowing Dawn P-236 等のオプションが候補に出なかった）
+        const _esTypes = _esFilter ? [].concat(_esFilter.type || [], _esFilter.type_in || []) : [];
+        const _esUseOk = _esTypes.includes('オプション') || (step.action !== 'summon_appear' && _esTypes.length === 0);
+        const _esKindOk = (c) => {
+          const t = _isDualCard(c) ? 'デュアル' : String(c.type || '');
+          if (t === 'オプション' || t === 'デュアル') return _esUseOk;
+          return !t || t === 'デジモン' || t === 'テイマー';
+        };
         const _esHolderOf = new Map();
         _esHolders.forEach(h => (Array.isArray(h.stack) ? h.stack : []).forEach(c => { if (c && !_esHolderOf.has(c)) _esHolderOf.set(c, h); }));
-        const _esCands = [..._esHolderOf.keys()].filter(c => c
-          && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type)
+        const _esCands = [..._esHolderOf.keys()].filter(c => c && _esKindOk(c)
           && (!_esFilter || cardMatchesFilter(c, _esFilter, ctx.bs, ctx.side, ctx.card))
           && (!_esGate || _evalStepConditionGate(_esGate.gateSrc, c, ctx.bs, ctx.side)));
         // 「自分の手札かこのデジモンの進化元から〜を登場」（from: ['hand','evo_source']。イーランモン EX12-034）:
@@ -23200,7 +23280,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         ['hand', 'trash'].forEach((z) => {
           if (!_esFromList.includes(z)) return;
           (_esOwnP[z] || []).forEach((c) => {
-            if (!c || !(c.type === 'デジモン' || c.type === 'テイマー' || c.type === 'デュアル' || !c.type)) return;
+            if (!c || !_esKindOk(c)) return;
             if (_esFilter && !cardMatchesFilter(c, _esFilter, ctx.bs, ctx.side, ctx.card)) return;
             if (_esGate && !_evalStepConditionGate(_esGate.gateSrc, c, ctx.bs, ctx.side)) return;
             _esCands.push(c); _esZoneOf.set(c, z);
@@ -23281,6 +23361,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           }
         }
         const _esPay = step.cost_free ? null : Math.max(0, _cardPlayCostOf(_esCands[0]) + _effectPlayCostDelta(step, ctx));
+        const _esVerb = (c) => (c.type === 'オプション' || c.type === 'デュアル' ? '使用' : '登場');
         const _esDo = (chosen, done) => {
           done = done || callback;
           if (!chosen) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); done(); return; }
@@ -23290,12 +23371,13 @@ function executeRecipeStep(step, ctx, store, callback) {
             const _si = _esH && Array.isArray(_esH.stack) ? _esH.stack.indexOf(chosen) : -1;
             if (_si === -1) { done(); return; }
             _esH.stack.splice(_si, 1);
-            ctx.addLog && ctx.addLog('🌟 「' + _esH.name + '」の進化元から「' + chosen.name + '」を登場');
+            _restoreDualType(chosen); // 進化元のデュアルカードはオプション側を使用する（場にいたときの「デジモン」扱いを戻す）
+            ctx.addLog && ctx.addLog('🌟 「' + _esH.name + '」の進化元から「' + chosen.name + '」を' + _esVerb(chosen));
           } else {
             const _zi = (_esOwnP[_esZ] || []).indexOf(chosen);
             if (_zi === -1) { done(); return; }
             _esOwnP[_esZ].splice(_zi, 1);
-            ctx.addLog && ctx.addLog('🌟 ' + (_esZ === 'hand' ? '手札' : 'トラッシュ') + 'から「' + chosen.name + '」を登場');
+            ctx.addLog && ctx.addLog('🌟 ' + (_esZ === 'hand' ? '手札' : 'トラッシュ') + 'から「' + chosen.name + '」を' + _esVerb(chosen));
           }
           _summonCardFromEffect(chosen, ctx, { payCost: step.cost_free ? null : Math.max(0, _cardPlayCostOf(chosen) + _effectPlayCostDelta(step, ctx)),
             enterSuspended: !!step.enter_suspended, skipOnPlay: !!step.skip_on_play }, () => {
@@ -30815,6 +30897,7 @@ function _isDualCard(card) {
   if (_dualNoSrc !== all) { _dualNoSrc = all; _dualNoCache = new Set(all.filter(c => c && c['タイプ'] === 'デュアル').map(c => String(c['カードNo']))); }
   return _dualNoCache.has(String(card.cardNo));
 }
+if (typeof window !== 'undefined') window._isDualCard = _isDualCard;
 export function hasOwnMainEffect(card) {
   if (!card) return false;
   try {

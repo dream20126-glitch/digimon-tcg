@@ -1616,7 +1616,14 @@ function _cardHasEvolveName(baseCard, reqName, exact) {
   // （公式ルール 2-3-4-4-1: 名称「X」を含むものとしても扱うカードは、名称が「X」のカードではない）
   // 「：」を含む名称（「ジャスティモン：ブリッツアーム」P-203）・「：」以降の部分一致（名称「巫女モード」を含む P-223）は
   // 「：」以降も含めた名前でも比べる
-  const matches = (c) => test(_baseCardName(c.name)) || test(String(c.name || '')) || cardAliasHasName(c, reqName, exact);
+  // デュアルカードは、デジモン側の名称（「＆」の前）でも比べる（公式ルール 4-6-5-2。アトラタスモン BT27-052 の「名称「アトラタスモン」」で
+  // アトラタスモン＆エクリプスインパクト ST23-09 が一致しなかった）
+  const dualDigi = (c) => {
+    const nm = String(c.name || '');
+    return nm.includes('＆') && _isDualBase(c) ? nm.split('＆')[0].trim() : '';
+  };
+  const matches = (c) => test(_baseCardName(c.name)) || test(String(c.name || '')) || cardAliasHasName(c, reqName, exact)
+    || (dualDigi(c) !== '' && (test(dualDigi(c)) || test(_baseCardName(dualDigi(c)))));
   return matches(baseCard);
 }
 
@@ -1666,6 +1673,13 @@ function _evoCmp(v, n, mode) {
   return v === n;
 }
 
+// デュアルカードか（場に進化したデュアルカードは type が「デジモン」になっているので、カードの一覧の種別でも見る。effect-engine.js）
+function _isDualBase(b) {
+  if (!b) return false;
+  if (b.type === 'デュアル' || b._noMainAbility) return true;
+  return !!(typeof window !== 'undefined' && typeof window._isDualCard === 'function' && window._isDualCard(b));
+}
+
 // 部品の読み方。re は残りの文字列の先頭に当てる。fn は { kind, test(base, ctx) } を返す（kind が無い部品はつなぎ言葉）
 const _EVO_TOKENS = [
   // --- 前に付く条件（進化元ではなく自分の状況を見る） ---
@@ -1697,8 +1711,10 @@ const _EVO_TOKENS = [
   { re: /^(\d+)色(以上|以下)?の/, fn: (m) => ({ kind: 'colorcount', test: (b) => _evoCmp(_evoColorsOf(b).length, Number(m[1]), m[2]) }) },
   { re: /^([赤青黄緑黒紫白]+)以外の/, fn: (m) => ({ kind: 'colornot', test: (b) => !_evoColorsOf(b).some((c) => m[1].includes(c)) }) },
   // --- 登場コスト ---
-  { re: /^登場コストを持たない/, fn: () => ({ kind: 'playcost', test: (b) => b.playCost == null }) },
-  { re: /^登場コスト(\d+)(以下|以上)?の?/, fn: (m) => ({ kind: 'playcost', test: (b) => b.playCost != null && _evoCmp(Number(b.playCost), Number(m[1]), m[2]) }) },
+  // デュアルカードの playCost は使用コスト（登場コストは持たない）。アトラタスモン BT27-052「登場コストを持たない名称「アトラタスモン」」で、
+  // アトラタスモン＆エクリプスインパクト ST23-09 から進化できなかった
+  { re: /^登場コストを持たない/, fn: () => ({ kind: 'playcost', test: (b) => b.playCost == null || _isDualBase(b) }) },
+  { re: /^登場コスト(\d+)(以下|以上)?の?/, fn: (m) => ({ kind: 'playcost', test: (b) => b.playCost != null && !_isDualBase(b) && _evoCmp(Number(b.playCost), Number(m[1]), m[2]) }) },
   // --- 記述・名称 ---
   { re: /^「(.+?)」の?記述(?:がある)?/, fn: (m) => ({ kind: 'desc', test: (b) => _cardHasDescription(b, m[1]) }) },
   { re: /^(?:名称)?「(.+?)」(を含む)?/, fn: (m) => ({ kind: 'name', test: (b) => _cardHasEvolveName(b, m[1], !m[2]) }) },
@@ -3790,7 +3806,9 @@ function _afterOnlineBlockBattle(atk, atkIdx) {
         if (window._isEffectRunning && window._isEffectRunning()) { setTimeout(_go, 300); return; }
         // アタックしたデジモンが残っていれば【アタック終了時】（≪エグゼキュート≫の消滅等）を発揮してから（以前はブロックのバトルの後に
         // 【アタック終了時】を通らず、エグゼキュートでアタックしたスカージキロプモン＆デスペアブラストが消滅しなかった）
-        if (atk && bs.player.battleArea[atkIdx] === atk) { checkAttackEnd(atk, atkIdx); return; }
+        // アタック中に進化・退化していても同じデジモン
+        const _curAtk = bs.player.battleArea[atkIdx];
+        if (atk && _curAtk && _isSameDigimon(_curAtk, atk)) { checkAttackEnd(_curAtk, atkIdx); return; }
         checkPendingTurnEnd();
       };
       _go();
@@ -3801,6 +3819,24 @@ function _afterOnlineBlockBattle(atk, atkIdx) {
 }
 // オンライン: ブロックされた（＝アタックの対象がブロッカーに変更された。公式ルール 12-1-1）。こちら（攻撃側）の
 // 「アタックの対象が変更されたとき」を発揮してから「ブロックされたとき」へ。防御側の分は防御側の端末が発揮する
+// 終わったら、アタックしているデジモンのいまのDP（「アタックの対象が変更されたとき」等の効果で変わった後の値）を防御側に知らせる。
+// バトルはブロックした側の端末が解決し、以前はブロックする前に送ったDPで比べていた（アルティオモン＆ドゥームバスター BT27-067 の
+// DP+5000 が入らず相打ちになった）
+function _blockAtkNow(ref) {
+  const cur = ref ? bs.player.battleArea[ref.idx] : null;
+  if (!cur || !_isSameDigimon(cur, ref.card)) return { atkGone: true };
+  try { if (window._recalcDp) window._recalcDp(cur); } catch (_) {}
+  return { atkGone: false, atkDp: cur.dp, atkBaseDp: cur.baseDp != null ? cur.baseDp : cur.dp };
+}
+let _blockAtkRef = null;
+function _sendBlockedEffectDone(atk, idx) {
+  if (!_onlineMode || !_sendCommand) return;
+  _blockAtkRef = { card: atk, idx };
+  _sendCommand(Object.assign({ type: 'blocked_effect_done' }, _blockAtkNow(_blockAtkRef)));
+}
+// 防御側から「いまのDPは？」と聞かれたとき（防御側の効果でこちらのDPが変わった後）の返事
+if (typeof window !== 'undefined') window._blockAtkNow = () => _blockAtkNow(_blockAtkRef);
+if (typeof window !== 'undefined') window._isSameDigimon = (a, b) => _isSameDigimon(a, b);
 function _onlineBlockedThen(atk, atkSlotIdx, cb) {
   _beginAttackResolution();
   const go = () => afterBlockedEffect(atk, atkSlotIdx, 'player', cb);
@@ -3826,7 +3862,7 @@ function _sendAndResolveOnlineDigimonAttack(atk, atkSlotIdx, def, targetIdx, noB
         resolveBattle(atk, atkSlotIdx, def, targetIdx, 'ai');
       } else {
         _onlineBlockedThen(atk, atkSlotIdx, () => {
-          if (_onlineMode && _sendCommand) _sendCommand({ type: 'blocked_effect_done' });
+          _sendBlockedEffectDone(atk, atkSlotIdx);
           renderAll();
           _afterOnlineBlockBattle(atk, atkSlotIdx);
         });
@@ -4006,7 +4042,7 @@ export function resolveAttackTarget(target, targetIdx) {
             } else {
               // ブロックされた時効果を発動 → 完了シグナル送信
               _onlineBlockedThen(atk, atkSlotIdx, () => {
-                if (_onlineMode && _sendCommand) _sendCommand({ type: 'blocked_effect_done' });
+                _sendBlockedEffectDone(atk, atkSlotIdx);
                 renderAll();
                 _afterOnlineBlockBattle(atk, atkSlotIdx);
               });
@@ -5082,18 +5118,34 @@ function _fireDestroyChain(sides, done, destroyedCardsBySide, causerCardsBySide,
 // バトルの前（ブロックしてからバトルまでの効果等）に、その枠のデジモンが進化した（アーツ進化等）なら、進化後のカードが
 // そのままバトルする（同じデジモン）。以前は進化前のカードのDP・名前でバトルしていた（ウルヴァモン →
 // ベアキャットモン＆ペネトレイトブロウ BT26-057 でブロックしたのに、ウルヴァモンでバトルしていた）
+// 退化した場合も、退化した後のデジモンでバトルする（以前は進化だけを見ていて、退化前のDPで比べていた。
+// アルティオモン＆ドゥームバスター BT27-067「アタックの対象が変更されたとき」の【退化2】）。
+// バトルエリアを離れていれば null（バトルは起きない。公式ルール 11-5-1-4）
 function _evolvedInSlot(card, side, idx) {
   const cur = bs[side] && bs[side].battleArea ? bs[side].battleArea[idx] : null;
-  if (cur && card && cur !== card && Array.isArray(cur.stack) && cur.stack.indexOf(card) >= 0) {
-    addLog('⬆ 「' + card.name + '」が「' + cur.name + '」に進化（そのままバトル）');
-    return cur;
+  if (!card || cur === card) return cur;
+  if (!cur) return null;
+  const has = (list, no) => !!no && Array.isArray(list) && list.some((x) => x && x.cardNo === no);
+  // オンラインの相手のカードは同期で作り直される（同じデジモンでも別のオブジェクトになる）ので、カードNoでも見る
+  const same = _isSameDigimon(cur, card)
+    || (_onlineMode && side === 'ai' && (cur.cardNo === card.cardNo || has(cur.stack, card.cardNo) || has(card.stack, cur.cardNo)));
+  if (!same) return null;
+  if (cur.cardNo !== card.cardNo || cur.name !== card.name) {
+    const down = !(Array.isArray(cur.stack) && (cur.stack.indexOf(card) >= 0 || has(cur.stack, card.cardNo)));
+    addLog((down ? '🔻 「' : '⬆ 「') + card.name + '」が「' + cur.name + '」に' + (down ? '退化' : '進化') + '（そのままバトル）');
   }
-  return card;
+  return cur;
+}
+function _logNoBattle(card) {
+  addLog('⚔ 「' + ((card && card.name) || '?') + '」がバトルエリアにいないので、バトルは発生しない');
+  renderAll();
 }
 export function resolveBattle(atk, atkIdx, def, defIdx, defSide) {
   _beginAttackResolution();
+  const _atk0 = atk, _def0 = def;
   atk = _evolvedInSlot(atk, defSide === 'ai' ? 'player' : 'ai', atkIdx);
   def = _evolvedInSlot(def, defSide || 'ai', defIdx);
+  if (!atk || !def) { _logNoBattle(atk ? _def0 : _atk0); checkAttackEnd(atk || _atk0, atkIdx); return; }
   // 比べるDPは付与中のバフから計算し直した値にする（DP+の永続効果が反映されていないことがあった）
   // オンラインの相手のカード（def）は持ち主の端末の値を正とするので計算し直さない
   try { if (window._recalcDp) { window._recalcDp(atk); if (!_onlineMode) window._recalcDp(def); } } catch (_) {}
@@ -5387,8 +5439,10 @@ export function resolveBattle(atk, atkIdx, def, defIdx, defSide) {
 
 export function resolveBattleAI(atk, atkIdx, def, defIdx, callback) {
   _beginAttackResolution();
+  const _atk0 = atk, _def0 = def;
   atk = _evolvedInSlot(atk, 'ai', atkIdx);
   def = _evolvedInSlot(def, 'player', defIdx);
+  if (!atk || !def) { _logNoBattle(atk ? _def0 : _atk0); callback && callback(); return; }
   // 比べるDPは付与中のバフから計算し直した値にする（プレイヤーのアタックの resolveBattle と同じ）
   try { if (window._recalcDp) { window._recalcDp(atk); window._recalcDp(def); } } catch (_) {}
   showCombatBackdrop();

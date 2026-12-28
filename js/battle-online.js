@@ -310,8 +310,10 @@ function serializeCardForCmd(c) {
 
 // ===== コマンド送信 =====
 
+let _sentCmdCount = 0; // 相手に送ったコマンドの数（ブロックのバトルの前に、こちらの効果が何かしたかを見る）
 export function sendCommand(cmd) {
   if (!_onlineMode || !_onlineRoomId) return;
+  if (cmd && cmd.type !== 'state_sync') _sentCmdCount++;
   // 相手のカードに付けるバフには、与えた効果の種別（デジモン/オプション/テイマー）を付ける（受け取った側の「効果を受けない」判定用）
   if (cmd && cmd.type === 'fx_remoteBuff' && !cmd.sourceType && typeof window._curEffectSourceType === 'function') {
     try { const _st = window._curEffectSourceType(); if (_st) cmd = Object.assign({}, cmd, { sourceType: _st }); } catch (_) {}
@@ -1537,6 +1539,16 @@ function onRemoteCommand(cmd) {
     }
     // --- デッキの上から破棄の依頼（相手の効果「お互いのデッキの上からN枚破棄する」等の、こちら側の破棄） ---
     // 落ちたカードを相手に返し（fx_deckTrashed）、両方の画面で同じカードの移動を見せる
+    // ブロックのバトルの前に、アタックしているデジモンのいまのDPを聞かれた → 返す
+    case 'fx_blockAtkNowRequest': {
+      const r = typeof window._blockAtkNow === 'function' ? window._blockAtkNow() : null;
+      sendCommand(Object.assign({ type: 'fx_blockAtkNow' }, r || {}));
+      break;
+    }
+    case 'fx_blockAtkNow': {
+      if (_blockAtkNowWaiter) _blockAtkNowWaiter(cmd.atkDp != null || cmd.atkGone ? { atkDp: cmd.atkDp, atkGone: !!cmd.atkGone } : null);
+      break;
+    }
     case 'fx_deckTrashRequest': {
       const n = Math.max(0, parseInt(cmd.count, 10) || 0);
       const moved = [];
@@ -3113,13 +3125,23 @@ function _canBlockNow(c) {
   if (Array.isArray(c.buffs) && c.buffs.some(b => b && (b.type === 'cant_rest' || b.type === 'cant_block' || b.type === 'cant_attack_block'))) return false;
   return true;
 }
+// 攻撃側の端末に、アタックしているデジモンのいまのDPを聞く。cb({ atkDp, atkGone } か null)
+// 相手が何かを選ぶ処理ではなく端末が自動で返すので、届かないときは先へ進む（_waitDeckTrashed と同じ）
+let _blockAtkNowWaiter = null;
+function _askBlockAtkNow(cb) {
+  let done = false;
+  const fin = (r) => { if (done) return; done = true; clearTimeout(t); if (_blockAtkNowWaiter === fin) _blockAtkNowWaiter = null; cb(r); };
+  const t = setTimeout(() => fin(null), 8000);
+  _blockAtkNowWaiter = fin;
+  sendCommand({ type: 'fx_blockAtkNowRequest' });
+}
 function resolveOnlineBlock(blockerIdx, cmd) {
   // ブロックのバトルの解決（ルールの処理）の間は、DP0 の消滅を保留する（相手のアタックの終了 attack_end で解除）
   bs._oppAttackInProgress = true;
   bs._collisionBlockPending = false;
   _clearCollisionBlockerBadges();
   let blocker = bs.player.battleArea[blockerIdx];
-  const atk = bs.ai.battleArea[cmd.atkIdx];
+  let atk = bs.ai.battleArea[cmd.atkIdx];
   if (!blocker || !atk) { sendCommand({ type: 'block_response', blocked: false }); return; }
   // 攻撃側のDPは、攻撃側の端末が（アタック時効果の解決後に）送ってきた値を正とする。こちらの端末は相手のカードの
   // 永続効果を自分の見えている情報で計算し直すため、DP+（永続効果）が外れていることがある
@@ -3161,8 +3183,9 @@ function resolveOnlineBlock(blockerIdx, cmd) {
   // バフ適用後のDPで勝敗判定
   // 勝敗に使う攻撃側DP（攻撃側の送った値＋バトル中の効果）を、ここで確定させておく（演出の間に永続効果の再計算が
   // 走っても、相手のカードのDPがこちらの見えている情報で計算し直されて変わらないように）
-  const _atkDpFixed = atk.dp;
+  let _atkDpFixed = atk.dp;
   addLog('⚔ ブロックのバトル: 「' + atk.name + '」DP' + _atkDpFixed + ' vs 「' + blocker.name + '」DP' + blocker.dp);
+  const _blkDpAtBlock = blocker.dp;
   // ≪氷装≫: どちらかが持っていれば、DPではなく進化元の枚数で比べる（ヴァイクモン LM-040 が、オンラインでブロックされたとき
   // DP で比べられて負けていた。ブロックのバトルはブロックした側＝こちらの端末で判定する）
   const _iceCmp = () => {
@@ -3179,18 +3202,39 @@ function resolveOnlineBlock(blockerIdx, cmd) {
   sendCommand({ type: 'block_response', blocked: true, atkIdx: cmd.atkIdx, atkResult, blockerName: blocker.name, blockerImg: cardImg(blocker), blockerDp: blocker.dp });
 
   // 攻撃側の「ブロックされた時」効果完了を待ってからバトル解決
-  function startBattleResolution() {
-    // ブロックしてからバトルまでの間（「アタックの対象が変更されたとき」等の効果）にブロッカーが進化した（アーツ進化等）なら、
-    // 進化後のカードがそのままバトルする（同じデジモン）。以前は進化前のカードのDP・名前でバトルしていた
-    // （ウルヴァモン → ベアキャットモン＆ペネトレイトブロウ BT26-057 にアーツ進化したのに、ウルヴァモンでバトルしていた）
+  // now: 攻撃側の端末から届いた、いまの状態 { atkGone, atkDp }（古い画面の相手なら null）
+  function startBattleResolution(now) {
+    // ブロックしてからバトルまでの間（「アタックの対象が変更されたとき」等の効果）にブロッカーが進化・退化していれば、
+    // そのカードがそのままバトルする（同じデジモン）。以前は進化前のカードのDP・名前でバトルしていた
+    // （ウルヴァモン → ベアキャットモン＆ペネトレイトブロウ BT26-057 にアーツ進化したのに、ウルヴァモンでバトルしていた。
+    //  アルティオモン＆ドゥームバスター BT27-067 の【退化2】で退化したのに、退化前のDPで相打ちになった）
     const _curBlk = bs.player.battleArea[blockerIdx];
-    if (_curBlk && _curBlk !== blocker && Array.isArray(_curBlk.stack) && _curBlk.stack.indexOf(blocker) >= 0) {
-      addLog('⬆ ブロックした「' + blocker.name + '」が「' + _curBlk.name + '」に進化（そのままバトル）');
-      removeBattleBuffs(battleBuffs);
-      blocker = _curBlk;
-      battleBuffs = applyBattleBuffs(atk, blocker);
-      addLog('⚔ ブロックのバトル: 「' + atk.name + '」DP' + _atkDpFixed + ' vs 「' + blocker.name + '」DP' + blocker.dp);
+    const _curAtk = bs.ai.battleArea[cmd.atkIdx];
+    const _sameDigi = (cur, old) => !!cur && (cur === old || typeof window._isSameDigimon !== 'function' || window._isSameDigimon(cur, old));
+    removeBattleBuffs(battleBuffs);
+    // どちらかがバトルエリアを離れていればバトルは起きない（公式ルール 11-5-1-4）
+    if (!_sameDigi(_curBlk, blocker) || !_curAtk || (now && now.atkGone)) {
+      addLog('⚔ 「' + (_sameDigi(_curBlk, blocker) ? atk.name : blocker.name) + '」がバトルエリアにいないので、バトルは発生しない');
+      renderAll();
+      sendStateSync();
+      _sendBlockBattleDone();
+      return;
     }
+    if (_curBlk !== blocker) {
+      const _down = !(Array.isArray(_curBlk.stack) && _curBlk.stack.indexOf(blocker) >= 0);
+      addLog((_down ? '🔻' : '⬆') + ' ブロックした「' + blocker.name + '」が「' + _curBlk.name + '」に' + (_down ? '退化' : '進化') + '（そのままバトル）');
+    }
+    blocker = _curBlk;
+    atk = _curAtk;
+    // 比べるDP: こちらのカードは付いている効果から計算し直す。攻撃側は持ち主の端末のいまの値
+    try { if (window._recalcDp) window._recalcDp(blocker); } catch (_) {}
+    const _nowDp = now && now.atkDp != null ? parseInt(now.atkDp, 10) : parseInt(cmd.atkDp, 10);
+    if (!isNaN(_nowDp)) atk.dp = _nowDp;
+    battleBuffs = applyBattleBuffs(atk, blocker);
+    if (atk.dp !== _atkDpFixed || _curBlk.dp !== _blkDpAtBlock) {
+      addLog('⚔ 効果の後のDP: 「' + atk.name + '」DP' + atk.dp + ' vs 「' + blocker.name + '」DP' + blocker.dp);
+    }
+    _atkDpFixed = atk.dp;
     _blkBattleCards = { atk, blocker };
     const showSC = _modules.showSecurityCheck || ((a, b, cb) => cb());
     const showBR = _modules.showBattleResult || ((a, b, c, cb) => cb());
@@ -3458,6 +3502,7 @@ function resolveOnlineBlock(blockerIdx, cmd) {
 
   // 攻撃側の「ブロックされた時」効果完了シグナルを待つ（最大10秒）
   let battleStarted = false;
+  let _atkNow = null;
   let unsubBlockedDone = null;
   // when_own_block (八神太一(黒)等) を VS 画面前に発火するためのラッパ
   const goResolution = () => {
@@ -3466,7 +3511,15 @@ function resolveOnlineBlock(blockerIdx, cmd) {
     if (unsubBlockedDone) unsubBlockedDone();
     // VS 画面表示前に「自分のブロッカーがブロックしたとき」効果を完了まで処理
     let fired = false;
-    const startFn = () => { if (fired) return; fired = true; startBattleResolution(); };
+    // こちらの効果（ブロックしたとき・対象が変更されたとき）が何かしたなら、攻撃側のいまのDPを聞き直す（相手のカードのDPは持ち主の
+    // 端末が正）。何もしていなければ、届いた値をそのまま使う
+    const _sentBefore = _sentCmdCount;
+    const startFn = () => {
+      if (fired) return;
+      fired = true;
+      if (!_atkNow || _sentCmdCount === _sentBefore) { startBattleResolution(_atkNow); return; }
+      _askBlockAtkNow((r) => startBattleResolution(r || _atkNow));
+    };
     try {
       if (window._fireWhenOwnBlock) {
         const ctxBase = { bs, addLog, renderAll, updateMemGauge: _modules.updateMemGauge };
@@ -3487,8 +3540,12 @@ function resolveOnlineBlock(blockerIdx, cmd) {
     const bySender = snap.val();
     if (!bySender) return;
     const found = _flattenCommandsSnapshot(bySender)
-      .some(c => c && c.type === 'blocked_effect_done' && c.from !== _onlineMyKey);
-    if (found) goResolution();
+      .filter(c => c && c.type === 'blocked_effect_done' && c.from !== _onlineMyKey).pop();
+    if (found) {
+      // 攻撃側の「ブロックされたとき」等の効果が終わった時点のDP（この値が無い古い画面の相手なら null）
+      _atkNow = found.atkDp != null || found.atkGone ? { atkDp: found.atkDp, atkGone: !!found.atkGone } : null;
+      goResolution();
+    }
   });
   // 時間切れは設けない（相手が「ブロックされたとき」の効果を選んでいる途中でバトルが始まってしまうため。2026-10-25）
 }

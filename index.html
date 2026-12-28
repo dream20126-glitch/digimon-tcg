@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Orbitron:wght@600;800&display=swap">
   <link rel="stylesheet" href="css/theme-game.css?v=20261004-11">
-  <link rel="stylesheet" href="css/theme-battle.css?v=20261212-2">
+  <link rel="stylesheet" href="css/theme-battle.css?v=20261228-1">
   <!-- 本番の画面内ログビューア（console のフック）は外した。iPhone で対戦中のメモリ・処理の負担を減らすため -->
 </head>
 <body>
@@ -130,7 +130,7 @@
 <div id="page-records"></div>
 
 <!-- 盤面の描画（battle-render.js）は多くのファイルから import されるので、ここで版を付けて古いキャッシュを使わせない（12/13）。直したら v を上げる -->
-<script type="importmap">{ "imports": { "./js/battle-render.js": "./js/battle-render.js?v=20261228-1" } }</script>
+<script type="importmap">{ "imports": { "./js/battle-render.js": "./js/battle-render.js?v=20261228-2" } }</script>
 <!-- JS モジュール -->
 <!-- 戦績・振り返り（replay / match-record / records）は他のファイルから import されないので ?v= を付けられる。変えたら値を更新する（ブラウザの古いキャッシュ対策） -->
 <script type="module" src="js/app.js"></script>

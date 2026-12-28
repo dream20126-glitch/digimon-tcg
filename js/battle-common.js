@@ -452,7 +452,7 @@ export function setupCommonWindowExports() {
   // カード移動の演出が再生中か数える（window._fxAnimActive）。演出の途中で次の効果のポップアップを出さないよう、
   // battle-online.js の _waitFxIdle がこれも見て待つ（相手の効果で自分のトラッシュのカードがデッキに戻る演出等、
   // 演出キューを通らない演出があるため）
-  // 3枚以上がまとめて動くときは、先に一覧の演出（_showMoveBatch）を1回出し、続く1枚ずつの移動演出は
+  // 2枚以上がまとめて動くときは、先に一覧の演出（_showMoveBatch）を1回出し、続く1枚ずつの移動演出は
   // その枚数ぶん省略する（window._fxMoveBatchSkip。effect-engine.js の _moveBatchIntro が立てる）
   window._fxMoveBatchSkip = 0;
   window._showMoveBatch = (cards, fromLabel, toLabel, callback, faceDown, spots) => {

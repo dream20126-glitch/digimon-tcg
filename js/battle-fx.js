@@ -717,7 +717,7 @@ export function fxCardMove(card, fromLabel, toLabel, callback, faceDown, spots) 
   if (_fxBoardMove([card || { name: 'カード' }], fromLabel, toLabel, callback, faceDown, spots)) return;
   _fxCardMoveCenter(card, fromLabel, toLabel, callback, faceDown);
 }
-// 3枚以上がまとめて動くときの移動演出。一覧で見せてから、1枚ずつ次々に実際の場所へ飛ばす
+// 2枚以上がまとめて動くときの移動演出。一覧で見せてから、1枚ずつ次々に実際の場所へ飛ばす
 export function fxCardMoveMulti(cards, fromLabel, toLabel, callback, faceDown, spots) {
   if (_fxBoardMove(cards, fromLabel, toLabel, callback, faceDown, spots)) return;
   _fxCardMoveMultiCenter(cards, fromLabel, toLabel, callback, faceDown);

@@ -887,7 +887,12 @@ function _fxPlaceUnder(ctx, entries, toLabel, faceDown, done) {
       _fxMoveSync(ctx, e.card, e.from || '', toLabel, next, { faceDown: !!faceDown || e.from === 'セキュリティ', remoteFaceDown: !!faceDown || hidden });
     } catch (_) { next(); }
   };
-  next();
+  // 2枚以上は並べて見せてから、まとめて置く。置く前の場所がカードごとに違えば、見出しに「〇〇から」は出さない
+  const froms = [...new Set(list.map((e) => e.from || ''))];
+  _moveBatchIntro(ctx, list.map((e) => e.card), froms.length === 1 ? froms[0] : '', toLabel, next, {
+    faceDown: !!faceDown || froms.every((f) => f === 'セキュリティ'),
+    remoteFaceDown: !!faceDown || froms.some((f) => f === '手札' || f === 'デッキ' || f === 'セキュリティ'),
+  });
 }
 
 // 候補に手札・トラッシュのカードがあるか。手札・トラッシュから選ぶ効果は、候補が1枚だけでも自動で決めずに
@@ -2853,23 +2858,17 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const bounceNeed = (defaultTarget && defaultTarget.count) || 1;
       const bounceUpTo = !!(defaultTarget && defaultTarget.upTo);
       // 複数体を1体ずつ順に処理（when_leave_battle等の解決完了を待ってから次へ）
-      // 戻すカード全部を一覧で見せて（3枚以上）から、1枚ずつ「バトルエリア → 手札」の移動演出（相手の画面にも）を出す
+      // 戻すカード全部を一覧で見せて（2枚以上）から、1枚ずつ「バトルエリア → 手札」の移動演出（相手の画面にも）を出す
       // （マグナガルルモン P-153 で、相手の画面に最後のオオクワモンしか出ていなかった）
       const _bounceSequential = (idxs, doneCb) => {
         const cards = idxs.map(i => opponent.battleArea[i]);
         let bi = 0;
         // 効果を受ける演出: 全部戻してから、並べたカードを1枚ずつ「手札」へ吸い込む1回の演出にする
-        const _useHit = _hitFxOn() && idxs.length >= 2;
-        if (_useHit) _hitCollect = [];
+        const _useHit = _hitCollectStart('hand', idxs.length);
         const next = () => {
           if (bi >= idxs.length) {
-            if (_useHit) {
-              const got = _hitCollect || []; _hitCollect = null;
-              if (got.length === 0) { doneCb(); return; }
-              _effectHitSync(ctx, 'hand', { card: got[0].card, remote: got[0].remote, cards: got }, doneCb);
-              return;
-            }
-            doneCb(); return;
+            if (_useHit) _hitCollectEnd(ctx, doneCb); else doneCb();
+            return;
           }
           let i = idxs[bi], c = cards[bi]; bi++;
           if (!c) { next(); return; }
@@ -3183,6 +3182,8 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       // （以前は辞書の汎用演出で、デッキの上のカードが表向きに見えていた）
       if (recoveredCards.length === 0 || !window._fxCardMove) { callback(); break; }
       const _recPre = ctx.side === 'player' ? '' : '相手の';
+      // 2枚以上は、裏向きのまま並べてまとめて置く
+      if (_moveBatchOn(recoveredCards.length, 'セキュリティ')) { window._showMoveBatch(recoveredCards, _recPre + 'デッキ', _recPre + 'セキュリティ', () => callback(), true); break; }
       let _recI = 0;
       const _recNext = () => {
         if (_recI >= recoveredCards.length) { callback(); return; }
@@ -3219,8 +3220,8 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       // セキュリティ→トラッシュの移動演出。破棄されたカードは公開情報なので、自分・相手どちらの画面も表向き
       // （オオクワモン BT26-042 進化元「相手のセキュリティを上から1枚破棄する」で演出が無かった）
       const _sttPre = (ctx.side === 'player') !== _sttOwn ? '相手の' : '';
-      // 1〜2枚なら、セキュリティの束から1枚ずつめくってトラッシュへ送る専用の演出（3枚以上は一覧の演出）
-      if (_sttCards.length > 0 && _sttCards.length < 3) {
+      // 1枚なら、セキュリティの束からめくってトラッシュへ送る（2枚以上は並べて見せて、まとめて移動）
+      if (_sttCards.length > 0 && !_moveBatchOn(_sttCards.length, 'トラッシュ')) {
         const _sttOwner = (ctx.bs && opponent === ctx.bs.ai) ? 'ai' : 'player';
         let _si = 0;
         const _sttNext2 = () => {
@@ -3372,14 +3373,14 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           // 上か下から順に消していて、選んだのと違うカードが残っていた（メタルガルルモン EX12-035 → グソクモン）
           const _bef = _edBefore.get(tgt) || [];
           const stackIdxs = discarded.map(c => _bef.indexOf(c));
-          window._onlineSendCommand({ type: 'fx_evoDiscard', targetName: tgt.name, discardedNames: names, targetIdx: tgtIdx, count: discarded.length, fromTop: action.code === 'evo_discard_top', hitFx: _edHitNow,
+          window._onlineSendCommand({ type: 'fx_evoDiscard', targetName: tgt.name, discardedNames: names, targetIdx: tgtIdx, count: discarded.length, fromTop: action.code === 'evo_discard_top', hitFx: _edHitNow, batch: !_edHitNow && _moveBatchOn(discarded.length, 'トラッシュ'),
             stackIdxs: stackIdxs.every(x => x >= 0) ? stackIdxs : null, cardNos: discarded.map(c => c.cardNo || '') });
           if (window._markEvoModified) window._markEvoModified('ai', tgtIdx);
         }
         // 自分のデジモン/テイマーの進化元・下のカードを破棄したとき（【フラグメント】のコスト等）も、相手の画面に移動演出を出す
         // （盤面は state_sync で同期。以前は相手の画面に何も出ていなかった）
-        // 3枚以上は下の一覧の演出（_moveBatchIntro → fx_moveBatch）が相手の画面にも出るので、1枚ずつの演出は送らない
-        else if (edOwner === player && discarded.length < 3 && ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
+        // 2枚以上は下の一覧の演出（_moveBatchIntro → fx_moveBatch）が相手の画面にも出るので、1枚ずつの演出は送らない
+        else if (edOwner === player && !_moveBatchOn(discarded.length, 'トラッシュ') && ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
           try { window._onlineSendCommand({ type: 'fx_remoteSelfEvoDiscard', targetName: tgt.name, targetCardNo: tgt.cardNo || '', discardedNames: discarded.map(c => c.name || '???'), hitFx: _edHitNow, spots: _fxSpotsOf(discarded[0], '進化元', 'トラッシュ', { fromHost: tgt }).remote }); } catch (_) {}
         }
         // カード移動演出（1枚ずつ順番に）
@@ -5115,6 +5116,7 @@ function _returnOwnFieldCardToDeck(owner, card, toTop, ctx, done) {
   const ti = (owner.tamerArea || []).indexOf(card);
   const bi = ti === -1 ? owner.battleArea.indexOf(card) : -1;
   if (ti === -1 && bi === -1) { done && done(); return; }
+  const _wasSusp = !!card.suspended;
   if (ti !== -1) owner.tamerArea.splice(ti, 1); else owner.battleArea[bi] = null;
   if (card.stack) card.stack.forEach(s => { delete s._faceDown; owner.trash.push(s); });
   if (card.linkedCards) card.linkedCards.forEach(s => owner.trash.push(s));
@@ -5134,6 +5136,11 @@ function _returnOwnFieldCardToDeck(owner, card, toTop, ctx, done) {
   const _fromArea = ti !== -1 ? 'テイマーエリア' : 'バトルエリア';
   const _dk = 'デッキ' + (toTop ? '(上)' : '(下)');
   const _after = () => _deckIncreased(ctx, ownerSide, () => done && done());
+  // 複数枚をまとめて戻している途中（_hitCollectStart）: 最後に1回の演出で見せる
+  if (_hitCollect && _hitCollect.kind === 'deck') {
+    _setFxSlot(card, ownerSide, ti !== -1 ? ti : bi, _wasSusp, ti !== -1 ? 'tamer' : '');
+    _effectHitSync(ctx, 'deck', { card, top: !!toTop, remote: ownerSide === 'ai' }, _after); return;
+  }
   if (ctx.side !== 'player') { _after(); return; }
   _fxMoveSync(ctx, card, (ownerSide === 'player' ? '' : '相手の') + _fromArea, (ownerSide === 'player' ? '' : '相手の') + _dk, _after,
     ownerSide === 'player' ? {} : { remoteFrom: '自分の' + _fromArea, remoteTo: '自分の' + _dk });
@@ -6028,6 +6035,7 @@ export function showTargetSelection(targetSide, validIndices, conditions, border
   if (!row) { callback(null); return; }
 
   _targetSelecting = true;
+  if (typeof window !== 'undefined' && window._bcdAutoClose) window._bcdAutoClose();
   let slots = row.querySelectorAll('.b-slot');
   if (_isBoth) {
     const _plSlots = row.querySelectorAll('.b-slot');
@@ -7481,9 +7489,9 @@ function _returnDeckFromBothTrash(step, ctx, player, opponent, effectiveSide, ca
 // opts.remoteFrom / opts.remoteTo: 相手の画面に出すラベルをそのまま指定（相手視点。例: こちらの効果で
 //   相手のカードを動かしたときは「自分のトラッシュ」→「自分のデッキ(下)」）。省略時は相手側で
 //   「相手の」＋fromLabel/toLabel と表示される
-// 3枚以上のカードがまとめて動くとき、1枚ずつの移動演出の代わりに「以下のN枚を〇〇に戻します」の一覧を
+// 2枚以上のカードがまとめて動くとき、1枚ずつの移動演出の代わりに「以下のN枚を〇〇に戻します」の一覧を
 // 自分と相手の画面に1回だけ出してから start() する。続く1枚ずつの移動演出（_fxCardMove / _fxMoveSync）は
-// その枚数ぶん省略される（相手への fx_remoteCardMove も送らない）。2枚以下ならそのまま start()。
+// その枚数ぶん省略される（相手への fx_remoteCardMove も送らない）。1枚ならそのまま start()。
 // opts: { faceDown, remoteFaceDown, remoteFrom, remoteTo }（_fxMoveSync と同じ意味）
 function _flipSideLabel(l) { l = String(l || ''); return l.indexOf('相手の') === 0 ? l.slice(3) : (l ? '相手の' + l : l); }
 // AI対戦で CPU の効果を、オンラインの相手と同じ処理（プレイヤーの処理を CPU が選んで進める）で動かすか。
@@ -7557,6 +7565,13 @@ if (typeof window !== 'undefined') {
     if (_idleTicks >= 2) { _idleTicks = 0; _cpuCloseAnnounce(); }
   }, 400);
 }
+// 何枚以上なら「並べて見せて、まとめて移動」にするか（12/28 ユーザー指定で3枚→2枚。battle-online.js の MOVE_BATCH_MIN とそろえる）
+const MOVE_BATCH_MIN = 2;
+// n 枚の移動をまとめて見せるか。消滅の演出などの途中（_fxMoveHold）は1枚ずつの「トラッシュへ」の演出も出さないので、2枚のときは並べない
+function _moveBatchOn(n, toLabel) {
+  if (n < MOVE_BATCH_MIN || typeof window === 'undefined' || typeof window._showMoveBatch !== 'function') return false;
+  return !(n === 2 && window._fxMoveHold > 0 && /トラッシュ/.test(String(toLabel || '')));
+}
 // 一覧の演出で見せたカードは、続く1枚ずつの移動演出を省略する（印を付ける）
 function _armMoveBatchSkip(list) {
   window._fxMoveBatchSkip = (window._fxMoveBatchSkip || 0) + list.length;
@@ -7580,14 +7595,17 @@ function _fxSpotsOf(card, fromLabel, toLabel, opts) {
 function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
   opts = opts || {};
   const list = (cards || []).filter(Boolean);
-  if (list.length < 3 || typeof window === 'undefined' || typeof window._showMoveBatch !== 'function') { start(); return; }
-  const _sps = list.map((c) => _fxSpotsOf(c, fromLabel, toLabel, opts));
+  if (!_moveBatchOn(list.length, toLabel)) { start(); return; }
+  // 表か裏か: 指定が無くてセキュリティに置くときは「見せてから裏返す」（1枚のときと同じ。undefined）
+  const _face = opts.faceUp ? false : opts.faceDown ? true : (/セキュリティ/.test(String(toLabel || '')) ? undefined : false);
+  // opts.fromHosts: カードごとに、下に置かれていたカードが違うとき
+  const _sps = list.map((c, i) => _fxSpotsOf(c, fromLabel, toLabel, opts.fromHosts ? Object.assign({}, opts, { fromHost: opts.fromHosts[i] }) : opts));
   const _spR = _sps.every((s) => s.remote) ? { from: _sps.map((s) => s.remote.from || {}), to: _sps.map((s) => s.remote.to || {}) } : null;
   // CPU（オンラインの相手と同じ処理）: 一覧は受け取り側（オンラインで相手から届いたときと同じ表示）にだけ出し、OK を押したら進む
   if (_cpuHeadless(ctx) && !opts.noRemote) {
     const hide = !!(opts.faceDown || opts.remoteFaceDown);
     const batchId = 'cpu' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
-    // 一覧のあと、同じカードを1枚ずつもう一度見せない（CPU が3枚以上破棄すると二重に出ていた）。
+    // 一覧のあと、同じカードを1枚ずつもう一度見せない（CPU が2枚以上破棄すると二重に出る）。
     // 続きで1枚ずつ動かさない呼び出し元（opts.noEach）は印を残さない
     window._cpuWaitBatchAck(batchId, () => { if (!opts.noEach) _armMoveBatchSkip(list); start(); });
     window._cpuLoopback({
@@ -7595,7 +7613,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
       cards: list.map(c => hide ? { name: '', imgSrc: '' } : { name: c.name || '', cardNo: c.cardNo || '', imgSrc: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '' }),
       fromLabel: opts.remoteFrom != null ? opts.remoteFrom : _flipSideLabel(fromLabel),
       toLabel: opts.remoteTo != null ? opts.remoteTo : _flipSideLabel(toLabel),
-      faceDown: hide, batchId, spots: _spR,
+      faceDown: hide, faceAuto: !hide && _face === undefined, batchId, spots: _spR,
     });
     return;
   }
@@ -7610,7 +7628,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
         cards: list.map(c => hide ? { name: '', imgSrc: '' } : { name: c.name || '', cardNo: c.cardNo || '', imgSrc: c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '' }),
         fromLabel: opts.remoteFrom != null ? opts.remoteFrom : _flipSideLabel(fromLabel),
         toLabel: opts.remoteTo != null ? opts.remoteTo : _flipSideLabel(toLabel),
-        faceDown: hide, batchId: _batchId, spots: _spR,
+        faceDown: hide, faceAuto: !hide && _face === undefined, batchId: _batchId, spots: _spR,
       });
     } catch (_) { _batchId = null; }
   }
@@ -7619,7 +7637,7 @@ function _moveBatchIntro(ctx, cards, fromLabel, toLabel, start, opts) {
     const go = () => { _armMoveBatchSkip(list); start(); };
     if (_batchId && typeof window._waitMoveBatchAck === 'function') window._waitMoveBatchAck(_batchId, go);
     else go();
-  }, !!opts.faceDown, _sps.every((s) => s.here) ? { from: _sps.map((s) => s.here.from), to: _sps.map((s) => s.here.to) } : undefined);
+  }, _face, _sps.every((s) => s.here) ? { from: _sps.map((s) => s.here.from), to: _sps.map((s) => s.here.to) } : undefined);
 }
 // 一覧の演出のあと、1枚ずつの移動演出を省略中か（相手への fx_remoteCardMove も送らない）
 function _moveBatchSkipping(card) {
@@ -7638,21 +7656,40 @@ function _hitFxOn() { return typeof window !== 'undefined' && typeof window._fxE
 // kind: 'hand'|'deck'|'security'|'dedigivolve'|'evo_discard'。p: { card, remote, top, bottom, faceUp, after, removed, holder }
 // 両方の画面に出す。出せないとき（_hitFxOn が false）は fallback（いつもの移動演出）
 // 複数体をまとめて手札に戻している間は、1体ずつの演出を出さずに集める（最後に1回の演出で順に吸い込む）
+// { kind, items: [演出に渡す形] }。デッキに戻す・セキュリティに置くも同じ（12/28）
 let _hitCollect = null;
-// 盤面上の演出（消滅・手札に戻す・デッキに戻す）用に、場を離れるカードがいた場所を覚える
-function _setFxSlot(card, side, idx, susp) {
+// kind の演出を n 体ぶん集め始める（集めないなら false。1体ずつの演出になる）
+function _hitCollectStart(kind, n) {
+  if (_hitCollect || n < MOVE_BATCH_MIN || !_hitFxOn()) return false;
+  // 「デッキが増えたとき」等をその場で発火する処理の中では、演出より先に反応の効果が出てしまうので集めない
+  if (kind === 'deck' && !(_queueResolveDepth > 0)) return false;
+  _hitCollect = { kind, items: [] };
+  return true;
+}
+// 集めた分を1回の演出で見せてから done()
+function _hitCollectEnd(ctx, done) {
+  const h = _hitCollect; _hitCollect = null;
+  const got = (h && h.items) || [];
+  if (got.length === 0) { done(); return; }
+  _effectHitSync(ctx, h.kind, Object.assign({}, got[0], { cards: got }), done);
+}
+// 盤面上の演出（消滅・手札に戻す・デッキに戻す）用に、場を離れるカードがいた場所を覚える（zone:'tamer' ならテイマーエリア）
+function _setFxSlot(card, side, idx, susp, zone) {
   if (!card || idx == null || idx < 0) return;
-  try { Object.defineProperty(card, '_fxSlot', { value: { side, idx, susp: !!susp }, enumerable: false, writable: true, configurable: true }); } catch (_) {}
+  try { Object.defineProperty(card, '_fxSlot', { value: Object.assign({ side, idx, susp: !!susp }, zone ? { zone } : {}), enumerable: false, writable: true, configurable: true }); } catch (_) {}
 }
 // 相手の画面向けの場所（側を入れ替える）
 function _fxSlotForRemote(c) {
   const s = c && c._fxSlot;
-  return s ? { side: s.side === 'player' ? 'ai' : 'player', idx: s.idx, susp: !!s.susp } : null;
+  return s ? Object.assign({ side: s.side === 'player' ? 'ai' : 'player', idx: s.idx, susp: !!s.susp }, s.zone ? { zone: s.zone } : {}) : null;
 }
 function _effectHitSync(ctx, kind, p, cb, fallback) {
   const done = () => { try { cb && cb(); } catch (e) { console.error('[effectHit]', e); } };
   if (!_hitFxOn() || !p || !p.card) { if (fallback) fallback(); else done(); return; }
-  if (_hitCollect && kind === 'hand' && !p.cards) { _hitCollect.push({ card: p.card, remote: !!p.remote }); done(); return; }
+  if (_hitCollect && kind === _hitCollect.kind && !p.cards) {
+    _hitCollect.items.push({ card: p.card, remote: !!p.remote, top: !!p.top, bottom: !!p.bottom, faceUp: !!p.faceUp });
+    done(); return;
+  }
   // 盤面の上の演出の、カードがいた場所（進化元を破棄: どのカードの下か）
   let _hitFrom = null;
   if (kind === 'evo_discard' || kind === 'security' || kind === 'hand' || kind === 'deck') {
@@ -9835,6 +9872,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     let pickedCount = 0;
     const _autoAll = sel.count === 'all' && !isOptional && !sel.action && dest !== 'play' && !_slots;
     let _autoTok = null;
+    let _autoBatched = false; // 全部をまとめて移動する演出を出したか（このあとの1枚ずつの演出は省略）
     // 1枚選んでから、その移動（演出）が終わるまでは、ほかのカードもボタンも受け付けない。
     // （以前は移動演出の間に別のカードを選べてしまい、「1枚」の効果でも2枚手札に加えられた）
     let _picking = false;
@@ -10006,7 +10044,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
           };
           _lockPick();
           // 相手画面にもどこへ移動したか通知（カード移動演出付き）
-          sendRemote({ type: 'fx_remoteDeckOpenAct', cardNo: entry.card.cardNo, name: entry.card.name, to: dest });
+          sendRemote({ type: 'fx_remoteDeckOpenAct', cardNo: entry.card.cardNo, name: entry.card.name, to: dest, noFx: _autoBatched });
           // 「カード移動演出」を挟む（hand / trash のみ。fxCardMove が無い環境ではフォールバック）。CPU は受け取り側が演出を出す
           if ((dest === 'hand' || dest === 'trash') && window._fxCardMove && !_cpu) {
             const toLabel = dest === 'hand' ? '手札' : 'トラッシュ';
@@ -10031,7 +10069,17 @@ function showDeckOpenUI(opened, step, ctx, callback) {
         stepEl.innerText = describeFilter(filter) + ' を全て' + _deckOpenDestLabel(sel) + '（' + _act.length + '枚）';
         cardEls.forEach(e => { if (!e.removed) e.wrap.onclick = null; });
         const _tok = (_autoTok = {});
-        setTimeout(() => { if (_autoTok === _tok && !_act[0].removed) _act[0]._pick(); }, pickedCount === 0 ? 1200 : 250);
+        const _autoGo = () => { if (_autoTok === _tok && !_act[0].removed) _act[0]._pick(); };
+        const _autoTo = dest === 'hand' ? '手札' : dest === 'trash' ? 'トラッシュ' : '';
+        if (!_autoBatched && _autoTo && !sel._orChoices && _moveBatchOn(_act.length, _autoTo)) {
+          setTimeout(() => {
+            if (_autoTok !== _tok) return;
+            _autoBatched = true;
+            _moveBatchIntro(ctx, _act.map((e) => e.card), 'オープンしたカード', _autoTo, _autoGo, _cpu ? { noEach: true } : {});
+          }, 1200);
+          return;
+        }
+        setTimeout(_autoGo, _autoBatched ? 30 : pickedCount === 0 ? 1200 : 250);
         return;
       }
       if (_act.length === 1 && pickedCount < maxCount && typeof _act[0]._pick === 'function') {
@@ -10103,10 +10151,10 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       return;
     }
     if (returnTo === 'trash') {
-      // 残りをトラッシュへ送る移動演出（3枚以上は一覧で1回）が終わってから次へ進む（登場させたデジモンの【登場時】等は
+      // 残りをトラッシュへ送る移動演出（2枚以上は一覧で1回）が終わってから次へ進む（登場させたデジモンの【登場時】等は
       // この後。アンドロモン EX12-055 で、移動演出に重なって【登場時】の効果発動が出ていた）
       const cards = remaining.map(e => e.card);
-      const many = cards.length >= 3;
+      const many = _moveBatchOn(cards.length, 'トラッシュ');
       remaining.forEach(e => {
         sendRemote({ type: 'fx_remoteDeckOpenAct', cardNo: e.card.cardNo, name: e.card.name, to: 'trash', noFx: many });
         deckOwner.trash.push(e.card);
@@ -10115,7 +10163,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
         removeEntry(e);
       });
       ctx.renderAll && ctx.renderAll();
-      // CPU: 移動演出は受け取り側が出す（3枚以上は一覧を受け取り側に出し、OK を押したら次へ）
+      // CPU: 移動演出は受け取り側が出す（2枚以上は一覧を受け取り側に出し、終わったら次へ）
       if (_cpu) { if (many) _moveBatchIntro(ctx, cards, 'オープンしたカード', ownLbl + 'トラッシュ', finishReturnPhase, { noEach: true }); else finishReturnPhase(); return; }
       if (typeof window === 'undefined' || typeof window._fxCardMove !== 'function') { finishReturnPhase(); return; }
       overlay.style.display = 'none';
@@ -10128,7 +10176,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       else runMoves();
       return;
     }
-    // quiet: 相手の画面の1枚ずつの移動演出は出さない（3枚以上で一覧の演出を出すとき）
+    // quiet: 相手の画面の1枚ずつの移動演出は出さない（2枚以上で一覧の演出を出すとき）
     const placeFn = (card, position, quiet) => {
       if (position === 'top') deckOwner.deck.unshift(card);
       else deckOwner.deck.push(card);
@@ -10140,7 +10188,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     };
 
     // 戻す順番（タップした順）。全部選び終えたら（「上か下だけに戻す」なら上下を選んでから）まとめてデッキに戻し、
-    // 移動演出を出す（3枚以上は一覧でまとめて。コピペモン BT26-084 の要望）
+    // 移動演出を出す（2枚以上は一覧でまとめて。コピペモン BT26-084 の要望）
     const _order = [];
     let _cpuTopBottomPick = null; // CPU が決めた「上か下か」
     const _placeAll = (pos) => {
@@ -10149,10 +10197,10 @@ function showDeckOpenUI(opened, step, ctx, callback) {
       // 「上か下だけ」で上を選んだときは1枚目に選んだカードが一番上。下はどちらも選んだ順に下へ
       const placeList = (returnTo === 'deck_top_or_bottom' && pos === 'top') ? _order.slice().reverse() : _order.slice();
       const toLabel = ownLbl + 'デッキ' + (pos === 'top' ? '(上)' : '(下)');
-      const many = _order.length >= 3;
+      const many = _moveBatchOn(_order.length, toLabel);
       overlay.style.display = 'none';
       const done = () => { ctx.renderAll && ctx.renderAll(); finishReturnPhase(); };
-      // CPU: 移動演出は受け取り側が出す（3枚以上は一覧を受け取り側に出し、OK を押したら置く）
+      // CPU: 移動演出は受け取り側が出す（2枚以上は一覧を受け取り側に出し、終わったら置く）
       if (_cpu) {
         if (many) _moveBatchIntro(ctx, _order, 'オープンしたカード', toLabel, () => { placeList.forEach((c) => placeFn(c, pos, true)); done(); }, { noEach: true });
         else { placeList.forEach((c) => placeFn(c, pos, false)); done(); }
@@ -24853,6 +24901,7 @@ function executeRecipeStep(step, ctx, store, callback) {
                   onSide: isOwn ? 'opp' : 'self', // 受信側視点: 'self'=自分側 / 'opp'=相手側
                   removeCount: actualN,
                   hitFx: _hitFxOn(), // 退化の演出は fx_effectHit で送るので、受信側の移動演出は出さない
+                  batch: !_hitFxOn() && _moveBatchOn(removed.length, 'トラッシュ'), // 並べて見せる演出（fx_moveBatch）を別に送るか
                 });
                 // 受信側の bs.player 上書き防止用 + 自側 (送信側) の bs.ai 上書き防止用
                 // (markEvoModified は両方向で機能する flag)
@@ -26821,7 +26870,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (_edIsOpp && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
           const _ti = opponent.battleArea.indexOf(tgt);
           if (_ti >= 0) {
-            window._onlineSendCommand({ type: 'fx_evoDiscard', targetName: tgt.name, discardedNames: _names, targetIdx: _ti, count: _cnt, fromTop: true });
+            window._onlineSendCommand({ type: 'fx_evoDiscard', targetName: tgt.name, discardedNames: _names, targetIdx: _ti, count: _cnt, fromTop: true, batch: false });
             if (window._markEvoModified) window._markEvoModified('ai', _ti);
           }
         }
@@ -26937,7 +26986,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (cards.length === 0) { done(); return; }
         ctx.addLog && ctx.addLog('🗑 ' + (ctx.side === 'player' ? '相手' : '自分') + 'のデッキ上から「' + cards.map(c => c.name || '?').join('」「') + '」をトラッシュへ');
         ctx.renderAll && ctx.renderAll();
-        if (cards.length >= 3 && typeof window._showMoveBatch === 'function') { window._showMoveBatch(cards, _dtOppPre + 'デッキ', _dtOppPre + 'トラッシュ', done); return; }
+        if (_moveBatchOn(cards.length, 'トラッシュ')) { window._showMoveBatch(cards, _dtOppPre + 'デッキ', _dtOppPre + 'トラッシュ', done); return; }
         let q = 0;
         const nx = () => {
           if (q >= cards.length || !window._fxCardMove) { done(); return; }
@@ -26968,7 +27017,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       // CPU のデッキは「相手のデッキ → 相手のトラッシュ」と出す（以前は自分のデッキのように出ていた）
       const _dtPre = ctx.side === 'player' ? '' : '相手の';
       let i = 0;
-      const _dtBatch = Math.min(n, (player.deck || []).length) >= 3;
+      const _dtBatch = _moveBatchOn(Math.min(n, (player.deck || []).length), 'トラッシュ');
       const trashOne = () => {
         if (i >= n || !player.deck || player.deck.length === 0) {
           if (ctx.bs) ctx.bs._lastActionCount = i;
@@ -26994,7 +27043,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             });
           } catch(_) {}
         }
-        // 3枚以上は一覧の演出を出し済み（_moveBatchIntro）なので、1枚ずつの表示は省略する
+        // 2枚以上は一覧の演出を出し済み（_moveBatchIntro）なので、1枚ずつの表示は省略する
         if (_dtBatch) { if (window._fxCardMove) window._fxCardMove(top, _dtPre + 'デッキ', _dtPre + 'トラッシュ', trashOne); else trashOne(); return; }
         // 一瞬カード画像を中央表示してから移動（簡易演出）
         const overlay = document.createElement('div');
@@ -27455,9 +27504,10 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _skOne = () => {
             if (_skK >= moved.length) { callback(); return; }
             const c = moved[_skK++];
-            _fxMoveSync(ctx, c, '「' + (src.name || '') + '」の一番上', _skTo, _skOne, _pudFaceDown ? (ctx.side === 'player' ? { remoteFaceDown: true } : { faceDown: true }) : {});
+            _fxMoveSync(ctx, c, '「' + (src.name || '') + '」の一番上', _skTo, _skOne, _skOpts);
           };
-          _skOne();
+          const _skOpts = _pudFaceDown ? (ctx.side === 'player' ? { remoteFaceDown: true } : { faceDown: true }) : {};
+          _moveBatchIntro(ctx, moved, '「' + (src.name || '') + '」の一番上', _skTo, _skOne, _skOpts);
           return;
         }
         callback();
@@ -27935,15 +27985,19 @@ function executeRecipeStep(step, ctx, store, callback) {
           };
           const _psMoveNow = (list) => {
             let _psMoved = 0;
+            const _psCol = _hitCollectStart('security', (list || []).length); // 2体以上は全部置いてから、まとめて1回の演出
             const _psCtxBase = { bs: ctx.bs, addLog: ctx.addLog, renderAll: ctx.renderAll, updateMemGauge: ctx.updateMemGauge };
             // 1体ずつ: セキュリティに置かれるのも「バトルエリアを離れる」ので、離れるときの置換効果（【分離】【守護】
             // 「離れるとき〜離れない」等）を先に判定する（デッキに戻す・手札に戻すと同じ tryCancelViaLeaveBattle）
             const _psNext = (k) => {
               if (k >= list.length) {
-                if (ctx.bs) ctx.bs._lastActionCount = _psMoved;
-                ctx.renderAll && ctx.renderAll();
-                try { applyPermanentEffects(ctx.bs, ctx.side, ctx); } catch (_) {}
-                callback(_psIsCost && _psMoved === 0 ? false : undefined);
+                const _psFin = () => {
+                  if (ctx.bs) ctx.bs._lastActionCount = _psMoved;
+                  ctx.renderAll && ctx.renderAll();
+                  try { applyPermanentEffects(ctx.bs, ctx.side, ctx); } catch (_) {}
+                  callback(_psIsCost && _psMoved === 0 ? false : undefined);
+                };
+                if (_psCol) _hitCollectEnd(ctx, _psFin); else _psFin();
                 return;
               }
               const e = list[k];
@@ -27981,6 +28035,7 @@ function executeRecipeStep(step, ctx, store, callback) {
               const zi = zArr.indexOf(c);
               if (zi === -1) { console.warn('[place_on_security_top] 選んだカードが場に見つからない', c && c.name, e.zone, e.own); return; }
               _psMoved++;
+              if (_psCol) _setFxSlot(c, (ctx.bs && _psP === ctx.bs.player) ? 'player' : 'ai', zi, c.suspended, e.zone === 'tamerArea' ? 'tamer' : '');
               if (e.zone === 'battleArea') zArr[zi] = null; else zArr.splice(zi, 1);
               (c.stack || []).forEach(x => _psP.trash.push(x));
               (c.linkedCards || []).forEach(x => _psP.trash.push(x));
@@ -28131,7 +28186,10 @@ function executeRecipeStep(step, ctx, store, callback) {
             const from = '「' + ((h && h.name) || '') + '」の進化元';
             _fxMoveSync(ctx, c, _pePre + from, _pePre + _peTo, _peNext, { faceUp: _peFaceUp, fromHost: h, remoteFrom: _peRpre + from, remoteTo: _peRpre + _peTo });
           };
-          _peNext();
+          const _peFroms = [...new Set(_peFx.map((x) => '「' + ((x.h && x.h.name) || '') + '」の進化元'))];
+          const _peFrom0 = _peFroms.length === 1 ? _peFroms[0] : '進化元';
+          _moveBatchIntro(ctx, _peFx.map((x) => x.c), _pePre + _peFrom0, _pePre + _peTo, _peNext,
+            { faceUp: _peFaceUp, fromHosts: _peFx.map((x) => x.h), remoteFrom: _peRpre + _peFrom0, remoteTo: _peRpre + _peTo });
         };
         if (effectiveSide === 'ai' || _peStacked) { _pePlace(_peCands.slice(0, _peWant)); break; }
         showTrashCardPicker(_peCands, Math.min(_peWant, _peCands.length), _pickOptional(ctx, step, !!step.optional),
@@ -28210,7 +28268,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const c = removed[_stkI++];
           _fxMoveSync(ctx, c, _stkFrom, _stkTo, _stkNext, { faceUp: true, fromHost: src });
         };
-        _stkNext();
+        _moveBatchIntro(ctx, removed, _stkFrom, _stkTo, _stkNext, { faceUp: true, fromHost: src });
         break;
       }
 
@@ -28720,6 +28778,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const ti = (opponent.tamerArea || []).indexOf(c);
           if (ti === -1) { doneCb && doneCb(); return; }
           const _rdSideName = (ctx.bs && opponent === ctx.bs.player) ? 'player' : 'ai';
+          const _rdSusp = !!c.suspended;
           opponent.tamerArea.splice(ti, 1);
           if (c.stack) c.stack.forEach(s => { delete s._faceDown; opponent.trash.push(s); });
           if (c.linkedCards) c.linkedCards.forEach(s => opponent.trash.push(s));
@@ -28732,6 +28791,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           }
           ctx.renderAll();
           const _after = () => _deckIncreased(ctx, _rdSideName, () => doneCb && doneCb());
+          if (_hitCollect && _hitCollect.kind === 'deck') { _setFxSlot(c, _rdSideName, ti, _rdSusp, 'tamer'); _effectHitSync(ctx, 'deck', { card: c, top: !!_rdTop, remote: _rdSideName === 'ai' }, _after); return; }
           if (ctx.side !== 'player') { _after(); return; }
           const _rdDk = 'デッキ' + (_rdTop ? '(上)' : '(下)');
           _fxMoveSync(ctx, c, '相手のテイマーエリア', '相手の' + _rdDk, _after, { remoteFrom: '自分のテイマーエリア', remoteTo: '自分の' + _rdDk });
@@ -28746,8 +28806,10 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _rdRun = (picked) => {
             const list = (picked || []).filter(e => e && e.card);
             let k = 0;
+            const _col = _hitCollectStart('deck', list.length); // 2枚以上は全部戻してから、まとめて1回の演出
+            const _fin = () => { ctx.renderAll(); callback(); };
             const next = () => {
-              if (k >= list.length) { ctx.renderAll(); callback(); return; }
+              if (k >= list.length) { if (_col) _hitCollectEnd(ctx, _fin); else _fin(); return; }
               const e = list[k++];
               if ((opponent.tamerArea || []).includes(e.card)) { _rdReturnTamer(e.card, next); return; }
               let i = opponent.battleArea.indexOf(e.card);
@@ -28770,8 +28832,10 @@ function executeRecipeStep(step, ctx, store, callback) {
           _pickSideTargets(_rdEntries, _rdN, ctx, effectiveSide, false, '🎯 デッキの' + (_rdTop ? '上' : '下') + 'に戻すデジモンを選んでください', (picked) => {
             const list = (picked || []).filter(e => e && e.card);
             let k = 0;
+            const _col = _hitCollectStart('deck', list.length); // 2体以上は全部戻してから、まとめて1回の演出
+            const _fin = () => { ctx.renderAll(); callback(); };
             const next = () => {
-              if (k >= list.length) { ctx.renderAll(); callback(); return; }
+              if (k >= list.length) { if (_col) _hitCollectEnd(ctx, _fin); else _fin(); return; }
               const e = list[k++];
               const c = e.card;
               // 1体目を戻している間に相手からの同期でカードが作り直されることがある: 元の位置の同じカード → 同じカード（1枚だけ）の順に探す
@@ -28863,13 +28927,17 @@ function executeRecipeStep(step, ctx, store, callback) {
           }
           let k = 0, _rdoReturned = 0;
           const _rdoReturnedCards = [];
+          const _rdoCol = _hitCollectStart('deck', list.length); // 2枚以上は全部戻してから、まとめて1回の演出
           const next = () => {
             if (k >= list.length) {
               // 戻したカード（bs._lastActionCards）も記録する（「戻したテイマーの登場コスト分」クティーラモン LM-006 の value_from）
               if (ctx.bs) { ctx.bs._lastActionCount = _rdoReturned; ctx.bs._lastActionCards = _rdoReturnedCards.slice(); }
               // コストで1枚も戻せなかった（離れない効果で残った・選んだカードが場にもう無い等）なら支払えなかった
-              if (_rdoIsCost && _rdoReturned === 0) { ctx.addLog('💨 デッキに戻せなかったため、コストを支払えません'); callback(false); return; }
-              callback(true);
+              const _fin = () => {
+                if (_rdoIsCost && _rdoReturned === 0) { ctx.addLog('💨 デッキに戻せなかったため、コストを支払えません'); callback(false); return; }
+                callback(true);
+              };
+              if (_rdoCol) _hitCollectEnd(ctx, _fin); else _fin();
               return;
             }
             const c = list[k++];
@@ -28992,7 +29060,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           }
           doneCb(true);
         };
-        // 2枚以上戻すときは、まとめて選んでから（選ぶ画面1回）、3枚以上なら一覧の演出1回で戻す
+        // 2枚以上戻すときは、まとめて選んでから（選ぶ画面1回）、一覧の演出1回で戻す
         // （アンフィモン＆クリスタルフリーザー EX12-033「トラッシュ3枚をデッキの下に戻すことで」で、1枚選ぶ→演出→1枚選ぶ…と
         // 繰り返していた。デッキに戻す効果は全て同じ）
         const _rdBatch = (want, pool, doneCb) => {
@@ -30895,6 +30963,7 @@ function _showBoardMultiSourcePicker(sources, want, title, optional, done) {
     done(res);
   };
   _targetSelecting = true;
+  if (typeof window !== 'undefined' && window._bcdAutoClose) window._bcdAutoClose();
   setTimeout(() => document.addEventListener('click', onTap, true), 0);
   refresh();
 }
@@ -31091,7 +31160,7 @@ export function resetEffectProcessing(battleStart) {
   // バトル開始時（resetBattleState）だけ: 前のバトルの効果の待ち・選択中の印も持ち越さない
   // （ターン終了ボタンでの強制解除では、待っている効果を消さない）
   if (!battleStart) return;
-  _queueResolveDepth = 0; _targetSelecting = false; _effectQueue.length = 0; _curEffectCtx = null; _leftoverDrainWaiters = null;
+  _queueResolveDepth = 0; _targetSelecting = false; _effectQueue.length = 0; _curEffectCtx = null; _leftoverDrainWaiters = null; _hitCollect = null;
 }
 if (typeof window !== 'undefined') {
   window._isEffectProcessing = isEffectProcessing;

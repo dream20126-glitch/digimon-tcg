@@ -374,7 +374,7 @@ function renderSecurity() {
           const inner = !faceUp ? backHtml
             : (fSrc ? `<img src="${fSrc}" title="${c.name || ''}（表向き）" style="width:100%;height:100%;object-fit:cover;border-radius:2px;outline:1px solid #ffaa00;">`
               : `<div style="font-size:6px;color:#ffaa00;line-height:1.1;overflow:hidden;height:100%;">${c.name || ''}</div>`);
-          const click = faceUp ? ` onclick="event.stopPropagation();showFaceUpSecurity('${side}',${i})" onmouseenter="window._bcdHoverOpen&&_bcdHoverOpen(()=>showFaceUpSecurity('${side}',${i}))" onmouseleave="window._bcdHoverLeave&&_bcdHoverLeave()"` : '';
+          const click = faceUp ? ` onclick="event.stopPropagation();showFaceUpSecurity('${side}',${i})" onmouseenter="window._bcdHoverOpen&&_bcdHoverOpen(()=>showFaceUpSecurity('${side}',${i}),this)" onmouseleave="window._bcdHoverLeave&&_bcdHoverLeave()"` : '';
           return `<div class="sec-card ${side === 'ai' ? 'ai-sec' : 'pl-sec'}" style="position:absolute;top:${i * 10}px;left:0;width:36px;height:28px;${faceUp ? 'cursor:pointer;' : ''}"${click}>${inner}</div>`;
         }).join('') + '</div>';
     } else {
@@ -418,6 +418,11 @@ function underCardsHtml(card, side) {
     html += `<div class="u-card" style="--k:${k};${bg}">${u._faceDown ? backFaceHtml(side, { radius: 3, thin: true }) : ''}</div>`;
   }
   return html;
+}
+// 進化元（テイマーは下に置かれたカード）の枚数の札（カードの右上）
+function stackCountHtml(card) {
+  const n = (card && Array.isArray(card.stack)) ? card.stack.filter(Boolean).length : 0;
+  return n > 0 ? `<div class="stack-n" style="position:absolute;top:1px;right:2px;background:rgba(0,0,0,0.8);color:#ffaa00;font-size:6px;padding:1px 2px;border-radius:2px;">${n}枚</div>` : '';
 }
 // 枠の要素に「下にカードがある」印と枚数を付ける（ずらす幅・となりのカードとの間隔の計算に使う）
 function markUnderCards(el, card) {
@@ -479,9 +484,7 @@ function renderBattleRows() {
         html += `<div class="s-dp${dpMod ? ' s-dp-mod' : ''}">${dpHtml}</div>`;
 
         // 進化元枚数（右上）
-        if (card.stack && card.stack.length > 0) {
-          html += `<div style="position:absolute;top:1px;right:2px;background:rgba(0,0,0,0.8);color:#ffaa00;font-size:6px;padding:1px 2px;border-radius:2px;">${card.stack.length}枚</div>`;
-        }
+        html += stackCountHtml(card);
 
         // Sアタック+/-表示（左上）
         // _permEffects.securityAttackPlus: 永続効果（during_own_turn等）→ 自分ターンのみ表示
@@ -1302,7 +1305,7 @@ function renderTamerRows() {
       sl.innerHTML = underCardsHtml(card, isPlayer ? 'player' : 'ai') + (src
         ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;border-radius:3px;">`
         : `<div style="font-size:7px;color:#ffaa00;padding:2px;">${card.name}</div>`)
-        + `<div class="s-name">${card.name}</div>`;
+        + `<div class="s-name">${card.name}</div>` + stackCountHtml(card);
       // 「次のアクティブフェイズでアクティブにならない」（ピッコロモン BT26-043 等はテイマーにも付く）: デジモンと同じマーク
       const _tSkip = !!(bs._skipUnsuspend && bs._skipUnsuspend[isPlayer ? 'player' : 'ai']) && card.suspended;
       const _tPrev = (Array.isArray(card.buffs) && card.buffs.some(b => b && b.type === 'prevent_unsuspend')) || _tSkip;
@@ -1310,7 +1313,8 @@ function renderTamerRows() {
       const _tCantRest = !!card.cantRest || (Array.isArray(card.buffs) && card.buffs.some(b => b && b.type === 'cant_rest'));
       if (_tPrev || _tCantRest) {
         if (!sl.style.position) sl.style.position = 'relative';
-        sl.innerHTML += `<div style="position:absolute;top:1px;right:1px;background:#9933ff;color:#fff;font-size:8px;font-weight:bold;padding:1px 4px;border-radius:3px;border:1px solid #fff;box-shadow:0 0 5px #9933ff;z-index:5;white-space:nowrap;">${(_tPrev ? '🔄✖' : '') + (_tCantRest ? 'レスト✖' : '')}</div>`;
+        // 右上に下のカードの枚数が出ているときは、その下にずらす
+        sl.innerHTML += `<div style="position:absolute;top:${stackCountHtml(card) ? 18 : 1}px;right:1px;background:#9933ff;color:#fff;font-size:8px;font-weight:bold;padding:1px 4px;border-radius:3px;border:1px solid #fff;box-shadow:0 0 5px #9933ff;z-index:5;white-space:nowrap;">${(_tPrev ? '🔄✖' : '') + (_tCantRest ? 'レスト✖' : '')}</div>`;
       }
 
       sl.onclick = () => window.showBCD && window.showBCD(card, isPlayer ? 'plTamer' : 'aiTamer');
@@ -1422,9 +1426,7 @@ function renderIkusei() {
       iku.innerHTML = `<div class="iku-pile${_ikuRot}">` + underCardsHtml(c, isPlayer ? 'player' : 'ai') + (src
         ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover;border-radius:3px;">`
         : `<div style="font-size:8px;color:${isPlayer ? '#00ff88' : '#ff00fb'};padding:2px;">${c.name}</div>`) + '</div>'
-        + (c.stack && c.stack.length > 0
-          ? `<div style="position:absolute;top:1px;right:2px;background:rgba(0,0,0,0.8);color:#ffaa00;font-size:6px;padding:1px 2px;border-radius:2px;">${c.stack.length}枚</div>`
-          : '');
+        + stackCountHtml(c);
       iku.classList.add('occupied');
       markUnderCards(iku, c);
       if (info) info.innerText = c.name;
@@ -1979,6 +1981,17 @@ export function formatLinkCost(card) {
   return text;
 }
 
+// カード詳細: 進化元のタブを閉じて、本体の詳細（隠していた項目）を出す
+function _bcdRestoreMain(bcd) {
+  delete bcd.dataset.sub;
+  const box = bcd.firstElementChild;
+  if (!box) return;
+  Array.from(box.children).forEach((el) => {
+    if (el.id === 'bcd-evo-view') { el.style.display = 'none'; return; }
+    if (el.dataset.bcdHidden) { el.style.display = el.dataset.bcdPrevDisplay || ''; delete el.dataset.bcdHidden; delete el.dataset.bcdPrevDisplay; }
+  });
+}
+
 // ===== カード詳細画面 =====
 export function showBCD(idxOrCard, source) {
   // 対象選択中はカード詳細を開かない（タップ干渉防止）
@@ -1997,6 +2010,13 @@ export function showBCD(idxOrCard, source) {
 
   const bcd = document.getElementById('b-card-detail');
   if (!bcd) return;
+  // カーソルを当てたままの盤面の描き直しなどで同じカードをもう一度開くとき、進化元のタブを開いている・下まで読んでいる途中なら、
+  // 上に戻さずそのままにする
+  const _bcdKey = [source || '', card.cardNo || '', card.name || ''].join('|');
+  if (window._bcdFromHover && bcd.dataset.panel === '1' && bcd.style.display !== 'none' && bcd.dataset.key === _bcdKey
+      && (bcd.dataset.sub === '1' || bcd.scrollTop > 0)) return;
+  bcd.dataset.key = _bcdKey;
+  _bcdRestoreMain(bcd); // 前回、進化元のタブを開いたまま閉じていたら、隠していた本体の項目を戻しておく
   // 相手のデッキオープンの観戦画面（z-index 65000）の上に出す（相手が手札に加えたカードの詳細を開いたとき、後ろに隠れていた）
   bcd.style.zIndex = source === 'remoteReveal' ? '67000' : '50000';
   // 右上パネル（画像なし・効果だけ）で出す。チュートリアル中は従来の全画面
@@ -2109,17 +2129,14 @@ export function showBCD(idxOrCard, source) {
   if (card.evoSourceEffect && card.evoSourceEffect.trim() && card.evoSourceEffect !== 'なし') {
     evoHtml += _collapsible('evo', evoLabel, '#ffaa00', card.evoSourceEffect);
   }
-  // スタック内の全進化元カードを表示（効果なしでもカード名+なしと表示）
-  // 表示順: 直前の進化形 (stack[0]) → Lv.2 デジタマ (stack[N-1]) ← 物理的な重なり順
-  // ID 番号: ID 0 = 一番下 (デジタマ) → ID N-1 = 直前の進化形
-  // (admin UI で「1枚目=一番下」で指定できるように、ID を逆順に割り当て)
-  // トラッシュのカードは消滅時にstackがクリアされないため、トラッシュ表示時だけ
-  // 内訳を出さない（進化元カードは別々にトラッシュへ送られている実際の状態と合わせる）
-  // 進化元の一覧は、対象選択の確認画面と同じく「進化元を確認する」ボタンで別の画面に切り替えて表示し、
-  // 「← 戻る」で本体の詳細に戻る（進化元が多いと詳細画面が縦に長くなるため）。
-  // チュートリアル中は進化元の各行をスポットライトで指すことがあるため、従来通り詳細画面の中に並べる
+  // 進化元（テイマーは下のカード）は、効果・進化元効果・セキュリティ効果の下に、上から「名前／進化元効果」で並べる。
+  // 名前を押すと、別のタブでそのカードの効果を全部見られる（12/28 ユーザー指定。12/16〜は「進化元カード」ボタンで切り替えていて、
+  // カーソルがカードから離れると消えて読めなかった）。表示順: 直前の進化形 (stack[0]) → Lv.2 デジタマ (stack[N-1])
+  // 要素の番号: 0 = 一番下 (デジタマ) → N-1 = 直前の進化形（チュートリアルの設定画面で「1枚目=一番下」と指定するため）
+  // トラッシュのカードは消滅時に stack がクリアされないため、トラッシュ表示時だけ内訳を出さない
+  // チュートリアル中は、進化元の各行をスポットライトで指すことがあるため、従来どおり進化元効果の枠の中に並べる
   const _box = bcd.firstElementChild;
-  let _evoView = document.getElementById('bcd-evo-view');
+  let _evoView = document.getElementById('bcd-evo-view'); // 進化元1枚の詳細（別のタブ）
   if (!_evoView && _box) {
     _evoView = document.createElement('div');
     _evoView.id = 'bcd-evo-view';
@@ -2127,40 +2144,31 @@ export function showBCD(idxOrCard, source) {
     const _closeBtn = document.getElementById('bcd-close-btn');
     _box.insertBefore(_evoView, _closeBtn && _closeBtn.parentNode === _box ? _closeBtn : null);
   }
-  // 前回開いたときに進化元の画面のままなら本体の詳細に戻しておく
+  let _mainScroll = 0; // タブを開く前に読んでいた位置（戻ったときに同じ所から読めるように）
+  // 前回開いたときに進化元のタブのままなら本体の詳細に戻しておく
   const _showMainView = () => {
-    delete bcd.dataset.sticky;
-    if (!_box) return;
-    Array.from(_box.children).forEach((el) => {
-      if (el === _evoView) { el.style.display = 'none'; return; }
-      if (el.dataset.bcdHidden) { el.style.display = el.dataset.bcdPrevDisplay || ''; delete el.dataset.bcdHidden; delete el.dataset.bcdPrevDisplay; }
-    });
-    if (_box.parentNode) _box.parentNode.scrollTop = 0;
+    _bcdRestoreMain(bcd);
+    bcd.scrollTop = _mainScroll;
   };
   const _showEvoView = () => {
     if (!_box || !_evoView) return;
+    _mainScroll = bcd.scrollTop;
     Array.from(_box.children).forEach((el) => {
-      if (el === _evoView || el.id === 'bcd-close-btn' || el.id === 'bcd-zoom-btn' || el.id === 'bcd-drag-handle') return;
+      if (el === _evoView || el.id === 'bcd-close-btn' || el.id === 'bcd-zoom-btn' || el.id === 'bcd-x-btn' || el.id === 'bcd-drag-handle') return;
       el.dataset.bcdHidden = '1';
       el.dataset.bcdPrevDisplay = el.style.display || '';
       el.style.display = 'none';
     });
     _evoView.style.display = 'block';
-    // 12/16: 進化元・下のカードの一覧を開いている間は、カーソルが外れても消さない（「← 戻る」「✕ 閉じる」で閉じる）
-    bcd.dataset.sticky = '1';
-    if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
-    const _cl = document.getElementById('bcd-evo-close');
-    if (_cl) _cl.onclick = (e) => { e.stopPropagation(); delete bcd.dataset.sticky; closeBCD(); };
-    if (_box.parentNode) _box.parentNode.scrollTop = 0;
+    bcd.dataset.sub = '1';
+    bcd.scrollTop = 0;
   };
-  _showMainView();
   if (_evoView) _evoView.innerHTML = '';
   const _esc = (t) => String(t == null ? '' : t).replace(/[&<>]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;' }[c]));
   const _tutOn = typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active;
   // 裏向きで重ねられているカードは、持ち主（自分）の画面でだけ中身を見られる。相手のカードなら伏せる
   const _ownCard = source === 'plBattle' || source === 'plIkusei'
     || ((source !== 'aiBattle' && source !== 'aiIkusei') && !!(bs.player && ((bs.player.battleArea || []).includes(card) || (bs.player.tamerArea || []).includes(card) || bs.player.ikusei === card)));
-  const _fdTag = '<span style="color:#888;font-size:10px;font-weight:normal;">（裏向き・自分だけ確認できます）</span>';
   // テイマーの下のカード（デジクロス等で表向きに置いたカード）は、進化元効果だけでなくカード全体の効果を見せる（12/16 P-096 台帳）
   const _tamerHost = card.type === 'テイマー';
   const _hasTxt = (t) => !!(t && String(t).trim() && t !== 'なし');
@@ -2171,77 +2179,59 @@ export function showBCD(idxOrCard, source) {
     if (_hasTxt(sc.securityEffect)) parts.push('<div style="color:#ffaa00;font-size:9px;margin-top:3px;">セキュリティ効果</div><div style="color:#ddd;">' + _markLimit(sc.securityEffect, _limitUsed(sc)) + '</div>');
     return parts.length ? parts.join('') : '<div style="color:#555;">効果なし</div>';
   };
-  if (source !== 'trash' && card.stack && card.stack.length > 0) {
-    const _n = card.stack.length;
-    // 12/16: 右上パネルでも「進化元カード」ボタンで別の画面に切り替えて見せる（ユーザー指定。テイマーの下も同じ）
-    if (_tutOn || !_evoView) {
-      let stackHtml = '<div id="bcd-evo-source-stack">';
-      card.stack.forEach((s, i) => {
-        const idForDom = card.stack.length - 1 - i; // 一番下=0, 直前=N-1
-        if (s._faceDown && !_ownCard) {
-          stackHtml += '<div id="bcd-evo-source-stack-' + idForDom + '" style="margin-top:6px;border-top:1px solid #222;padding-top:4px;color:#888;font-size:10px;">裏向きのカード</div>';
-          return;
-        }
-        const hasEvo = s.evoSourceEffect && s.evoSourceEffect.trim() && s.evoSourceEffect !== 'なし';
-        const sLabel = _tamerHost ? 'テイマーの下' : evoSourceEffectLabel(s);
-        stackHtml += '<div id="bcd-evo-source-stack-' + idForDom + '" style="margin-top:6px;border-top:1px solid #222;padding-top:4px;">'
-          + '<div style="color:#ffaa00;font-size:9px;margin-bottom:2px;">' + sLabel + ': ' + s.name + (s.level ? ' (Lv.' + s.level + ')' : '') + (s._faceDown ? '（裏向き）' : '') + '</div>'
-          + (_tamerHost ? '<div style="font-size:10px;">' + _fullStackTxt(s) + '</div></div>'
-            : '<div style="font-size:10px;color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div>');
-      });
-      stackHtml += '</div>';
-      evoHtml += stackHtml;
-    } else {
-      // 進化元の画面（対象選択の確認画面 showTargetConfirm と同じ見た目）
-      _evoView.innerHTML = '<div style="color:#00fbff;font-weight:bold;font-size:14px;margin-bottom:4px;">「' + _esc(card.name) + '」の' + (_tamerHost ? '下のカード' : '進化元') + '</div>'
-        + '<div style="color:#888;font-size:11px;margin-bottom:10px;">' + _n + '枚・上から順</div>'
-        + '<div style="color:#666;font-size:10px;margin:-6px 0 8px;">タップで詳細を表示</div>'
-        // 1行ずつ「名前（Lv）」だけを並べ、タップで詳細（画像・進化元効果）を開閉する（進化元が多いと長くなるため）。
-        // 裏向きのカードは裏面で表示し、持ち主（自分）だけタップで中身を確認できる
-        + '<div id="bcd-evo-source-stack" style="text-align:left;">' + card.stack.map((s, i) => {
-          const idForDom = card.stack.length - 1 - i;
-          const _back = '<span style="display:inline-block;width:22px;height:30px;flex:none;">' + backFaceHtml(_ownCard ? 'player' : 'ai', { radius: 2, thin: true }) + '</span>';
-          if (s._faceDown && !_ownCard) return '<div id="bcd-evo-source-stack-' + idForDom + '" style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #222;color:#888;font-size:12px;">' + _back + (i + 1) + '. 裏向きのカード</div>';
-          const sImg = _bcdPanelMode ? '' : cardImg(s);
-          const hasEvo = _tamerHost ? (_hasTxt(s.effect) || _hasTxt(s.evoSourceEffect) || _hasTxt(s.securityEffect)) : (s.evoSourceEffect && s.evoSourceEffect.trim() && s.evoSourceEffect !== 'なし');
-          const _head = s._faceDown
-            ? _back + '<span style="color:#aaa;">' + (i + 1) + '. 裏向きのカード</span><span style="color:#666;font-size:10px;">（タップで確認）</span>'
-            : '<span style="color:#fff;font-weight:bold;">' + (i + 1) + '. ' + _esc(s.name) + '（Lv.' + _esc(s.level || '?') + '）</span>' + (hasEvo ? '<span style="color:#ffaa00;font-size:10px;">効果あり</span>' : '');
-          return '<div id="bcd-evo-source-stack-' + idForDom + '" style="border-top:1px solid #222;">'
-            + '<div class="bcd-evo-row" style="display:flex;gap:8px;align-items:center;padding:6px 0;font-size:12px;cursor:pointer;">' + _head + '<span class="bcd-evo-caret" style="margin-left:auto;color:#00fbff;font-size:10px;">▼</span></div>'
-            + '<div class="bcd-evo-detail" style="display:none;gap:10px;align-items:flex-start;padding:0 0 8px;">'
-            + (sImg ? '<img src="' + sImg + '" style="width:56px;border-radius:4px;flex:none;">' : '')
-            + '<div style="min-width:0;font-size:11px;line-height:1.6;"><div style="color:#fff;font-weight:bold;font-size:12px;">' + _esc(s.name) + '（Lv.' + _esc(s.level || '?') + '）' + (s._faceDown ? _fdTag : '') + '</div>'
-            + (_tamerHost ? _fullStackTxt(s) + '</div></div></div>'
-              : '<div style="color:#ffaa00;font-size:10px;">' + evoSourceEffectLabel(s) + '</div>'
-              + '<div style="color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div></div></div>');
-        }).join('') + '</div>'
-        + '<div style="margin:12px 0;"><button type="button" id="bcd-evo-back" style="background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">← 戻る</button>'
-        + ' <button type="button" id="bcd-evo-close" style="background:#111;color:#ff8888;border:1px solid #ff8888;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">✕ 閉じる</button></div>';
-      evoHtml += '<button type="button" id="bcd-evo-stack-toggle" style="display:block;margin:8px auto 0;background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">' + (_tamerHost ? '🃏 下のカード（' + _n + '枚）' : '🃏 進化元カード（' + _n + '枚）') + '</button>';
-    }
+  const _under = (source !== 'trash' && Array.isArray(card.stack)) ? card.stack.filter(Boolean) : [];
+  if (_under.length > 0 && _tutOn) {
+    let stackHtml = '<div id="bcd-evo-source-stack">';
+    _under.forEach((s, i) => {
+      const idForDom = _under.length - 1 - i; // 一番下=0, 直前=N-1
+      if (s._faceDown && !_ownCard) {
+        stackHtml += '<div id="bcd-evo-source-stack-' + idForDom + '" style="margin-top:6px;border-top:1px solid #222;padding-top:4px;color:#888;font-size:10px;">裏向きのカード</div>';
+        return;
+      }
+      const hasEvo = _hasTxt(s.evoSourceEffect);
+      const sLabel = _tamerHost ? 'テイマーの下' : evoSourceEffectLabel(s);
+      stackHtml += '<div id="bcd-evo-source-stack-' + idForDom + '" style="margin-top:6px;border-top:1px solid #222;padding-top:4px;">'
+        + '<div style="color:#ffaa00;font-size:9px;margin-bottom:2px;">' + sLabel + ': ' + s.name + (s.level ? ' (Lv.' + s.level + ')' : '') + (s._faceDown ? '（裏向き）' : '') + '</div>'
+        + (_tamerHost ? '<div style="font-size:10px;">' + _fullStackTxt(s) + '</div></div>'
+          : '<div style="font-size:10px;color:' + (hasEvo ? '#ddd' : '#555') + ';">' + (hasEvo ? _markLimit(s.evoSourceEffect, _limitUsed(s)) : 'なし') + '</div></div>');
+    });
+    stackHtml += '</div>';
+    evoHtml += stackHtml;
   }
-  // リンクしているカード（進化元と同じく別画面で一覧。テラーモン BT26-063 等）
-  const _stackViewHtml = _evoView ? _evoView.innerHTML : '';
-  let _linkViewHtml = '';
+  // 進化元（下のカード）・リンクカードの一覧（セキュリティ効果の下に出す。右上パネルのとき）
   const _linked = (source !== 'trash' && Array.isArray(card.linkedCards)) ? card.linkedCards.filter(Boolean) : [];
-  if (_linked.length > 0 && _evoView) {
-    _linkViewHtml = '<div style="color:#00fbff;font-weight:bold;font-size:14px;margin-bottom:4px;">「' + _esc(card.name) + '」のリンクカード</div>'
-      + '<div style="color:#888;font-size:11px;margin-bottom:10px;">' + _linked.length + '枚</div>'
-      + '<div id="bcd-linked-list" style="text-align:left;">' + _linked.map((l, i) => {
-        const lImg = _bcdPanelMode ? '' : cardImg(l);
-        const lEff = String(l.evoSourceEffect || '').trim();
-        const hasEff = lEff && lEff !== 'なし';
-        return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #222;">'
-          + (lImg ? '<img src="' + lImg + '" style="width:56px;border-radius:4px;flex:none;">' : '')
-          + '<div style="min-width:0;font-size:11px;line-height:1.6;"><div style="color:#fff;font-weight:bold;font-size:12px;">' + (i + 1) + '. ' + _esc(l.name) + (l.cardNo ? '（' + _esc(String(l.cardNo).replace(/_P\d+$/, '')) + '）' : '') + '</div>'
-          + (parseInt(l.linkDp, 10) > 0 ? '<div style="color:#00ff88;font-size:10px;">リンクDP +' + _esc(l.linkDp) + '</div>' : '')
-          + '<div style="color:#ffaa00;font-size:10px;">リンク効果</div>'
-          + '<div style="color:' + (hasEff ? '#ddd' : '#555') + ';">' + (hasEff ? lEff : 'なし') + '</div></div></div>';
-      }).join('') + '</div>'
-      + '<div style="margin:12px 0;"><button type="button" id="bcd-evo-back" style="background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">← 戻る</button>'
-        + ' <button type="button" id="bcd-evo-close" style="background:#111;color:#ff8888;border:1px solid #ff8888;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">✕ 閉じる</button></div>';
-    evoHtml += '<button type="button" id="bcd-linked-toggle" style="display:block;margin:8px auto 0;background:#111;color:#00fbff;border:1px solid #00fbff;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:bold;cursor:pointer;">🔗 リンクカードを確認する（' + _linked.length + '枚）</button>';
+  const _subCards = []; // 名前を押したら開くカード { c, kind }
+  const _hasLv = (c) => c.level != null && !['', '?', 'なし', '-', '—', 'ー'].includes(String(c.level).trim());
+  const _subRow = (c, i, kind, body, id) => {
+    const k = _subCards.push({ c, kind }) - 1;
+    const label = c._faceDown ? '裏向きのカード<span style="color:#888;font-size:10px;font-weight:normal;">（押すと自分だけ確認できます）</span>'
+      : _esc(c.name) + (_hasLv(c) ? '（Lv.' + _esc(c.level) + '）' : '');
+    return '<div' + (id ? ' id="' + id + '"' : '') + ' style="border-top:1px solid #2a2a2a;padding:5px 0 6px;">'
+      + '<button type="button" class="bcd-sub-open" data-k="' + k + '" style="display:flex;width:100%;align-items:center;gap:6px;background:none;border:none;padding:2px 0;margin:0;color:#00fbff;font-size:12px;font-weight:bold;text-align:left;cursor:pointer;font-family:inherit;">'
+      + '<span style="min-width:0;">' + (i + 1) + '. <span style="text-decoration:underline;text-underline-offset:2px;">' + label + '</span></span>'
+      + '<span style="margin-left:auto;flex:none;color:#00fbff;font-size:10px;border:1px solid #00fbff66;border-radius:999px;padding:0 7px;">詳細 ›</span></button>'
+      + (c._faceDown ? '' : body) + '</div>';
+  };
+  const _smallTxt = (label, text) => '<div style="color:#ffaa00;font-size:9px;margin-top:2px;">' + label + '</div><div style="color:#ddd;font-size:11px;line-height:1.6;white-space:pre-line;">' + text + '</div>';
+  const _noTxt = (t) => '<div style="color:#666;font-size:10px;">' + t + '</div>';
+  const _subHead = (t, note) => '<div style="color:#ffaa00;font-size:11px;font-weight:bold;margin:2px 0 4px;">' + t + '<span style="color:#888;font-size:10px;font-weight:normal;">　' + note + '</span></div>';
+  let _underHtml = '';
+  if (_under.length > 0 && !_tutOn) {
+    _underHtml += _subHead('🃏 ' + (_tamerHost ? '下のカード' : '進化元') + '（' + _under.length + '枚）', '上から順')
+      + '<div id="bcd-evo-source-stack">' + _under.map((c, i) => {
+        const id = 'bcd-evo-source-stack-' + (_under.length - 1 - i);
+        // 裏向きのカードは、持ち主（自分）だけが中身を確認できる
+        if (c._faceDown && !_ownCard) return '<div id="' + id + '" style="border-top:1px solid #2a2a2a;padding:6px 0;color:#888;font-size:12px;">' + (i + 1) + '. 裏向きのカード</div>';
+        // テイマーの下のカードは進化元ではないので、進化元効果は出さない（名前を押すとカード全体の効果。12/16 P-096 台帳）
+        const body = _tamerHost ? '' : _hasTxt(c.evoSourceEffect) ? _smallTxt(evoSourceEffectLabel(c), _markLimit(c.evoSourceEffect, _limitUsed(c))) : _noTxt(evoSourceEffectLabel(c) + 'なし');
+        return _subRow(c, i, _tamerHost ? '下のカード' : '進化元', body, id);
+      }).join('') + '</div>';
+  }
+  if (_linked.length > 0) {
+    _underHtml += (_underHtml ? '<div style="height:8px;"></div>' : '') + _subHead('🔗 リンクカード（' + _linked.length + '枚）', '')
+      + '<div id="bcd-linked-list">' + _linked.map((c, i) => _subRow(c, i, 'リンクカード',
+        (parseInt(c.linkDp, 10) > 0 ? '<div style="color:#00ff88;font-size:10px;">リンクDP +' + _esc(c.linkDp) + '</div>' : '')
+        + (_hasTxt(c.evoSourceEffect) ? _smallTxt('リンク効果', _markLimit(c.evoSourceEffect, _limitUsed(c))) : _noTxt('リンク効果なし')), '')).join('') + '</div>';
   }
   if (!evoHtml) evoHtml = '<div style="color:#555;font-size:10px;">' + evoLabel + 'なし</div>';
   evoEl.innerHTML = evoHtml;
@@ -2260,32 +2250,24 @@ export function showBCD(idxOrCard, source) {
       window._bcdOpen[head.getAttribute('data-key')] = open;
     };
   }));
-  // 進化元／リンクカードの画面を切り替えて表示（どちらも同じ別画面の枠を使う）
-  const _openSubView = (html) => {
+  // 進化元（リンクカード・テイマーの下のカード）1枚の詳細を、別のタブで開く
+  const _openSubTab = ({ c, kind }) => {
     if (!_evoView) return;
-    _evoView.innerHTML = html;
-    // 進化元の行をタップしたら詳細を開閉
-    _evoView.querySelectorAll('.bcd-evo-row').forEach((row) => {
-      row.onclick = (e) => {
-        e.stopPropagation();
-        const det = row.nextElementSibling;
-        if (!det) return;
-        const open = det.style.display !== 'none';
-        det.style.display = open ? 'none' : 'flex';
-        const caret = row.querySelector('.bcd-evo-caret');
-        if (caret) caret.textContent = open ? '▼' : '▲';
-      };
-    });
+    const _tab = (id, text, on) => '<button type="button"' + (id ? ' id="' + id + '"' : '') + ' style="min-width:0;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 9px;font-size:11px;font-weight:bold;font-family:inherit;border-radius:7px 7px 0 0;'
+      + (on ? 'background:#00fbff;color:#001218;border:1px solid #00fbff;' : 'background:#0a1a20;color:#00fbff;border:1px solid #00fbff66;border-bottom:none;cursor:pointer;') + '">' + text + '</button>';
+    const _line = (t, color) => t ? '<div style="font-size:12px;color:' + color + ';margin-bottom:4px;">' + t + '</div>' : '';
+    const _blk = (label, color, text) => _hasTxt(text) ? '<div style="background:#111;border:1px solid #333;border-radius:6px;padding:8px;margin-top:8px;"><div style="color:' + color + ';font-size:10px;font-weight:bold;margin-bottom:4px;">' + label + '</div>'
+      + '<div style="color:#ddd;font-size:11px;line-height:1.7;white-space:pre-line;">' + _markLimit(text, _limitUsed(c)) + '</div></div>' : '';
+    const _blks = _blk('効果', 'var(--main-cyan)', c.effect) + _blk(evoSourceEffectLabel(c), '#ffaa00', c.evoSourceEffect) + _blk('🛡 セキュリティ効果', '#ff6644', c.securityEffect);
+    _evoView.innerHTML = '<div style="display:flex;gap:4px;border-bottom:2px solid #00fbff;margin-bottom:8px;">' + _tab('bcd-evo-back', '‹ ' + _esc(card.name), false) + _tab('', _esc(c.name), true) + '</div>'
+      + '<div style="color:#888;font-size:10px;">「' + _esc(card.name) + '」の' + kind + (c._faceDown ? '（裏向き・自分だけ確認できます）' : '') + '</div>'
+      + '<div style="color:#fff;font-weight:bold;font-size:14px;margin:2px 0 6px;">' + _esc(c.name) + (c.cardNo ? ' (' + _esc(String(c.cardNo).replace(/_P\d+$/, '')) + ')' : '') + '</div>'
+      + _line(_esc(formatCardStats(c)), 'var(--main-cyan)') + _line(_esc(formatFeature(c) || ''), '#ffcc66') + _line(formatEvolveCost(c) || '', '#00ff88')
+      + (_blks || '<div style="color:#666;font-size:11px;margin-top:8px;">効果なし</div>');
     const _back = document.getElementById('bcd-evo-back');
     if (_back) _back.onclick = (e) => { e.stopPropagation(); _showMainView(); };
     _showEvoView();
   };
-  const _stackToggle = document.getElementById('bcd-evo-stack-toggle');
-  if (_stackToggle) _stackToggle.onclick = (e) => { e.stopPropagation(); _openSubView(_stackViewHtml); };
-  const _linkedToggle = document.getElementById('bcd-linked-toggle');
-  if (_linkedToggle) _linkedToggle.onclick = (e) => { e.stopPropagation(); _openSubView(_linkViewHtml); };
-  const _evoBack = document.getElementById('bcd-evo-back');
-  if (_evoBack) _evoBack.onclick = (e) => { e.stopPropagation(); _showMainView(); };
   // セキュリティ効果
   let secEl = document.getElementById('bcd-security-effect');
   if (!secEl) {
@@ -2299,6 +2281,17 @@ export function showBCD(idxOrCard, source) {
   } else {
     secEl.innerHTML = '';
   }
+  // 進化元・リンクカードの一覧（セキュリティ効果の下）
+  let underEl = document.getElementById('bcd-under');
+  if (!underEl) {
+    underEl = document.createElement('div');
+    underEl.id = 'bcd-under';
+    underEl.style.cssText = 'margin-top:10px;text-align:left;background:#0a0a0a;padding:8px 10px;border-radius:6px;border:1px solid #443300;';
+    secEl.parentNode.insertBefore(underEl, secEl.nextSibling);
+  }
+  underEl.innerHTML = _underHtml;
+  underEl.style.display = _underHtml ? 'block' : 'none';
+  underEl.querySelectorAll('.bcd-sub-open').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); _openSubTab(_subCards[+b.getAttribute('data-k')]); }; });
 
   document.body.appendChild(bcd);
   _applyBCDLayout(bcd, _bcdPanelMode);
@@ -2316,12 +2309,12 @@ export function showBCD(idxOrCard, source) {
 }
 
 // ===== カード詳細の「右上パネル」表示（12/13 ユーザー指定） =====
-// 画像なしで効果だけを画面右上に出す。PC（マウス）はカードにカーソルを合わせると出て、外すと消える。
-// スマホはカードをタップすると出て、詳細以外の場所をタップすると閉じる（盤面の操作はそのまま効く）。
+// 画像なしで効果だけを画面右上に出す。PC（マウス）はカードにカーソルを合わせると出る。スマホはカードをタップすると出る。
+// どちらも、カーソルを外しても出たままで、詳細以外の場所を押すか ✕ で閉じる（盤面の操作はそのまま効く。12/28 ユーザー指定。
+// 以前の PC は外すと消えていて、詳細までカーソルを動かす間に消えて進化元を見られなかった）。
 // チュートリアル中は従来の全画面の詳細（スポットライト・「閉じる」待ちがこの形に依存している）
 let _bcdModalCss = null;     // 全画面表示のときの style（チュートリアル用に戻す）
 let _bcdModalBoxCss = null;
-let _bcdHideTimer = null;
 function _bcdBig() { try { return localStorage.getItem('bcdBig') === '1'; } catch (_) { return false; } }
 function _bcdIsHoverDevice() {
   try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); } catch (_) { return false; }
@@ -2343,6 +2336,7 @@ function _applyBCDLayout(bcd, panel) {
     if (closeBtn) closeBtn.style.display = '';
     bcd.dataset.panel = '';
     const zb = document.getElementById('bcd-zoom-btn'); if (zb) zb.style.display = 'none';
+    const xb = document.getElementById('bcd-x-btn'); if (xb) xb.style.display = 'none';
     const dh = document.getElementById('bcd-drag-handle'); if (dh) dh.style.display = 'none';
     return;
   }
@@ -2358,21 +2352,27 @@ function _applyBCDLayout(bcd, panel) {
     if (!zb) {
       zb = document.createElement('button');
       zb.id = 'bcd-zoom-btn'; zb.type = 'button';
-      zb.style.cssText = 'position:absolute; top:4px; right:4px; z-index:2; padding:2px 8px; border-radius:999px; border:1px solid #00fbff88; background:#001a22; color:#00fbff; font-size:11px; font-weight:bold; cursor:pointer;';
+      zb.style.cssText = 'position:absolute; top:4px; right:36px; z-index:2; padding:2px 8px; border-radius:999px; border:1px solid #00fbff88; background:#001a22; color:#00fbff; font-size:11px; font-weight:bold; cursor:pointer;';
       zb.onclick = (e) => { e.stopPropagation(); try { localStorage.setItem('bcdBig', _bcdBig() ? '0' : '1'); } catch (_) {} _applyBCDLayout(bcd, true); bcd.style.display = 'flex'; };
       box.insertBefore(zb, box.firstChild);
     }
     zb.textContent = big ? '🔍－ 小さく' : '🔍＋ 大きく';
     zb.style.display = '';
+    let xb = document.getElementById('bcd-x-btn');
+    if (!xb) {
+      xb = document.createElement('button');
+      xb.id = 'bcd-x-btn'; xb.type = 'button'; xb.textContent = '✕'; xb.title = '閉じる';
+      xb.style.cssText = 'position:absolute; top:4px; right:4px; z-index:2; padding:2px 8px; border-radius:999px; border:1px solid #ff888888; background:#220a0a; color:#ff8888; font-size:11px; font-weight:bold; cursor:pointer;';
+      xb.onclick = (e) => { e.stopPropagation(); closeBCD(); };
+      box.insertBefore(xb, zb);
+    }
+    xb.style.display = '';
     _ensureBCDDragHandle(bcd, box);
   }
   _applyBCDSavedPos(bcd);
   if (img) img.style.display = 'none';
   if (closeBtn) closeBtn.style.display = 'none';
   bcd.dataset.panel = '1';
-  // PC: パネルの上にカーソルがある間は消さない（進化元等を読む・押すため）
-  bcd.onmouseenter = () => { if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; } };
-  bcd.onmouseleave = () => _bcdScheduleHide();
 }
 // 12/16: カード詳細パネルは上の「✥ ここをつかんで移動」をドラッグして好きな場所へ動かせる（トラッシュの一覧等のカードに
 // 重なって選べなかった）。動かした位置は覚えておき（localStorage bcdPos）、↺ で右上に戻す
@@ -2398,7 +2398,7 @@ function _ensureBCDDragHandle(bcd, box) {
     dh = document.createElement('div');
     dh.id = 'bcd-drag-handle';
     dh.style.cssText = 'display:flex; align-items:center; gap:6px; margin:-2px 0 6px; padding:3px 6px; border-radius:6px; background:#00fbff1a; border:1px dashed #00fbff66;'
-      + ' color:#9ff; font-size:11px; font-weight:bold; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; width:max-content; max-width:calc(100% - 90px);';
+      + ' color:#9ff; font-size:11px; font-weight:bold; cursor:move; touch-action:none; user-select:none; -webkit-user-select:none; width:max-content; max-width:calc(100% - 122px);';
     const lbl = document.createElement('span');
     lbl.textContent = '✥ つかんで移動';
     const rs = document.createElement('button');
@@ -2417,7 +2417,6 @@ function _ensureBCDDragHandle(bcd, box) {
       const r = bcd.getBoundingClientRect();
       drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
       window._bcdDragging = true;
-      if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
       try { dh.setPointerCapture(e.pointerId); } catch (_) {}
     });
     dh.addEventListener('pointermove', (e) => {
@@ -2440,17 +2439,40 @@ function _ensureBCDDragHandle(bcd, box) {
   }
   dh.style.display = 'flex';
 }
-let _bcdLastMouseMove = 0;
-if (typeof document !== 'undefined') document.addEventListener('mousemove', () => { _bcdLastMouseMove = Date.now(); }, { capture: true, passive: true });
-function _bcdScheduleHide() {
-  if (_bcdHideTimer) clearTimeout(_bcdHideTimer);
-  _bcdHideTimer = setTimeout(() => {
-    _bcdHideTimer = null;
-    if (window._bcdDragging) return; // つかんで動かしている間は消さない
-    { const _b0 = document.getElementById('b-card-detail'); if (_b0 && _b0.dataset.sticky === '1') return; } // 進化元一覧を開いている間は消さない
-    const bcd = document.getElementById('b-card-detail');
-    if (bcd && bcd.dataset.panel === '1' && bcd.style.display !== 'none') closeBCD();
-  }, 250);
+// PC のカーソルの動き（止まったか・ボタンを押しているか）
+const _bcdMouse = { x: 0, y: 0, at: 0, buttons: 0, clickAt: 0 };
+if (typeof document !== 'undefined') {
+  document.addEventListener('mousemove', (e) => { _bcdMouse.x = e.clientX; _bcdMouse.y = e.clientY; _bcdMouse.at = Date.now(); _bcdMouse.buttons = e.buttons; }, { capture: true, passive: true });
+  document.addEventListener('mousedown', () => { _bcdMouse.buttons = 1; _bcdMouse.clickAt = Date.now(); _bcdHoverCancel(); }, { capture: true, passive: true });
+  document.addEventListener('mouseup', () => { _bcdMouse.buttons = 0; _bcdMouse.clickAt = Date.now(); }, { capture: true, passive: true });
+}
+const _bcdPanelShown = () => { const b = document.getElementById('b-card-detail'); return !!(b && b.dataset.panel === '1' && b.style.display !== 'none'); };
+let _bcdHover = null; // いまカーソルが乗っているカード（開くのを待っている間）
+function _bcdHoverCancel() { if (_bcdHover && _bcdHover.timer) clearTimeout(_bcdHover.timer); _bcdHover = null; }
+// カーソルが乗ったカードの詳細を開く。
+// ・詳細が出ていなければすぐ開く
+// ・別のカードの詳細が出ている間は、カーソルが止まってから切り替える（詳細まで動かす途中で通っただけのカードに変わらないように）
+// ・カーソルを動かしていないのに乗った扱いになった（盤面の描き直し・押した直後）ときは、動かすまで開かない
+function _bcdHoverBegin(open, el) {
+  _bcdHoverCancel();
+  const h = _bcdHover = { t0: Date.now(), x: _bcdMouse.x, y: _bcdMouse.y, timer: null };
+  const run = () => {
+    _bcdHoverCancel();
+    window._bcdFromHover = true;
+    try { open(); } catch (e) { console.error('[bcd hover]', e); } finally { window._bcdFromHover = false; }
+  };
+  const still = h.t0 - _bcdMouse.at > 300 || h.t0 - _bcdMouse.clickAt < 600;
+  if (!still && !_bcdMouse.buttons && !_bcdPanelShown()) { run(); return; }
+  const poll = () => {
+    if (_bcdHover !== h) return;
+    h.timer = null;
+    if (el && (!el.isConnected || !el.matches(':hover'))) { _bcdHover = null; return; }
+    const waiting = _bcdMouse.buttons || (still && _bcdMouse.at <= h.t0);
+    if (!waiting && Math.hypot(_bcdMouse.x - h.x, _bcdMouse.y - h.y) <= 8) { run(); return; }
+    h.x = _bcdMouse.x; h.y = _bcdMouse.y;
+    h.timer = setTimeout(poll, 90);
+  };
+  h.timer = setTimeout(poll, 90);
 }
 // PC: カードにカーソルを合わせたら open() で詳細を出す（スマホでは何もしない。タップは各カードの onclick）。
 // 再描画で同じ要素に何度も付けても重ならないよう onmouseenter/onmouseleave に入れる
@@ -2458,18 +2480,9 @@ export function bindBCDHover(el, open) {
   if (!el || !_bcdIsHoverDevice()) return;
   el.onmouseenter = () => {
     if (window._tutorialRunner && window._tutorialRunner.active) return;
-    // 進化元一覧を開いている間は、他のカードにカーソルが乗っても切り替えない（押せば開く）
-    { const _b1 = document.getElementById('b-card-detail'); if (_b1 && _b1.dataset.sticky === '1' && _b1.style.display !== 'none') return; }
-    if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
-    try { open(); } catch (e) { console.error('[bcd hover]', e); }
+    _bcdHoverBegin(open, el);
   };
-  el.onmouseleave = () => {
-    if (!_bcdIsHoverDevice()) return;
-    // カーソルを動かさないのに離れた扱いになった（演出の画面がカーソルの下に出た・盤面の描き直し）ときは閉じない（12/13）
-    if (Date.now() - _bcdLastMouseMove > 300) return;
-    const bcd = document.getElementById('b-card-detail');
-    if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
-  };
+  el.onmouseleave = () => _bcdHoverCancel();
 }
 // ===== TURN の下の ⚙ 設定（投了・ゲートを出る・サウンド）。12/13 ユーザー指定 =====
 // 「ゲートを出る」の行（サウンドボタンも js/audio.js がこの行に入れる）を設定メニューへ移す。
@@ -2675,24 +2688,17 @@ window._landscapeHandOpen = function (open) { window.toggleLandscapeHand(open !=
 
 // HTML の文字列で作るカード（セキュリティ・トラッシュ）用
 window.bindBCDHover = (el, open) => bindBCDHover(el, open);
-window._bcdHoverOpen = function (open) {
+window._bcdHoverOpen = function (open, el) {
   if (!_bcdIsHoverDevice() || (window._tutorialRunner && window._tutorialRunner.active)) return;
-  if (_bcdHideTimer) { clearTimeout(_bcdHideTimer); _bcdHideTimer = null; }
-  try { open(); } catch (e) { console.error('[bcd hover]', e); }
+  _bcdHoverBegin(open, el);
 };
-window._bcdHoverLeave = function () {
-  // スマホ（タップ）でもブラウザが mouseleave を出すので、マウスの端末だけで閉じる（自分のトラッシュの詳細がすぐ消えた。12/13）
-  if (!_bcdIsHoverDevice()) return;
-  if (Date.now() - _bcdLastMouseMove > 300) return;
-  const bcd = document.getElementById('b-card-detail');
-  if (bcd && bcd.dataset.panel === '1') _bcdScheduleHide();
-};
-window._bcdHoverTrash = function (side, idx) {
+window._bcdHoverLeave = function () { _bcdHoverCancel(); };
+window._bcdHoverTrash = function (side, idx, el) {
   const isPlayer = (side === 'player' || side === 'pl');
   const card = (isPlayer ? bs.player.trash : bs.ai.trash)[idx];
-  if (card) window._bcdHoverOpen(() => showBCD(card, 'trash'));
+  if (card) window._bcdHoverOpen(() => showBCD(card, 'trash'), el);
 };
-// スマホ等: 詳細（右上パネル）以外の場所を押したら閉じる。押した先の操作（カードを選ぶ等）はそのまま効く。
+// 詳細（右上パネル）以外の場所を押したら閉じる（PC・スマホとも）。押した先の操作（カードを選ぶ等）はそのまま効く。
 // 別のカードを押したときは、そのカードの onclick でまた開く
 if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', (e) => {
@@ -2705,9 +2711,13 @@ if (typeof document !== 'undefined') {
   }, true);
 }
 
+// 盤面のカードを選ぶ画面が始まるとき等: 出したままの詳細パネルを閉じる（effect-engine.js / battle-combat.js から呼ぶ）
+window._bcdAutoClose = function () { if (_bcdPanelShown()) closeBCD(); };
+
 export function closeBCD() {
   const bcd = document.getElementById('b-card-detail');
-  if (bcd) { bcd.style.display = 'none'; delete bcd.dataset.sticky; }
+  if (bcd) { bcd.style.display = 'none'; delete bcd.dataset.sub; }
+  _bcdHoverCancel();
   if (typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active) {
     try {
       window._tutorialRunner.notifyEvent('card_detail_closed', {});
@@ -2739,7 +2749,7 @@ export function showTrash(side) {
       const zoneBtn = (canZoneMain && canUseZoneMainEffect(c, 'player', bs, 'trash'))
         ? `<button class="menu-btn" style="font-size:8px;padding:2px 4px;margin-top:3px;width:100%;" onclick="event.stopPropagation();useTrashZoneEffect(${i})">⚡ 効果を使う</button>`
         : '';
-      return `<div id="trash-card-${i}" data-card-no="${c.cardNo || ''}" data-card-name="${c.name || ''}" style="text-align:center;cursor:pointer;padding:3px;border:2px solid transparent;border-radius:6px;transition:all 0.2s;" onclick="selectTrashCard('${side}',${i})" onmouseenter="window._bcdHoverTrash&&_bcdHoverTrash('${side}',${i})" onmouseleave="window._bcdHoverLeave&&_bcdHoverLeave()" onmouseover="this.style.transform='translateY(-3px)';this.style.boxShadow='0 4px 12px rgba(0,251,255,0.3)'" onmouseout="this.style.transform='';this.style.boxShadow=''">
+      return `<div id="trash-card-${i}" data-card-no="${c.cardNo || ''}" data-card-name="${c.name || ''}" style="text-align:center;cursor:pointer;padding:3px;border:2px solid transparent;border-radius:6px;transition:all 0.2s;" onclick="selectTrashCard('${side}',${i})" onmouseenter="window._bcdHoverTrash&&_bcdHoverTrash('${side}',${i},this)" onmouseleave="window._bcdHoverLeave&&_bcdHoverLeave()" onmouseover="this.style.transform='translateY(-3px)';this.style.boxShadow='0 4px 12px rgba(0,251,255,0.3)'" onmouseout="this.style.transform='';this.style.boxShadow=''">
         ${src ? `<img src="${src}" style="width:100%;border-radius:4px;">` : `<div style="height:60px;background:#111;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:7px;color:#aaa;">${c.name}</div>`}
         <div style="font-size:7px;color:#888;margin-top:2px;">${c.name}</div>
         ${zoneBtn}

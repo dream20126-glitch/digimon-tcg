@@ -5825,6 +5825,7 @@ export function showBlockConfirm(blocker, attacker, callback, targetInfo, side) 
 
 // side: ブロックする側（省略時 'player'。テスト画面で相手側がブロックするときは 'ai'）
 export function showBlockerSelection(blockerIndices, attacker, callback, side) {
+  if (window._bcdAutoClose) window._bcdAutoClose(); // 出したままのカード詳細が、選ぶカードに重ならないように閉じる
   const _bside = side === 'ai' ? 'ai' : 'player';
   const row = document.getElementById(_bside === 'ai' ? 'ai-battle-row' : 'pl-battle-row');
   if (!row) { callback(null); return; }

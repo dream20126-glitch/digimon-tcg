@@ -11,6 +11,8 @@ import { renderAll, updateMemGauge, updatePhaseBadge, cardImg } from './battle-r
 import { rtdb, ref, set, onValue, remove } from './firebase-config.js';
 import { applyBattleBuffs, removeBattleBuffs } from './battle-combat.js';
 import { hasRecipeTrigger as _hasRecipeTrigger } from './effect-engine.js';
+// 何枚以上なら「並べて見せて、まとめて移動」にするか（effect-engine.js の MOVE_BATCH_MIN とそろえる）
+const MOVE_BATCH_MIN = 2;
 
 // ===== オンライン状態 =====
 let _onlineMode = false;
@@ -321,7 +323,7 @@ export function sendCommand(cmd) {
   }
   // 代わりにトラッシュへ送るカードを決着・稲妻の演出で見せている間は、表示だけの移動演出を送らない（相手の画面も同じ演出が出る）
   if (cmd && window._fxMoveHold > 0 && (cmd.type === 'fx_remoteSelfEvoDiscard' || (cmd.type === 'fx_remoteCardMove' && /トラッシュ/.test(String(cmd.toLabel || ''))))) return;
-  // 3枚以上のまとめての移動は一覧の演出（fx_moveBatch）を送り済みなので、1枚ずつの移動演出は送らない
+  // 2枚以上のまとめての移動は一覧の演出（fx_moveBatch）を送り済みなので、1枚ずつの移動演出は送らない
   if (cmd && (cmd.type === 'fx_remoteCardMove' || cmd.type === 'fx_remoteSelfEvoDiscard') && window._fxMoveBatchSkip > 0
       && !(window._fxMoveBatchSkipAt && Date.now() - window._fxMoveBatchSkipAt > 20000)) return;
   // 相手画面に効果発動ポップアップを出すコマンドの世代番号。遅延送信する fx_effectClose
@@ -1569,7 +1571,7 @@ function onRemoteCommand(cmd) {
         enqueueFx((done) => {
           const _restorePopup = _hideRemoteAnnounceWhile();
           const fin = () => { _restorePopup(); renderAll(); done(); };
-          if (moved.length >= 3 && typeof window._showMoveBatch === 'function') { window._showMoveBatch(moved, 'デッキ', 'トラッシュ', fin); return; }
+          if (moved.length >= MOVE_BATCH_MIN && typeof window._showMoveBatch === 'function') { window._showMoveBatch(moved, 'デッキ', 'トラッシュ', fin); return; }
           let q = 0;
           const nx = () => {
             if (q >= moved.length) { fin(); return; }
@@ -2205,6 +2207,14 @@ function onRemoteCommand(cmd) {
       const recArea = bs[recTargetSide];
       const recLabel = recTargetSide === 'player' ? '自分の' : '相手の';
       enqueueFx((done) => {
+        // 2枚以上は、裏向きのまま並べてまとめて置く
+        if (recCards.length >= MOVE_BATCH_MIN && typeof window._showMoveBatch === 'function') {
+          const cs = recCards.map((c) => ({ ...c, buffs: [], stack: [], suspended: false }));
+          if (!cmd.animOnly) recArea.security.push(...cs);
+          renderAll();
+          window._showMoveBatch(cs, recLabel + 'デッキ', recLabel + 'セキュリティ', () => { renderAll(); done(); }, true);
+          return;
+        }
         let ri = 0;
         const playNextRecover = () => {
           if (ri >= recCards.length) { renderAll(); done(); return; }
@@ -2458,8 +2468,8 @@ function onRemoteCommand(cmd) {
         if (window._onlineSendStateSync) window._onlineSendStateSync();
       } catch(_) {}
       if (cmd.hitFx) break; // 退化の演出は fx_effectHit で届く
-      // 1枚ずつ移動演出（3枚以上なら一覧の演出を1回出して、1枚ずつは省略する）
-      if (removed.length >= 3) break; // 一覧の演出（fx_moveBatch）で表示する
+      // 1枚ずつ移動演出（2枚以上なら一覧の演出を1回出して、1枚ずつは省略する）
+      if (cmd.batch != null ? cmd.batch : removed.length >= MOVE_BATCH_MIN) break; // 一覧の演出（fx_moveBatch）で表示する
       let dedi = 0;
       function dediShowAnim() {
         if (dedi >= removed.length) return;
@@ -2583,8 +2593,12 @@ function onRemoteCommand(cmd) {
       }
       addLog('📤 「' + (cmd.targetName || '???') + '」の進化元から「' + (cmd.discardedNames || '???') + '」破棄！');
       if (cmd.hitFx) break; // 進化元を破棄する演出は fx_effectHit で届く
-      // カード移動演出（1枚ずつ。3枚以上なら一覧の演出を1回出す）
-      if (discardedCards.length >= 3) break; // 一覧の演出（fx_moveBatch）で表示する
+      // カード移動演出。2枚以上で、相手が一覧の演出（fx_moveBatch）を別に送ってくるとき（cmd.batch）は、ここでは出さない
+      if (cmd.batch != null ? cmd.batch : Math.max(cmd.count || 0, discardedCards.length) >= MOVE_BATCH_MIN) break;
+      if (discardedCards.length >= MOVE_BATCH_MIN && typeof window._showMoveBatch === 'function') {
+        enqueueFx((done) => window._showMoveBatch(discardedCards, (cmd.targetName || '???') + 'の進化元', 'トラッシュ', done, false));
+        break;
+      }
       let di = 0;
       function showNextFx() {
         if (di >= discardedCards.length) return;
@@ -2593,8 +2607,7 @@ function onRemoteCommand(cmd) {
           window._fxCardMove(card, (cmd.targetName || '???') + 'の進化元', 'トラッシュ', showNextFx);
         } else { setTimeout(showNextFx, 500); }
       }
-      // 3枚以上は相手が一覧の演出（fx_moveBatch）を別に送ってくるので、1枚ずつの演出は出さない
-      if (discardedCards.length > 0 && !((cmd.count || discardedCards.length) >= 3)) { showNextFx(); }
+      if (discardedCards.length > 0) showNextFx();
       break;
     }
     case 'fx_battleResult': {
@@ -2680,7 +2693,7 @@ function onRemoteCommand(cmd) {
       break;
     }
     case 'fx_moveBatch': {
-      // 相手の効果で3枚以上のカードがまとめて動いた（effect-engine.js の _moveBatchIntro）→ 一覧の演出を1回出す
+      // 相手の効果で2枚以上のカードがまとめて動いた（effect-engine.js の _moveBatchIntro）→ 一覧の演出を1回出す
       // こちらで「OK」を押したら相手に知らせる（相手は両者が押すまで待つ）
       const _ack = () => {
         if (cmd.batchId) sendCommand({ type: 'fx_moveBatchAck', batchId: cmd.batchId });
@@ -2688,7 +2701,7 @@ function onRemoteCommand(cmd) {
         if (cmd.batchId && _cpuBatchAckWaiters[cmd.batchId]) { const w = _cpuBatchAckWaiters[cmd.batchId]; delete _cpuBatchAckWaiters[cmd.batchId]; w(); }
       };
       if (typeof window._showMoveBatch === 'function') {
-        enqueueFx((done) => window._showMoveBatch(cmd.cards || [], cmd.fromLabel || '', cmd.toLabel || '', () => { _ack(); done(); }, !!cmd.faceDown, cmd.spots || undefined));
+        enqueueFx((done) => window._showMoveBatch(cmd.cards || [], cmd.fromLabel || '', cmd.toLabel || '', () => { _ack(); done(); }, cmd.faceDown ? true : (cmd.faceAuto ? undefined : false), cmd.spots || undefined));
       } else _ack();
       break;
     }
@@ -3957,8 +3970,9 @@ function handleRemoteDeckOpenAct(cmd) {
   if (_remoteDeckOpenState.footer) {
     _remoteDeckOpenState.footer.innerText = '📥 「' + (cmd.name || '?') + '」を ' + toLabel;
   }
-  // noFx: 3枚以上をまとめて戻すときは一覧の演出（fx_moveBatch）を別に送っているので、1枚ずつの移動演出は出さない
-  if (cmd.noFx) { if (ent.wrap.parentNode) ent.wrap.parentNode.removeChild(ent.wrap); return; }
+  // noFx: 2枚以上をまとめて動かすときは一覧の演出（fx_moveBatch）を別に送っているので、1枚ずつの移動演出は出さない
+  if (cmd.noFx) {
+    if (cmd.to === 'hand' && !cmd.receiverZone) { try { if (window._replayEvent) window._replayEvent({ k: 'rev', w: 'A', ns: [cmd.cardNo || '?'] }); } catch (_) {} } if (ent.wrap.parentNode) ent.wrap.parentNode.removeChild(ent.wrap); return; }
   // 移動演出（自分の画面と同じ fxCardMove）。演出の列（enqueueFx）で1枚ずつ順に出す（以前はすぐ再生していたため、
   // 2枚をデッキに戻すと2つの演出が重なっていた）。移動元は「相手のオープンしたカード」
   // receiverZone: こちらのデッキ/セキュリティのカードなので、行き先もこちらの領域（「相手の」を付けない）

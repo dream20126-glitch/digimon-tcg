@@ -4056,6 +4056,12 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const restTarget = defaultTarget || { code: 'target_opponent' };
       // 対象が自分自身の場合
       if (restTarget.code === 'target_self') {
+        if (ctx.card && _cannotRest(ctx.card)) {
+          ctx.addLog('🔒 「' + ctx.card.name + '」はレストできない');
+          ctx.renderAll();
+          callback(action && action._isCost ? false : undefined);
+          break;
+        }
         if (ctx.card) {
           ctx.card.suspended = true;
           ctx.addLog('💤 「' + ctx.card.name + '」をレスト');
@@ -4120,12 +4126,15 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           if (hasActiveImmuneEffects(c, ctx.side, _effectSourceTypeOf(ctx))) return false;
           return true;
         });
-        if (_rownCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, callback); break; }
+        // コスト（「自分のデジモン1体をレストさせることで」ピーターモン BT26-027）でレストさせられるデジモンがいなければ、
+        // 支払えないので効果も発揮しない（以前は支払ったことになり、効果だけ使えていた）
+        const _rownFail = () => callback(action && action._isCost ? false : undefined);
+        if (_rownCands.length === 0) { ctx.addLog('⚠ 対象がいません'); showEffectFailed(EFFECT_FAILED_NO_TARGET, _rownFail); break; }
         const _rownN = Math.min(restTarget.count || 1, _rownCands.length);
         const _rownApply = (list) => {
           list.forEach((c) => { c.suspended = true; ctx.addLog('💤 「' + c.name + '」をレスト'); });
           ctx.renderAll();
-          if (list.length === 0) { callback(); return; }
+          if (list.length === 0) { _rownFail(); return; }
           fireWhenOppRestTriggers(ctx.side, ctx.bs, ctx, () => { ctx.renderAll(); callback(); }, list);
         };
         if (effectiveSide === 'ai' || _rownCands.length <= _rownN) { _rownApply(_rownCands.slice(0, _rownN)); break; }
@@ -5330,7 +5339,7 @@ function _cpuCanAttackNow(bs, card) {
   const me = bs && bs.ai;
   if (!me) return false;
   const hasRush = (c) => !!((c._permEffects && c._permEffects.rush) || (Array.isArray(c.buffs) && c.buffs.some(b => b && b.type === 'keyword_rush')));
-  const can = (c) => !!(c && (c.type === 'デジモン' || c.type === 'デュアル') && !c.suspended && !c.cantAttack
+  const can = (c) => !!(c && (c.type === 'デジモン' || c.type === 'デュアル') && !c.suspended && !c.cantAttack && !_cannotRest(c)
     && !(c.summonedThisTurn && !hasRush(c)) && (me.battleArea || []).includes(c));
   if (card) return can(card);
   return (me.battleArea || []).some(can);
@@ -5343,7 +5352,7 @@ function _cpuEffectAttackCands(step, ctx) {
   // 「レストせずアタックできる」ならレスト状態のデジモンも候補（ST26-05）
   const _wrCpu = Array.isArray(step.options) && step.options.includes('without_rest');
   const ok = (c) => !!(c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type) && (me.battleArea || []).includes(c)
-    && (!c.suspended || _wrCpu) && !c.cantAttack && !_summonSickForEffectAttack(step, c));
+    && ((!c.suspended && !_cannotRest(c)) || _wrCpu) && !c.cantAttack && !_summonSickForEffectAttack(step, c));
   if (/^own(:\d+)?$/.test(String(step.target || ''))) {
     return (me.battleArea || []).filter(c => ok(c) && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, 'ai', ctx.card)));
   }
@@ -20139,7 +20148,7 @@ function _stepCandidatesEmpty(st, ctx) {
     // 何も起きないので確認も発動ポップアップも出さない（テティスモン LM-004 進化元。同じ効果すべて共通）
     if ((st.action === 'active' || st.action === 'rest') && (st.target === 'self_card' || st.target === 'self') && card
         && ((me.battleArea || []).includes(card) || (me.tamerArea || []).includes(card))) {
-      return st.action === 'active' ? !card.suspended : !!card.suspended;
+      return st.action === 'active' ? !card.suspended : (!!card.suspended || _cannotRest(card));
     }
     // 取得元から選ぶ処理（登場・置く・手札に加える・リンク）
     if (_NC_ZONE_ACTIONS.has(st.action) && zones.length > 0 && !st.card) {
@@ -20294,7 +20303,7 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
     if (Array.isArray(c.designated_groups) && c.designated_groups.length > 0 && bs && bs[side]) {
       if (!_dgFeasible(c, bs[side], bs, side)) return true;
     }
-    if (c.action === 'rest' && (c.target === 'self' || c.target === 'self_card' || !c.target) && carrier.suspended) return true;
+    if (c.action === 'rest' && (c.target === 'self' || c.target === 'self_card' || !c.target) && (carrier.suspended || _cannotRest(carrier))) return true;
     // 「メモリーを-N することで」「Nコスト支払うことで」: 支払うと相手側の10を超えるなら払えない（公式ルール 1-4-2-2 / 7-1-2-3）
     if (c.action === 'memory_minus' && bs && !_canPayMemCtx({ bs, side }, parseInt(c.value, 10) || 1)) return true;
     // 「このデジモンをアクティブにすることで」は、レスト状態でないと払えない（メガドラモン EX12-064 の進化元効果）
@@ -21926,6 +21935,12 @@ function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
   const slotIdx = atkCard ? player.battleArea.indexOf(atkCard) : -1;
   // 「レストせずアタックできる」（_attackWithoutRest）はレスト状態のデジモンでもアタックできる（ST26-05）
   if (slotIdx === -1 || (atkCard.suspended && !atkCard._attackWithoutRest) || atkCard.cantAttack) { finish(false); return; }
+  // レストさせることができないデジモンはアタック宣言ができない（公式ルール 11-2-5）
+  if (_cannotRest(atkCard) && !atkCard._attackWithoutRest) {
+    ctx.addLog && ctx.addLog('⚠ 「' + atkCard.name + '」はレストできないのでアタックできない');
+    finish(false);
+    return;
+  }
   if (_summonSickForEffectAttack(step, atkCard)) {
     ctx.addLog && ctx.addLog('⚠ 「' + atkCard.name + '」は登場したターンなのでアタックできない');
     finish(false);
@@ -22232,6 +22247,12 @@ function _slotsPartialAssignable(cards, slots, matches) {
 // 「このデジモンをアクティブにできる」でアクティブになっていた）
 function _cannotBeActivated(card) {
   return !!(card && Array.isArray(card.buffs) && card.buffs.some(b => b && b.type === 'prevent_unsuspend'));
+}
+// 「レストできない」（cant_rest。メールモン BT26-019 等）状態か。効果でもコストでもレストさせられないので、「このテイマーを
+// レストさせることで」のコストは支払えない（天馬トモロウ BT25-090 が、レストできない間も「レストしたとき」の効果を使えていた。
+// 以前は、コストの判定がレスト済みかどうかだけを見ていた）
+function _cannotRest(card) {
+  return !!(card && (card.cantRest || (Array.isArray(card.buffs) && card.buffs.some(b => b && b.type === 'cant_rest'))));
 }
 
 // 「効果の上限・量の変更」（effect_cap_modify）。メギドラモンACE LM-026 の進化元効果「【お互いのターン】このデジモンの
@@ -25618,7 +25639,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       const rcTh = step.dp_threshold || 5000;
       const rcArea = opponent.battleArea;
       const rcRow = ctx.side === 'player' ? 'ai' : 'pl';
-      const rcActive = () => { const a = []; for (let i = 0; i < rcArea.length; i++) { const c = rcArea[i]; if (c && !c.suspended) a.push(i); } return a; };
+      const rcActive = () => { const a = []; for (let i = 0; i < rcArea.length; i++) { const c = rcArea[i]; if (c && !c.suspended && !_cannotRest(c)) a.push(i); } return a; };
       const rcRested = [];
       const rcDoRest = (idx) => {
         const c = rcArea[idx];
@@ -29191,7 +29212,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       // （以前はこのデジモンでのアタック確認になっていた）。選んだら「〜でアタックしますか？」は出さない
       if (ctx._forceTargetIdx === undefined && /^own(:\d+)?$/.test(String(step.target || ''))) {
         const _acands = [];
-        (player.battleArea || []).forEach((c, i) => { if (c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type) && (!c.suspended || _withoutRest) && !c.cantAttack && !_summonSickForEffectAttack(step, c)
+        (player.battleArea || []).forEach((c, i) => { if (c && (c.type === 'デジモン' || c.type === 'デュアル' || !c.type) && ((!c.suspended && !_cannotRest(c)) || _withoutRest) && !c.cantAttack && !_summonSickForEffectAttack(step, c)
           // アタックするデジモンの条件（対象の条件。雪片の絆 ED01-10「特徴『アリシオン』を持つ青の自分のデジモン1体」）
           && (!step.filter || cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, ctx.card))) _acands.push(i); });
         if (_acands.length === 0) { ctx.addLog('💨 アタックできるデジモンがいません'); callback(); break; }
@@ -30415,7 +30436,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         let _newlyRested = 0;
         const _restedTamers = [];
         (player.tamerArea || []).forEach((t) => {
-          if (!t || t.suspended) return;
+          if (!t || t.suspended || _cannotRest(t)) return;
           if (_tFilter.color && t.color !== _tFilter.color) return;
           if (_tFilter.type && t.type !== _tFilter.type) return;
           t.suspended = true;
@@ -31414,13 +31435,13 @@ function _summonCostItemPayable(item, card, bs, side) {
   if (code === 'rest') {
     if (t === 'self' || t === 'self_card') {
       const onField = sidePl.battleArea.includes(card) || (sidePl.tamerArea || []).includes(card);
-      return onField && !card.suspended;
+      return onField && !card.suspended && !_cannotRest(card);
     }
     const m = t.match(/^(own_tamer|own|own_digimon)(?::(\d+))?$/);
     if (m) {
       const pool = m[1] === 'own_tamer' ? (sidePl.tamerArea || []) : (sidePl.battleArea || []);
       const n = parseInt(m[2], 10) || 1;
-      return pool.filter(c => c && !c.suspended
+      return pool.filter(c => c && !c.suspended && !_cannotRest(c)
         && (conds.length === 0 || checkConditions(conds, c, bs, side))
         && (!item.filter || cardMatchesFilter(c, item.filter, bs, side, card))).length >= n;
     }
@@ -32082,7 +32103,7 @@ function _getTriggerDiscountOptions(key, playCard, bs, side) {
       let payCosts = null;
       if (restOnly) {
         restSelf = costs.length > 0;
-        if (restSelf && card.suspended) continue;
+        if (restSelf && (card.suspended || _cannotRest(card))) continue;
       } else {
         if (!costs.every(ci => _summonCostItemPayable(ci, card, bs, side))) continue;
         payCosts = costs;
@@ -32147,7 +32168,7 @@ function _checkTriggerDiscount(key, playCard, bs, side, callback, opts) {
     if (baseCost != null && total >= baseCost) { done(); return; }
     const o = options[i++];
     // 先の候補の処理でレストされた・払えなくなった・回数を使い切った場合は飛ばす
-    if (o.restSelf && o.card.suspended) { next(); return; }
+    if (o.restSelf && (o.card.suspended || _cannotRest(o.card))) { next(); return; }
     if (o.payCosts && !o.payCosts.every(ci => _summonCostItemPayable(ci, o.card, bs, side))) { next(); return; }
     const limitMax = getLimitMaxUses(o.step);
     if (o.limitKey && ((bs._usedLimits && bs._usedLimits[o.limitKey]) || 0) >= limitMax) { next(); return; }
@@ -32268,7 +32289,7 @@ export function checkAbsorbEvolveDiscount(evoCard, bs, side, callback) {
   if (amount <= 0) { finish(0); return; }
   const candidates = (sidePl.battleArea || [])
     .map((c, i) => ({ c, i }))
-    .filter((x) => x.c && x.c.type === 'デジモン' && !x.c.suspended);
+    .filter((x) => x.c && x.c.type === 'デジモン' && !x.c.suspended && !_cannotRest(x.c));
   if (candidates.length === 0) { finish(0); return; }
   const doRest = (idx) => {
     const target = sidePl.battleArea[idx];

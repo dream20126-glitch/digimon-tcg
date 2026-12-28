@@ -686,8 +686,8 @@ function _tryCancelDestroy(card, ownerSidePlayer, onlyBattle, skipBarrier) {
   // 【アーマー解除】はここでは処理しない（任意＝公式ルール 16-19-3。キーワードのレシピ「消滅するとき、このデジモンに
   // 重ねられているカードを上から1枚（＝このカード自身）破棄することで、消滅しない」を _runWhenBattleDestroy / doDestroy が
   // 確認つきで発揮する）。以前はここで確認なしに、一番下の進化元を破棄していた
-  // 回避（消滅時、レストすることで回避）アクティブな場合のみ
-  if (hasEvade(card) && !card.suspended) {
+  // 回避（消滅時、レストすることで回避）アクティブな場合のみ。「レストできない」間はレストできないので使えない
+  if (hasEvade(card) && !card.suspended && !card.cantRest && !(card.buffs || []).some(b => b && b.type === 'cant_rest')) {
     card.suspended = true;
     if (!Array.isArray(bs._battleRests)) bs._battleRests = [];
     bs._battleRests.push({ side: ownerSidePlayer === bs.ai ? 'ai' : 'player', card });

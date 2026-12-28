@@ -1319,7 +1319,9 @@ function renderTamerRows() {
       // プレイヤーテイマー → 長押し/スワイプで効果発動メニュー
       // （効果でバトルエリアに置かれたオプション（place_in_battle_area）は【メイン】を再使用できないので出さない）
       // バトルエリアに置かれたオプションでも、【メイン】【ディレイ】（巨大肉 EX12-073 等）は置かれた次のターンから使える
-      if (isPlayer && ((card.type !== 'オプション' && card.effect && card.effect.trim() && card.effect !== 'なし') || placedOptionMainUsable(card, bs))) {
+      // 押して使う【メイン】が無いテイマーには出さない（久遠寺マコト BT26-095 は【自分のメインフェイズ開始時】【お互いのターン】だけ。
+      // デジモンの「⚡ 効果」と同じ判定）
+      if (isPlayer && ((card.type !== 'オプション' && hasOwnMainEffect(card)) || placedOptionMainUsable(card, bs))) {
         let touchSX = 0, swiped = false;
         sl.addEventListener('touchstart', e => { touchSX = e.touches[0].clientX; swiped = false; }, { passive: true });
         sl.addEventListener('touchmove', e => {

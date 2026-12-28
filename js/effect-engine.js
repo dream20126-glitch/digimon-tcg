@@ -6755,6 +6755,21 @@ if (typeof window !== 'undefined') window._handInPlacePick = _handInPlacePick;
 // opts: { title, wantCount, optional, skipLabel, upTo, onBack, onSkip(), onPicked(cards[]), extraButtons:[{label,bg?,fn}],
 //         listButton:{ label, fn } }
 // 手札・場が見えない（VS画面中・バトル画面の外）ときや、候補が手札/場に無いときは false（呼び出し側は一覧で選ぶ）
+// 画面全体を暗くする幕に開ける穴（clip-path）。穴どうしが重なっていても、重なった部分も穴のままにする
+// （穴を重ねて描くと重なった部分だけふさがり、PC で広げた手札と重なったテイマーが押せずに止まっていた。パグモン BT26-004）。
+// 重なりを無くすため、穴を縦の区切りごとの帯に分けて、横につながる部分をまとめてから描く
+function _holesClipPath(W, H, rects) {
+  const rs = rects.map((r) => ({ l: Math.floor(r.left), t: Math.floor(r.top), r: Math.ceil(r.right), b: Math.ceil(r.bottom) })).filter((r) => r.r > r.l && r.b > r.t);
+  const ys = [...new Set(rs.flatMap((r) => [r.t, r.b]))].sort((a, b) => a - b);
+  let d = 'M0 0H' + W + 'V' + H + 'H0Z';
+  for (let i = 0; i + 1 < ys.length; i++) {
+    const segs = rs.filter((r) => r.t <= ys[i] && r.b >= ys[i + 1]).map((r) => [r.l, r.r]).sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    segs.forEach((s) => { const m = merged[merged.length - 1]; if (m && s[0] <= m[1]) m[1] = Math.max(m[1], s[1]); else merged.push(s.slice()); });
+    merged.forEach((m) => { d += 'M' + m[0] + ' ' + ys[i] + 'H' + m[1] + 'V' + ys[i + 1] + 'H' + m[0] + 'Z'; });
+  }
+  return "path(evenodd, '" + d + "')";
+}
 function _boardInPlacePick(candidates, opts) {
   if (typeof document === 'undefined' || typeof window === 'undefined') return false;
   opts = opts || {};
@@ -6766,7 +6781,8 @@ function _boardInPlacePick(candidates, opts) {
   const tRowEl = document.getElementById('pl-tamer-row');
   if (!b || !b.player || !hw || !bRowEl) return false;
   // スマホ横向き: 手札の候補もあるので手札を開く
-  if (typeof window._landscapeHandOpen === 'function' && Array.isArray(candidates) && candidates.some(c => c && (b.player.hand || []).includes(c))) { try { window._landscapeHandOpen(true); } catch (_) {} }
+  // （手札の候補が無ければしまう。直前に手札から選んで広げたままだと、テイマーの上に手札が重なる）
+  if (typeof window._landscapeHandOpen === 'function' && Array.isArray(candidates) && candidates.length > 0) { try { window._landscapeHandOpen(candidates.some(c => c && (b.player.hand || []).includes(c))); } catch (_) {} }
   if (!Array.isArray(candidates) || candidates.length === 0) return false;
   const P = b.player;
   const zoneOf = (c) => (P.hand || []).includes(c) ? 'hand' : (P.battleArea || []).includes(c) ? 'battle' : (P.tamerArea || []).includes(c) ? 'tamer' : null;
@@ -6853,9 +6869,7 @@ function _boardInPlacePick(candidates, opts) {
     if (done) return;
     const W = window.innerWidth, H = window.innerHeight;
     const holes = [handHost, bRowEl].concat(useTamer ? [tRowEl] : [], zg.map(z => z.el)).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
-    let d = 'M0 0H' + W + 'V' + H + 'H0Z';
-    holes.forEach(r => { d += 'M' + (r.left - 4) + ' ' + (r.top - 4) + 'H' + (r.right + 4) + 'V' + (r.bottom + 4) + 'H' + (r.left - 4) + 'Z'; });
-    ov.style.clipPath = "path(evenodd, '" + d + "')";
+    ov.style.clipPath = _holesClipPath(W, H, holes.map(r => ({ left: r.left - 4, top: r.top - 4, right: r.right + 4, bottom: r.bottom + 4 })));
   };
   const targetEl = (e) => {
     const t = e.target && e.target.closest ? e.target : null;
@@ -6894,6 +6908,8 @@ function _boardInPlacePick(candidates, opts) {
   document.addEventListener('touchstart', block, true);
   const mo = new MutationObserver(() => { paint(); layout(); });
   [hw, bRowEl].concat(useTamer ? [tRowEl] : []).forEach(el => mo.observe(el, { childList: true }));
+  // 手札を広げる・しまう（battle-screen の hand-open）と場所が変わるので、穴も合わせ直す
+  { const _sc = document.getElementById('battle-screen'); if (_sc) mo.observe(_sc, { attributes: true, attributeFilter: ['class'] }); }
   const onResize = () => { layout(); paint(); };
   window.addEventListener('resize', onResize);
   window.addEventListener('scroll', onResize, true);
@@ -7020,9 +7036,7 @@ function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts
     const layout = () => {
       if (done) return;
       const W = window.innerWidth, H = window.innerHeight;
-      let d = 'M0 0H' + W + 'V' + H + 'H0Z';
-      els.map(el => el.getBoundingClientRect()).filter(r => r.width > 0).forEach(r => { d += 'M' + (r.left - 5) + ' ' + (r.top - 5) + 'H' + (r.right + 5) + 'V' + (r.bottom + 5) + 'H' + (r.left - 5) + 'Z'; });
-      ov.style.clipPath = "path(evenodd, '" + d + "')";
+      ov.style.clipPath = _holesClipPath(W, H, els.map(el => el.getBoundingClientRect()).filter(r => r.width > 0).map(r => ({ left: r.left - 5, top: r.top - 5, right: r.right + 5, bottom: r.bottom + 5 })));
     };
     const zoneOfTarget = (t) => zones.find(z => z.el && t && z.el.contains(t));
     const _online = !!(window._isOnlineMode && window._isOnlineMode());
@@ -9116,9 +9130,20 @@ function _deckOpenPlaceEvo(card, sel, ctx, player) {
 // 複数いればプレイヤーは選ぶ（CPU は先頭）。position:'top' なら上、それ以外は一番下。options に face_down で裏向き。
 // done(true)＝置いた／done(false)＝置けるテイマーがいない（呼び出し側で戻すカードに残す）。
 // askHooks: { before?, after? }（テイマーを選ぶ画面の前後。オープン中の一覧を隠す/戻す）
-function _deckOpenPlaceTamer(card, sel, ctx, player, done, askHooks) {
+function _deckOpenTamersFor(sel, ctx, player) {
   const f = sel.place_target_filter && typeof sel.place_target_filter === 'object' ? sel.place_target_filter : null;
-  const tamers = (player.tamerArea || []).filter(t => t && t.type !== 'オプション' && (!f || cardMatchesFilter(t, f, ctx.bs, ctx.side, ctx.card)));
+  return (player.tamerArea || []).filter(t => t && t.type !== 'オプション' && (!f || cardMatchesFilter(t, f, ctx.bs, ctx.side, ctx.card)));
+}
+// 置き先が無い選択（下に置けるテイマーがいない・進化元の下に置くこのデジモンが場にいない）。カードを選んでも何もできないので、
+// 選択そのものを飛ばす（ゲッコーモン ST23-06 で、テイマーがいないのに下に置くカードを選ばせていた）
+function _deckOpenNoPlace(sel, ctx, player) {
+  if (!sel || sel.action) return false;
+  if (sel.destination === 'tamer') return _deckOpenTamersFor(sel, ctx, player).length === 0;
+  if (sel.destination === 'evo_source') return !((sel.place_target || 'self') === 'self' && ctx.card && (player.battleArea || []).includes(ctx.card));
+  return false;
+}
+function _deckOpenPlaceTamer(card, sel, ctx, player, done, askHooks) {
+  const tamers = _deckOpenTamersFor(sel, ctx, player);
   if (tamers.length === 0) { ctx.addLog && ctx.addLog('⚠ 下に置けるテイマーがいません'); done(false); return; }
   const faceDown = Array.isArray(sel.options) && sel.options.includes('face_down');
   const put = (t) => {
@@ -9227,9 +9252,10 @@ function _deckOpenAuto(opened, step, ctx, callback) {
       returnPhase();
       return;
     }
+    if (_deckOpenNoPlace(selections[si], ctx, player)) { selections.splice(si, 1); nextSel(); return; }
     // 行き先を選ぶグループ: 候補があるいちばん前の行き先にする
     const _og = _deckOpenOrGroupAt(selections, si);
-    if (_og) _deckOpenOrGroupReplace(selections, si, _og, _og.find(x => left.some(c => cardMatchesFilter(c, x.filter || {}))) || _og[0]);
+    if (_og) _deckOpenOrGroupReplace(selections, si, _og, _og.find(x => !_deckOpenNoPlace(x, ctx, player) && left.some(c => cardMatchesFilter(c, x.filter || {}))) || _og[0]);
     const sel = selections[si++];
     const filter = sel.filter || {};
     const dest = sel.destination || 'hand';
@@ -9516,7 +9542,22 @@ function showDeckOpenUI(opened, step, ctx, callback) {
   // === 選択フェーズ ===
   let selIdx = 0;
   let _selectionDoneFired = false;
+  let _openSeen = false; // オープンしたカードを見せる画面（選択・「条件を満たすカードがありません」）を出したか
   function runSelectionPhase() {
+    // 置き先が無い選択は飛ばす。1つも画面を出さないまま終わるなら、何をめくったか分かるように少し見せてから進む
+    let _noPlace = false;
+    while (selIdx < selections.length && _deckOpenNoPlace(selections[selIdx], ctx, player)) {
+      ctx.addLog && ctx.addLog(selections[selIdx].destination === 'tamer' ? '⚠ 下に置けるテイマーがいません' : '⚠ 進化元の下に置くデジモンがいません');
+      selections.splice(selIdx, 1);
+      _noPlace = true;
+    }
+    if (_noPlace && !_openSeen && selIdx >= selections.length) {
+      _openSeen = true;
+      stepEl.innerText = '置き先のカードがいません';
+      clearButtons();
+      setTimeout(runSelectionPhase, 2500);
+      return;
+    }
     if (selIdx >= selections.length) {
       // 選択フェーズ完了（戻しフェーズの前）→ フックを1回だけ発火
       if (!_selectionDoneFired && typeof step._onSelectionDone === 'function') {
@@ -9531,7 +9572,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     const _og = _deckOpenOrGroupAt(selections, selIdx);
     if (_og) {
       const _leftCards = cardEls.filter(e => !e.removed).map(e => e.card);
-      const _ok = _og.filter(x => _leftCards.some(c => cardMatchesFilter(c, x.filter || {})));
+      const _ok = _og.filter(x => !_deckOpenNoPlace(x, ctx, player) && _leftCards.some(c => cardMatchesFilter(c, x.filter || {})));
       if (_ok.length <= 1) {
         _deckOpenOrGroupReplace(selections, selIdx, _og, _ok[0] || _og[0]);
       } else if (_cpu) {
@@ -9574,6 +9615,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     const selMatch = (c) => _baseMatch(c) && (dest !== 'play' || _deckOpenPlayKinds(c, sel, player).length > 0)
       && (sel.action !== 'evolve' || _effectEvoAllowed(c, ctx.card, _effectEvoIgnoresCondition(sel) || _effectEvoIgnoresCondition(step)));
 
+    _openSeen = true;
     const matching = cardEls.filter(e => !e.removed && selMatch(e.card));
     if (matching.length === 0) {
       ctx.addLog && ctx.addLog('⏸ 条件を満たすカードがありません。次へ');
@@ -9602,7 +9644,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
 
     function refreshSelectUI() {
       _picking = false;
-      stepEl.innerText = 'ステップ ' + selIdx + '/' + selections.length + ': '
+      stepEl.innerText = 'ステップ ' + selIdx + '/' + (selIdx + selections.slice(selIdx).filter(x => !_deckOpenNoPlace(x, ctx, player)).length) + ': '
         + (_slots ? _slots.map(sl => describeFilter(sl.filter) + ' ' + sl.count + '枚').join(' と ') : describeFilter(sel._descFilter || filter)) + ' を ' + maxCount + '枚選択 (' + pickedCount + '/' + maxCount + ')'
         + (sel._orChoices ? '（' + sel._orChoices.map(_deckOpenDestLabel).join(' か ') + '）' : '');
       cardEls.forEach(e => {

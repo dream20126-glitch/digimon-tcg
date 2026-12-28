@@ -48,7 +48,23 @@ function toOpts(arr: { code: string; label: string }[]): SelectOption[] {
 // + 数値の記述入力。以前は「1〜3体」等の固定コードをボタンでしか選べなかったが、
 // 任意の数値を入力できるようにするため base + mode + 数値 に分解して扱う。
 // ":until_N" は「（そのゾーンが）N枚になるまで対象を選ぶ」（例:「手札が4枚になるように破棄する」）
-// を表す新設サフィックス。エンジン側は未実装（保存はできるが現状は動作しない）
+// を表す新設サフィックス。エンジンは手札の破棄だけ対応
+// ":until_own_security" 等は「参照する枚数と同じになるまで」（12/28 ユーザー要望。BT19-094「自分のセキュリティ枚数と相手のデジモン体数が
+// 同じになるように、相手のデジモンを消滅させる」＝ target:'opponent:until_own_security'）。⚠ エンジン未実装
+const UNTIL_REF_L1 = [{ code: 'own', label: '自分' }, { code: 'opp', label: '相手' }];
+const UNTIL_REF_L2 = [
+  { code: 'security', label: 'セキュリティ' },
+  { code: 'digimon', label: 'デジモン' },
+  { code: 'tamer', label: 'テイマー' },
+  { code: 'hand', label: '手札' },
+  { code: 'trash', label: 'トラッシュ' },
+];
+const UNTIL_REF_RE = /^(own|opp)_(security|digimon|tamer|hand|trash)$/;
+function untilRefLabel(ref: string): string {
+  const m = UNTIL_REF_RE.exec(ref);
+  if (!m) return ref;
+  return (m[1] === 'own' ? '自分' : '相手') + 'の' + (UNTIL_REF_L2.find((o) => o.code === m[2])?.label || m[2]);
+}
 type TargetCountMode = '' | 'all' | 'exact' | 'up_to' | 'until';
 const TARGET_COUNT_MODE_OPTIONS: { code: TargetCountMode; label: string }[] = [
   { code: '', label: '指定なし' },
@@ -57,7 +73,8 @@ const TARGET_COUNT_MODE_OPTIONS: { code: TargetCountMode; label: string }[] = [
   { code: 'up_to', label: '～まで' },
   { code: 'until', label: '～なるまで' },
 ];
-function parseTargetCountSuffix(suffix: string | undefined): { mode: TargetCountMode; num: string } {
+// ref: 「～なるまで」で数値の代わりに参照する枚数（own_security 等）
+function parseTargetCountSuffix(suffix: string | undefined): { mode: TargetCountMode; num: string; ref?: string } {
   const s = suffix || '';
   if (!s) return { mode: '', num: '' };
   if (s === ':all') return { mode: 'all', num: '' };
@@ -65,6 +82,7 @@ function parseTargetCountSuffix(suffix: string | undefined): { mode: TargetCount
   if (upToM) return { mode: 'up_to', num: upToM[1] };
   const untilM = s.match(/^:until_(\d+)$/);
   if (untilM) return { mode: 'until', num: untilM[1] };
+  if (s.startsWith(':until_') && UNTIL_REF_RE.test(s.slice(7))) return { mode: 'until', num: '', ref: s.slice(7) };
   const exactM = s.match(/^:(\d+)$/);
   if (exactM) return { mode: 'exact', num: exactM[1] };
   return { mode: '', num: '' };
@@ -77,8 +95,9 @@ function buildTargetCountSuffix(mode: TargetCountMode, num: string): string {
   return ':until_' + n;
 }
 function TargetCountField({ suffix, onChange, accentColor = '#b76e00' }: { suffix: string; onChange: (nextSuffix: string) => void; accentColor?: string }) {
-  const { mode, num } = parseTargetCountSuffix(suffix);
-  const showNum = mode === 'exact' || mode === 'up_to' || mode === 'until';
+  const { mode, num, ref } = parseTargetCountSuffix(suffix);
+  const showNum = mode === 'exact' || mode === 'up_to' || (mode === 'until' && !ref);
+  const [refL1, refL2] = ref ? ref.split('_') : ['', ''];
   return (
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
       <ButtonGroup
@@ -96,8 +115,27 @@ function TargetCountField({ suffix, onChange, accentColor = '#b76e00' }: { suffi
           style={{ width: 56, padding: '2px 4px', fontSize: 12, border: '1px solid #bbb', borderRadius: 4 }}
         />
       )}
-      {mode === 'until' && (
+      {mode === 'until' && !ref && (
         <span style={{ fontSize: 10, color: '#666' }}>枚（体）になるまで（手札の破棄のみ対応）</span>
+      )}
+      {mode === 'until' && (
+        <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <ButtonGroup
+            options={[{ code: 'num', label: '数値で指定' }, { code: 'ref', label: '〇〇の枚数（体数）と同じ' }]}
+            value={ref ? 'ref' : 'num'}
+            onChange={(v) => onChange(v === 'ref' ? ':until_' + (ref || 'own_security') : buildTargetCountSuffix('until', '1'))}
+            accentColor={accentColor}
+          />
+          {ref && (
+            <>
+              <div style={{ fontSize: 10, color: '#555' }}>どの枚数（体数）と同じにするか</div>
+              <ButtonGroup options={UNTIL_REF_L1} value={refL1} onChange={(v) => onChange(':until_' + (v || refL1) + '_' + refL2)} accentColor={accentColor} />
+              <ButtonGroup options={UNTIL_REF_L2} value={refL2} onChange={(v) => onChange(':until_' + refL1 + '_' + (v || refL2))} accentColor={accentColor} />
+              <div style={{ fontSize: 11, color: '#333' }}>対象の数が「{untilRefLabel(ref)}」の数と同じになるまで</div>
+              <div style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応です（保存はできますが、今の対戦では正しい数になりません）</div>
+            </>
+          )}
+        </div>
       )}
     </div>
   );
@@ -5799,11 +5837,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
         [...(TARGET_SEL_L2_FROM_ZONES[l1l2.l1] || []), ...(TARGET_SEL_L2[l1l2.l1] || [])].find((o) => o.code === z)?.label || '').filter(Boolean).join('/');
       label = [l1Label, l2Label].filter(Boolean).join('の');
     }
-    const { mode: countMode, num: countNum } = parseTargetCountSuffix(suffix);
+    const { mode: countMode, num: countNum, ref: countRef } = parseTargetCountSuffix(suffix);
     const countLabel = countMode === 'all' ? '全て'
       : countMode === 'exact' ? `${countNum}体`
       : countMode === 'up_to' ? `${countNum}体まで`
-      : countMode === 'until' ? `${countNum}体になるまで`
+      : countMode === 'until' ? (countRef ? `（${untilRefLabel(countRef)}の数と同じになるまで）` : `${countNum}体になるまで`)
       : '';
     return [label, countLabel].filter(Boolean).join(' ');
   };

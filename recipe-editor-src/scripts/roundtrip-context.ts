@@ -22,6 +22,9 @@ const get = (o: any, path: string) => path.split('.').reduce((a: any, k) => (a =
 
 type Case = { name: string; blocks: any[]; check: string[] };
 const cases: Case[] = [
+  { name: '〇〇の枚数と同じになるまで（自分のセキュリティ枚数と同じになるように消滅。BT19-094）', blocks: [base({ action: 'destroy', target: 'opponent:until_own_security', value: undefined })], check: ['0.target'] },
+  { name: '効果2の〇〇の枚数と同じになるまで', blocks: [base({ altActionsOp: 'and', altActions: [alt({ action: 'destroy', target: 'opponent:until_opp_tamer', value: undefined })] })], check: ['0.altActions.0.target'] },
+  { name: 'コストの〇〇の枚数と同じになるまで', blocks: [base({ costs: [{ action: 'rest', target: 'own:until_opp_digimon' }] })], check: ['0.costs.0.target'] },
   { name: '効果を発揮（登場時・発揮しない）', blocks: [base({ action: 'negate', target: 'opponent:1', negateTargetTrigger: 'on_evolve', negateDeny: true })], check: ['0.negateTargetTrigger', '0.negateDeny'] },
   { name: '効果2の効果を発揮', blocks: [base({ altActionsOp: 'and', altActions: [alt({ action: 'negate', target: 'opponent:1', negateTargetTrigger: 'on_play', negateDeny: true })] })], check: ['0.altActions.0.negateTargetTrigger', '0.altActions.0.negateDeny'] },
   { name: '効果を受けない（デジモン）', blocks: [base({ action: 'immune_effects', target: 'own:1', immuneCardType: 'digimon' })], check: ['0.immuneCardType'] },

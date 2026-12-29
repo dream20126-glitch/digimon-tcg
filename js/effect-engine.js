@@ -20655,12 +20655,33 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
 // 効果発動の判定（recipeWillExecuteAnything）と、反応の誘発・発揮直前・「その後」のポップアップの判定を同じ基準にそろえる
 // （以前は反応・「その後」側が condition だけを効果を持つカード自身で判定していて、when 等を見落としたり、
 // 対象の絞り込みの条件をこのカードで判定したりしていた）。強制の効果は対象がいなくても true（「対象がいません」を出す）
+// 「〜なら、Aし、Bする」: まとめたアクション（inherit_prev）は先頭のアクションと同じ1つの効果なので、「〜なら」は先頭で判定した
+// 結果をそのまま使う。1つずつ判定し直すと、A の処理で枚数が変わって B が外れていた（ルーチェモン EX6-054「この効果で消滅
+// しなかったなら、セキュリティを破棄し、【リカバリー+1】」で、破棄した1枚を数えてリカバリーしなかった）
+const _grpGateKey = (g) => JSON.stringify([g.condition || null, g.when || null, g.extra_conditions || [], g.condition_op || null, g.condition_chain || null]);
+function _groupGateResult(step, gateSrc, ctx) {
+  if (!step || !step.inherit_prev || !gateSrc || !ctx || !ctx._grpGates) return undefined;
+  return ctx._grpGates[_grpGateKey(gateSrc)];
+}
+function _evalGroupGate(step, gateSrc, ctx) {
+  const prev = _groupGateResult(step, gateSrc, ctx);
+  if (prev !== undefined) return prev;
+  const ok = !!_evalStepConditionGate(gateSrc, ctx.card, ctx.bs, ctx.side);
+  if (!step.inherit_prev) {
+    if (!ctx._grpGates) ctx._grpGates = {};
+    ctx._grpGates[_grpGateKey(gateSrc)] = ok;
+  }
+  return ok;
+}
+
 function _stepCondsPassNow(step, ctx) {
   if (!step || !ctx || !ctx.bs) return true;
   const _allConds = [];
   _collectStepCondGroups(step).forEach(g => _allConds.push(...g));
   const _hasChain = Array.isArray(step.condition_chain) && step.condition_chain.length > 0;
   const _gateInfo = _resolveStepConditionGate(step);
+  const _grpOk = _gateInfo ? _groupGateResult(step, _gateInfo.gateSrc, ctx) : undefined;
+  if (_grpOk !== undefined) return _grpOk;
   const _useFullGate = !!_gateInfo || _allConds.some(c => c && _EXISTS_META_CODES.has(c.code));
   if (_useFullGate ? !_stepHasGateConditions(step) : !step.condition) {
     return true;
@@ -21704,6 +21725,8 @@ function runRecipe(steps, ctx, callback) {
   ctx._lpAtStart = ctx.bs ? (ctx.bs._lastPickedCard || null) : null;
   // 「効果1のコストを支払ったときだけ」（requires_prev_cost）の判定用。この効果の中でコストを払い終えたら true
   ctx._lastCostPaid = false;
+  // まとめたアクション（inherit_prev）の「〜なら」の結果（_evalGroupGate）
+  if (!ctx._grpGates) ctx._grpGates = {};
   // 実行中の効果（「効果を受けない」の判定用）。入れ子のレシピが終わったら外側に戻す
   const _prevEffectCtx = _curEffectCtx;
   _curEffectCtx = ctx;
@@ -22701,7 +22724,7 @@ function executeRecipeStep(step, ctx, store, callback) {
   if (!step._costsResolved && !_COST_STEP_SET.has(step) && !_isEvoSourceSummonStep(step)) {
     const _gate = _resolveStepConditionGate(step);
     if (_gate) {
-      if (!_evalStepConditionGate(_gate.gateSrc, ctx.card, ctx.bs, ctx.side)) {
+      if (!_evalGroupGate(step, _gate.gateSrc, ctx)) {
         console.log('[executeRecipeStep] condition gate blocked → skip step', 'action=' + step.action);
         callback && callback();
         return;

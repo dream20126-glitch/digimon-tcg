@@ -2032,14 +2032,15 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
   // そろった後）に、前から順に直前の効果（効果1は step）の対象・期間・発動条件を写す
   const _altEmitted = new Map<AltAction, any>();
   const altObjOf = (a: AltAction) => { const o = altActionToStepObject(a, keywordDict); _altEmitted.set(a, o); return o; };
+  // 写す元は「まとめた先」（先頭のアクション）。途中に対象を別に選んだアクションがあっても、その対象は引き継がない
   const applyInheritPass = () => {
     if (!rawAltActions.some((a) => a.inheritPrev)) return;
-    let _prevObj: any = step;
+    let _headObj: any = step;
     rawAltActions.forEach((a) => {
       const o = _altEmitted.get(a);
       if (!o) return;
-      if (a.inheritPrev) applyInheritPrev(o, _prevObj);
-      _prevObj = o;
+      if (a.inheritPrev) applyInheritPrev(o, _headObj, !!a.inheritOwnTarget);
+      else if (!a.bundle) _headObj = o;
     });
   };
   const altSegments: AltAction[][] = [[]];
@@ -2708,23 +2709,28 @@ function stepObjectToAltAction(step0: any): AltAction {
   const step = _inh ? stripInheritedFields(step0) : step0;
   const _altOut = stepObjectToAltActionBase(step);
   if (_inh) _altOut.inheritPrev = true;
+  if (_inh && step0.inherit_prev === 'own_target') _altOut.inheritOwnTarget = true;
   return _altOut;
 }
 // 引き継ぐ項目: 対象・対象の条件・期間・発動条件（アクション以外が同じ効果。「進化できず、レストできない」BT27-033 等）
 const INHERIT_PREV_KEYS = ['target', 'filter', 'duration', 'condition', 'when', 'extra_conditions', 'condition_op', 'condition_chain'];
 // 対象を1体ずつ選ぶ形（own:1 / opponent:up_to_2 等）。引き継ぐときは選び直さず「そのデジモン」（same_target）にする
 const INHERIT_PICK_TARGET_RE = /^(own|opponent|both|other_own|target_other_own)(_card)?:(\d+|up_to_\d+)$/;
+// 対象は引き継がず自分で選ぶ（inherit_prev:'own_target'）ときに、写さず・消さずに残す項目
+const INHERIT_TARGET_KEYS = ['target', 'filter'];
+const inheritKeysOf = (ownTarget: boolean) => (ownTarget ? INHERIT_PREV_KEYS.filter((k) => !INHERIT_TARGET_KEYS.includes(k)) : INHERIT_PREV_KEYS);
 function stripInheritedFields(step: any): any {
   const o = { ...step };
-  INHERIT_PREV_KEYS.forEach((k) => { delete o[k]; });
+  inheritKeysOf(step.inherit_prev === 'own_target').forEach((k) => { delete o[k]; });
   delete o.inherit_prev;
   return o;
 }
-function applyInheritPrev(o: any, src: any): void {
-  INHERIT_PREV_KEYS.forEach((k) => {
+function applyInheritPrev(o: any, src: any, ownTarget: boolean): void {
+  inheritKeysOf(ownTarget).forEach((k) => {
     delete o[k];
     if (src && src[k] !== undefined) o[k] = JSON.parse(JSON.stringify(src[k]));
   });
+  if (ownTarget) { o.inherit_prev = 'own_target'; return; }
   // 直前の効果が対象を選ぶ形なら、同じデジモンに行う（もう一度選ばせない）
   if (src && INHERIT_PICK_TARGET_RE.test(String(src.target || ''))) { o.target = 'same_target'; delete o.filter; }
   o.inherit_prev = true;
@@ -3551,6 +3557,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
             valueStepCap: a?.per_count_mode === 'step' && STEP_CAP_ATTRS.has(a?.value_step_cap) ? a.value_step_cap : undefined,
             attackTargetFilter: a?.attack_target_filter ? parseFilterObject(a.attack_target_filter) : undefined,
             inheritPrev: a0 && a0.inherit_prev ? true : undefined,
+            inheritOwnTarget: a0 && a0.inherit_prev === 'own_target' ? true : undefined,
             refCount: a?.ref_count === 'colors' ? 'colors' as const : undefined,
             perRefZones: refZoneIn(a?.ref_zone),
             perRefFilter: parseConditionChainFilter(a?.ref_filter).pairs,

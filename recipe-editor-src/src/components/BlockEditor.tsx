@@ -5533,9 +5533,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
       const a = altActions[k];
       const autoCant = !!a && a.target === 'same_target' && !a.thenBreak && !!CANT_TO_DOABLE_LIVE[a.action || ''];
       if (!a || a.thenBreak || !(a.bundle || autoCant)) break;
-      // 効果1が対象を取らない（ドロー等）のに対象が要る効果（破棄等）は、効果1にまとめず効果2のタブに出す（対象を選べるように）
-      // ただし効果1にまとめた破棄（bundle）は、効果1の中に破棄の選び方を出すのでタブにしない（「1ドローし、手札1枚を破棄」）
-      if (bundleNeedsOwnTarget(block.action, a.action) && !(a.bundle && a.action === 'discard')) break;
+      // 効果1が対象を取らない（ドロー等）のに対象が要る効果で、まとめた印（bundle）が無いものは効果2のタブに出す（対象を選べるように）。
+      // まとめた印があれば、効果1の「行う順番」の〔🎯 対象・設定〕で対象を選ぶのでタブにしない（「1ドローし、手札1枚を破棄」等）
+      if (bundleNeedsOwnTarget(block.action, a.action) && !a.bundle) break;
       k++;
     }
     return k;
@@ -5691,6 +5691,11 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effZoneSrc = isZoneSourceEffect(effectAction, effectTarget, effectFromZones, effectTargetFilter);
   const showRetrievalFilterEffective = !!effectAction && (BUILTIN_FROM_ZONE_ACTIONS.has(effectAction) || PLACE_ACTION_CODES.has(effectAction) || effZoneSrc);
   function updateEffect(patch: Record<string, any>) {
+    // まとめたアクション（対象は先頭と同じ）で対象を選んだら、そのアクションだけの対象にする（選んだ対象が保存で消えないように）
+    if (isEditingAlt && editingAlt!.inheritPrev && !editingAlt!.inheritOwnTarget && !('inheritOwnTarget' in patch) && !('inheritPrev' in patch)
+        && ((patch.target && patch.target !== 'same_target') || (Array.isArray(patch.targetFilter) && patch.targetFilter.some((p: ConditionPair) => p && p.base)))) {
+      patch = { ...patch, inheritOwnTarget: true };
+    }
     if (isEditingAlt) updateAltAction(editingEffect - 1, patch);
     else onChange({ ...block, ...patch });
   }
@@ -8308,13 +8313,17 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           // まとめた効果のアクションがボタン code に当たるか（「できない」形もそのボタン）
           const bundleMatches = (a: AltAction, code: string) => a.action === code || CANT_TO_DOABLE_LIVE[a.action || ''] === code;
           const bundleBlocked = !isEditingAlt && altActions.length > leadBundleCount && (block.altActionsOp || 'or') !== 'and';
+          // 先頭のアクションと対象を分けるべきか: 先頭が対象を取らない（リカバリー等）／先頭の対象がセキュリティ・手札・デッキ等で、
+          // 足すアクションの対象にならない（「セキュリティを破棄し、このデジモンをアクティブにする」EX10-060）
+          const needsSeparateTarget = (headAction: string | undefined, headTarget: string | undefined, code: string) =>
+            !BUNDLE_VALUE_ONLY.has(code)
+            && (bundleNeedsOwnTarget(headAction, code) || /_(security|hand|deck|trash)(:|$)/.test(String(headTarget || '')));
           function addBundleAction(code: string) {
-            if (bundleNeedsOwnTarget(block.action, code)) {
-              // 効果2（AND）として追加し、そのタブを開く（対象は自分で選ぶ）
-              const na: AltAction = { action: code, value: '', target: '', conditions: [], options: [], fromZones: [] };
+            if (needsSeparateTarget(block.action, block.target, code)) {
+              // 効果1にまとめ、対象は「行う順番」の〔🎯 対象・設定〕で選ぶ
+              const na: AltAction = { action: code, value: '', target: '', conditions: [], options: [], fromZones: [], bundle: true };
               const next = [...altActions.slice(0, leadBundleCount), na, ...altActions.slice(leadBundleCount)];
               onChange({ ...block, altActions: next, altActionsOp: 'and' });
-              setEditingEffect(leadBundleCount + 1);
               return;
             }
             // 効果1の対象が「全て」や「このデジモン」なら、同じ対象（same_target）ではなく効果1の設定を引き継ぐ（相手のデジモン全ては進化できず、レストできない）
@@ -8327,7 +8336,21 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
           // 破棄・〇〇に置く: 効果1に別のアクションがあれば置き換えず、その後に続く効果（AND）として足してタブを開く
           // （「1ドローし、手札1枚を破棄する」でドローを先に選んだら破棄が上書きしていた）。対象は足した効果で選ぶ
           function addSeparateEffect(action: string, target: string): boolean {
-            if (isEditingAlt || !block.action || block.action === action || bundleBlocked) return false;
+            if (isEditingAlt) {
+              // 効果2以降: 選んであるアクションを置き換えず、続けて行うアクションとしてまとめる（対象は別に選ぶ）。
+              // 以前は「リカバリー」の後に「破棄」を押すとリカバリーが消えていた（BT18-082「【リカバリー+1】し、〜破棄する」）
+              const cur = editingAlt;
+              if (!cur || !cur.action || cur.action === action) return false;
+              if (CANT_TO_DOABLE_LIVE[cur.action] && DOABLE_TO_CANT_LIVE[action]) return toggleMultiAction(action);
+              const had = altFollowers.find((x) => x.a.action === action);
+              if (had) { setEditingEffect(had.i + 1); return true; }
+              const pos = _curAltIdx + 1 + altFollowers.length;
+              const na: AltAction = { action, value: '', target, conditions: [], options: [], fromZones: [], inheritPrev: true, inheritOwnTarget: true, thenBreak: true };
+              onChange({ ...block, altActions: [...altActions.slice(0, pos), na, ...altActions.slice(pos)] });
+              if (action !== 'discard') setEditingEffect(pos + 1);
+              return true;
+            }
+            if (!block.action || block.action === action || bundleBlocked) return false;
             // 破棄: 他のボタンと同じように効果1にまとめ（bundle）、破棄の選び方は効果1の中に出す
             const _inline = action === 'discard';
             const na: AltAction = { action, value: '', target, conditions: [], options: [], fromZones: [], ...(_inline ? { bundle: true } : {}) };
@@ -8351,7 +8374,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               }
               // 編集中の効果が「できない」なら、追加するものも「できない」にする（進化できず、レストできない）
               const _addCode = (CANT_TO_DOABLE_LIVE[cur.action || ''] && DOABLE_TO_CANT_LIVE[code]) ? DOABLE_TO_CANT_LIVE[code] : code;
-              const na: AltAction = { action: _addCode, value: '', target: '', conditions: [], options: [], fromZones: [], inheritPrev: true, thenBreak: true };
+              const _own = BUNDLE_VALUE_ONLY.has(_addCode) || needsSeparateTarget(cur.action, cur.target, _addCode);
+              const na: AltAction = { action: _addCode, value: '', target: '', conditions: [], options: [], fromZones: [], inheritPrev: true, ...(_own ? { inheritOwnTarget: true } : {}), thenBreak: true };
               const pos = _curAltIdx + 1 + altFollowers.length;
               onChange({ ...block, altActions: [...altActions.slice(0, pos), na, ...altActions.slice(pos)] });
               return true;
@@ -9310,7 +9334,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   function i_lt(i: number) { return i < Math.max(leadBundleCount, selectedSet.length - 1); }
                   if (cantGear.length > 0) settingsFollowers.push(...cantGear.filter((x) => !settingsFollowers.some((y) => y.i === x.i)));
                   // 効果1にまとめた破棄: 破棄の選び方（どこから・誰の・枚数）をここに出す
-                  const discardRows = isEditingAlt ? [] : bundleAlts.filter((x) => x.a.action === 'discard');
+                  const discardRows = bundleAlts.filter((x) => x.a.action === 'discard' && (!x.a.inheritPrev || x.a.inheritOwnTarget));
                   if (chipCodes.length === 0 && valueRows.length === 0 && !(bundleBlocked && block.action) && settingsFollowers.length === 0 && discardRows.length === 0) return null;
                   return (
                     <div style={{ marginTop: 6 }}>
@@ -9318,9 +9342,10 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                         const src: EffDiscardLike = { action: 'discard', target: x.a.target || '', value: x.a.value, valueMode: x.a.valueMode, targetFilter: x.a.targetFilter || [], fromZones: x.a.fromZones || [], options: x.a.options || [] };
                         const st = parseEffectDiscard(src);
                         const set = (ns: EffDiscardState) => updateAltAction(x.i, composeEffectDiscard(src, ns));
+                        const _before = bundleAlts[bundleAlts.findIndex((y) => y.i === x.i) - 1];
                         return (
                           <div key={'bd' + x.i} style={{ border: '1px solid #e0b070', background: '#fffaf0', borderRadius: 6, padding: 6, marginBottom: 6 }}>
-                            <div style={{ fontSize: 11, fontWeight: 'bold', color: '#b76e00', marginBottom: 4 }}>🗑 破棄（{labelOf(block.action || '')}の後に行う）</div>
+                            <div style={{ fontSize: 11, fontWeight: 'bold', color: '#b76e00', marginBottom: 4 }}>🗑 破棄（{labelOf((_before ? _before.a.action : _mainAction) || '')}の後に行う）</div>
                             {st ? (<>
                               <EffectDiscardPicker state={st} onChange={set} part="left"
                                 types={discardTypesOf(x.a.targetFilter || [])} onTypesChange={(t) => updateAltAction(x.i, { targetFilter: withDiscardTypes(x.a.targetFilter || [], t) })} />
@@ -9360,11 +9385,23 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       {/* まとめたアクション（効果1・効果2以降とも）: 原因・キーワード等そのアクション固有の設定は「⚙」から開いて入れる */}
                       {settingsFollowers.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 11 }}>
-                          <span style={{ color: '#558b2f', fontWeight: 'bold' }}>まとめたアクション:</span>
+                          <span style={{ color: '#558b2f', fontWeight: 'bold' }}>{doCodes.length >= 2 ? '行う順番:' : 'まとめたアクション:'}</span>
+                          {doCodes.length >= 2 && <span style={{ padding: '2px 8px', background: '#f1f8e9', border: '1px solid #aed581', borderRadius: 12 }}>① {CANT_TO_DOABLE_LIVE[_mainAction || ''] ? labelOf(CANT_TO_DOABLE_LIVE[_mainAction || '']) + '（できない）' : labelOf(_mainAction || '')}</span>}
                           {settingsFollowers.map((x) => (
                             <span key={x.i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', background: '#f1f8e9', border: '1px solid #aed581', borderRadius: 12 }}>
+                              {doCodes.length >= 2 ? '→ ' + ('①②③④⑤⑥⑦⑧⑨'[bundleAlts.findIndex((y) => y.i === x.i) + 1] || '') + ' ' : ''}
                               {CANT_TO_DOABLE_LIVE[x.a.action || ''] ? labelOf(CANT_TO_DOABLE_LIVE[x.a.action || '']) + '（できない）' : labelOf(x.a.action || '')}
-                              <button type="button" title="このアクション固有の設定（対象・原因・キーワード等）を開く" onClick={() => setEditingEffect(x.i + 1)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, fontSize: 12 }}>⚙</button>
+                              {(() => {
+                                // 対象をどうするか: 先頭と同じ／別に選んだ対象／まだ選んでいない
+                                if (doCodes.length < 2 || BUNDLE_VALUE_ONLY.has(x.a.action || '')) return null;
+                                const same = x.a.inheritPrev ? !x.a.inheritOwnTarget : x.a.target === 'same_target';
+                                if (same) return <span style={{ fontSize: 10, color: '#666' }}>（対象は①と同じ）</span>;
+                                const _dt = describeTarget(x.a.target);
+                                // セキュリティ・手札・デッキ等のカードは「枚」で数える
+                                const t = (/_(security|hand|deck|trash)(:|$)/.test(String(x.a.target || '')) ? _dt.replace(/体/g, '枚') : _dt) || (((x.a.fromZones || []).length > 0) ? '場所を指定' : '');
+                                return t ? <span style={{ fontSize: 10, color: '#666' }}>（{t}）</span> : <span style={{ fontSize: 10, color: '#c62828', fontWeight: 'bold' }}>（対象が未設定）</span>;
+                              })()}
+                              <button type="button" title="このアクションの対象と、固有の設定（原因・キーワード等）を開く" onClick={() => setEditingEffect(x.i + 1)} style={{ border: '1px solid #7cb342', background: '#fff', color: '#33691e', borderRadius: 10, cursor: 'pointer', padding: '0 7px', fontSize: 11 }}>🎯 対象・設定</button>
                               <button type="button" title="外す" onClick={() => removeAltAction(x.i)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#c62828', fontWeight: 'bold', padding: 0, fontSize: 13, lineHeight: 1 }}>×</button>
                             </span>
                           ))}
@@ -9780,7 +9817,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                 <div>効果1：{describeEffect(block.action, block.value, block.target, block.conditions) || '(未設定)'}{block.optionalBy === 'opponent' ? '【相手が選ぶ】' : ''}（{(block.altActionsOp === 'and') ? 'AND' : 'OR'}区間開始）</div>
                 {(() => { const choiceLabels = choiceLabelsOf(block); return altActions.map((a, i) => (
                   <div key={i}>
-                    {choiceLabels[i] ? <span style={{ marginLeft: choiceLabels[i]!.endsWith('の続き') ? 32 : 16 }} /> : null}効果{i + 2}{a.thenBreak ? (a.action === 'choose_effect' ? '（その後・以下から選ぶ）' : `（その後・${(a.thenBreakOp === 'and') ? 'AND' : 'OR'}区間開始）`) : ''}{choiceLabels[i] ? `【${choiceLabels[i]}】` : (a.chainPrev ? '（↳ 直前の選択肢の続き・その後）' : '')}：{describeEffect(a.action, a.value, a.target, a.conditions) || '(未設定)'}{a.optionalBy === 'opponent' ? '【相手が選ぶ】' : ''}
+                    {choiceLabels[i] ? <span style={{ marginLeft: choiceLabels[i]!.endsWith('の続き') ? 32 : 16 }} /> : null}{(a.inheritPrev || i < leadBundleCount) ? '　└ 続けて' : '効果' + (i + 2)}{(a.inheritPrev || i < leadBundleCount) ? '' : a.thenBreak ? (a.action === 'choose_effect' ? '（その後・以下から選ぶ）' : `（その後・${(a.thenBreakOp === 'and') ? 'AND' : 'OR'}区間開始）`) : ''}{choiceLabels[i] ? `【${choiceLabels[i]}】` : (a.chainPrev ? '（↳ 直前の選択肢の続き・その後）' : '')}：{describeEffect(a.action, a.value, a.target, a.conditions) || '(未設定)'}{a.optionalBy === 'opponent' ? '【相手が選ぶ】' : ''}
                   </div>
                 )); })()}
               </div>
@@ -10090,16 +10127,33 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
 
         {/* 効果2以降で、直前の効果にまとめたアクション（inheritPrev）を編集しているとき: 対象・期間・発動条件は直前の効果と同じ */}
         {/* 効果2（効果1にまとめたもの）でも出す。以前は効果3以降だけで、効果2は対象・期間を変えても保存で効果1のものに戻っていた（BT27-080） */}
-        {isEditingAlt && editingAlt!.inheritPrev && editingEffect >= 1 && (() => {
+        {isEditingAlt && (editingAlt!.inheritPrev || (editingAlt!.bundle && editingEffect <= leadBundleCount)) && editingEffect >= 1 && (() => {
+          const cur = editingAlt!;
           let h = editingEffect - 2;
-          while (h >= 0 && altActions[h] && altActions[h].inheritPrev) h--;
+          while (h >= 0 && altActions[h] && (altActions[h].inheritPrev || (altActions[h].bundle && h < leadBundleCount))) h--;
           const parentEff = h + 2; // 効果番号（効果1=1）
+          const parentAction = h >= 0 ? altActions[h].action : block.action;
+          const noTarget = BUNDLE_VALUE_ONLY.has(cur.action || '');           // リカバリー等: 対象を取らない
+          const canShare = !BUNDLE_VALUE_ONLY.has(parentAction || '');        // 先頭が対象を取らないなら「同じ」は選べない
+          const own = cur.inheritPrev ? !!cur.inheritOwnTarget : cur.target !== 'same_target';
+          const setOwn = (v: boolean) => {
+            if (cur.inheritPrev) updateEffect(v ? { inheritOwnTarget: true } : { inheritOwnTarget: undefined, target: '', targetFilter: [], targetFilterChain: undefined });
+            else updateEffect(v ? { target: '' } : { target: 'same_target', targetFilter: [], targetFilterChain: undefined });
+          };
+          const tgtBtn = (on: boolean) => ({ padding: '2px 8px', border: on ? '2px solid #558b2f' : '1px solid #bbb', background: on ? '#558b2f' : 'white', color: on ? 'white' : '#333', borderRadius: 3, cursor: 'pointer', fontSize: 11 });
           return (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginTop: 6, padding: '4px 8px', background: '#f1f8e9', border: '1px solid #aed581', borderRadius: 4 }}>
               <b>効果{parentEff}にまとめたアクションです</b>
-              <span style={{ fontSize: 10, color: '#666' }}>（対象・対象の条件・期間・発動条件は効果{parentEff}と同じ。ここではこのアクション固有の設定〈数値・キーワード・原因など〉だけを入れてください）</span>
+              {!noTarget && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  🎯 対象:
+                  {canShare && <button type="button" onClick={() => setOwn(false)} style={tgtBtn(!own)}>効果{parentEff}と同じ</button>}
+                  <button type="button" onClick={() => { if (!own) setOwn(true); }} style={tgtBtn(own)}>別に選ぶ</button>
+                </span>
+              )}
+              <span style={{ fontSize: 10, color: '#666' }}>（{noTarget ? '' : own ? '対象は下の対象の欄で選びます。' : '対象の欄で選ぶと「別に選ぶ」になります。'}期間・発動条件は効果{parentEff}と同じなので、入れなくて大丈夫です）</span>
               <button type="button" onClick={() => setEditingEffect(parentEff - 1)} style={{ padding: '2px 8px', border: '1px solid #7cb342', background: 'white', borderRadius: 3, cursor: 'pointer', fontSize: 11 }}>← 効果{parentEff}に戻る</button>
-              <button type="button" onClick={() => updateEffect({ inheritPrev: undefined })} style={{ padding: '2px 8px', border: '1px solid #e65100', background: 'white', color: '#e65100', borderRadius: 3, cursor: 'pointer', fontSize: 11 }}>まとめるのをやめる（この効果だけの対象・期間にする）</button>
+              {cur.inheritPrev && <button type="button" onClick={() => updateEffect({ inheritPrev: undefined, inheritOwnTarget: undefined })} style={{ padding: '2px 8px', border: '1px solid #e65100', background: 'white', color: '#e65100', borderRadius: 3, cursor: 'pointer', fontSize: 11 }}>まとめるのをやめる（この効果だけの対象・期間・発動条件にする）</button>}
             </div>
           );
         })()}

@@ -22,7 +22,19 @@ export const COST_LIMIT_MOD_ACTIONS = new Set(['cost_limit_plus', 'cost_limit_mi
 // 埋め込み先は直前の効果の filter.<基準>_le_mod（例: LM-001「進化元の色1色ごとに、このDP消滅効果の上限+1000」→ dp_le_mod）
 const CAP_MOD_ATTRS = new Set(['dp', 'cost', 'lv']);
 // 「1つごとに数値を増減する」で増減するのが対象の上限のときの基準（value_step_cap。ST25-05）
-const STEP_CAP_ATTRS = new Set<any>(['dp', 'cost', 'lv']);
+// 'count' は対象の数（EX14-062「消滅させる対数-1」）
+const STEP_CAP_ATTRS = new Set<any>(['dp', 'cost', 'lv', 'count']);
+// 「直前の効果」で処理したカードのうち、どこにあったものだけを数えるか（ref_zone。1つ→文字列、2つ以上→配列）
+function refZoneOut(ref: string | undefined, zones: string[] | undefined): string | string[] | undefined {
+  const l = (zones || []).filter(Boolean);
+  if (l.length === 0 || !String(ref || '').startsWith('last_action')) return undefined;
+  return l.length === 1 ? l[0] : l.slice();
+}
+function refZoneIn(v: any): string[] | undefined {
+  if (!v) return undefined;
+  const l = (Array.isArray(v) ? v : [v]).map(String).filter(Boolean);
+  return l.length > 0 ? l : undefined;
+}
 // 直前の効果へ埋め込める修正か。埋め込み先キー（cost_le_mod / dp_le_mod / lv_le_mod）を返す
 function prevModKeyOf(a: AltAction): string | null {
   if (!a.applyCostModToPrev) return null;
@@ -634,6 +646,8 @@ function altActionToStepObject(a: AltAction, keywordDict?: DictEntry[]): any {
       if (a.valueStepCap) out.value_step_cap = a.valueStepCap;
     }
     if (a.refCount === 'colors') out.ref_count = 'colors';
+    const aRefZone = refZoneOut(a.perRef, a.perRefZones);
+    if (aRefZone) out.ref_zone = aRefZone;
     if (a.perRefStateCond && a.perRefStateCond.base) {
       out.ref_state = a.perRefStateCond.value
         ? a.perRefStateCond.base + ':' + a.perRefStateCond.value
@@ -1652,6 +1666,8 @@ function embedPrevMods(headObj: any, seg: AltAction[], altObjs: any[]): any[] {
         if (a.valueStepCap) mod.value_step_cap = a.valueStepCap;
       }
       if (a.refCount === 'colors') mod.ref_count = 'colors';
+      const modRefZone = refZoneOut(a.perRef, a.perRefZones);
+      if (modRefZone) mod.ref_zone = modRefZone;
       if (a.perRefStateCond && a.perRefStateCond.base) {
         mod.per_ref_state = a.perRefStateCond.value
           ? a.perRefStateCond.base + ':' + a.perRefStateCond.value
@@ -1991,6 +2007,9 @@ function appendStep(container: Record<string, any>, b: EffectBlock, keywordDict?
     step.ref = b.perRef;
     // 数え方: 'colors' = 数えたカードの色の種類の数（未指定=枚数。既存出力は変えない）
     if (b.refCount === 'colors') step.ref_count = 'colors';
+    // 「この効果で破棄したセキュリティ1枚ごとに」（EX14-062）
+    const bRefZone = refZoneOut(b.perRef, b.perRefZones);
+    if (bRefZone) step.ref_zone = bRefZone;
     // 状態 cond を ref_state に変換
     if (b.perRefStateCond && b.perRefStateCond.base) {
       step.ref_state = b.perRefStateCond.value
@@ -2822,6 +2841,7 @@ function stepObjectToAltActionBase(step: any): AltAction {
     valueStepCap: step?.per_count_mode === 'step' && STEP_CAP_ATTRS.has(step?.value_step_cap) ? step.value_step_cap : undefined,
     attackTargetFilter: step?.attack_target_filter ? parseFilterObject(step.attack_target_filter) : undefined,
     refCount: step?.ref_count === 'colors' ? 'colors' : undefined,
+    perRefZones: refZoneIn(step?.ref_zone),
     // 「～ごとに」の参照条件・参照状態（「その後」の後続stepでも、開き直して保存したときに
     // 消えないよう復元する。altActionToStepObject の ref_filter / ref_state 出力の逆変換）
     perRefFilter: parseConditionChainFilter(step?.ref_filter).pairs,
@@ -2990,6 +3010,7 @@ function costModToAltAction(mod: any, key = 'cost_le_mod', prevAction = ''): Alt
       if (STEP_CAP_ATTRS.has(mod.value_step_cap)) alt.valueStepCap = mod.value_step_cap;
     }
     if (mod.ref_count === 'colors') alt.refCount = 'colors';
+    if (mod.ref_zone) alt.perRefZones = refZoneIn(mod.ref_zone);
     if (mod.per_ref_state) {
       const s = String(mod.per_ref_state);
       const i = s.indexOf(':');
@@ -3166,6 +3187,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
     inherit_prev: true,
     attack_target_filter: true,
     ref_count: true,
+    ref_zone: true,
     designated: true,
     designated_groups: true,
     designated_common: true,
@@ -3395,6 +3417,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
     valueStepCap: step?.per_count_mode === 'step' && STEP_CAP_ATTRS.has(step?.value_step_cap) ? step.value_step_cap : undefined,
     attackTargetFilter: step?.attack_target_filter ? parseFilterObject(step.attack_target_filter) : undefined,
     refCount: step?.ref_count === 'colors' ? 'colors' : undefined,
+    perRefZones: refZoneIn(step?.ref_zone),
     perRef: step?.ref || '',
     perRefStateCond: (() => {
       const s = step?.ref_state;
@@ -3529,6 +3552,7 @@ function stepToBlockCore(section: 'main' | 'evo_source' | 'security' | 'link', t
             attackTargetFilter: a?.attack_target_filter ? parseFilterObject(a.attack_target_filter) : undefined,
             inheritPrev: a0 && a0.inherit_prev ? true : undefined,
             refCount: a?.ref_count === 'colors' ? 'colors' as const : undefined,
+            perRefZones: refZoneIn(a?.ref_zone),
             perRefFilter: parseConditionChainFilter(a?.ref_filter).pairs,
             perRefFilterChain: parseConditionChainFilter(a?.ref_filter).chain,
             costFree: !!a?.cost_free,

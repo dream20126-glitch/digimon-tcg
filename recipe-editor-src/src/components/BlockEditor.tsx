@@ -4179,7 +4179,7 @@ const COMMON_TRIGGER_FAMILIES: TriggerFamily[] = [
   {
     code: 'turn_end', label: 'ターン終了時', kind: 'timing',
     variants: { self: 'on_own_turn_end', opp: 'on_opp_turn_end', any: 'on_any_turn_end' },
-    implemented: { self: true, opp: true, any: false },
+    implemented: { self: true, opp: true, any: true },
   },
   {
     code: 'during_turn', label: '継続効果', kind: 'timing',
@@ -4996,7 +4996,10 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
             {state.chooser === 'owner' && state.zone !== 'hand' && !state.zone.includes('+') && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（発揮した側が選ぶ）</span>}
           </span>
         ))}
-        {state.zone.includes('+') && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 複数の場所を合わせて選ぶ破棄はまだ動きません</div>}
+        {/* 手札＋セキュリティ（自分か相手）はエンジン対応済み（12/15）。ただし2枚以上は、どちらか一方からまとめて破棄する */}
+        {state.zone.includes('+') && (state.zone === 'hand+security' && state.who !== 'both'
+          ? (state.n >= 2 && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 手札とセキュリティを混ぜて選ぶことはまだできません（今の対戦では、どちらか一方から{state.n}枚になります）</div>)
+          : <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 複数の場所を合わせて選ぶ破棄はまだ動きません</div>)}
         {state.who === 'both' && !state.zone.includes('+') && state.zone !== 'hand' && state.zone !== 'deck' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: お互い</div>}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
           <ButtonGroup options={[{ code: 'one', label: '1体' }, { code: 'all', label: '全て（それぞれから）' }, { code: 'pool', label: '体を決めずに合わせて選ぶ' }]}
@@ -5227,6 +5230,11 @@ const PERREF_L1 = [
   // deck_trash_top・destroyのみ実際に値を記録するため、他のアクションではまだ0のまま）。
   // L2で「処理したカード」(last_action_cards・色の種類を数える用)も選べる（PERREF_L2.last_action）
   { code: 'last_action', label: '直前の効果' },
+];
+// 直前の効果で処理したカードの元の場所（perRefZones → ref_zone）
+const PERREF_LAST_ZONES = [
+  { code: 'hand', label: '手札' }, { code: 'security', label: 'セキュリティ' }, { code: 'deck', label: 'デッキ' }, { code: 'trash', label: 'トラッシュ' },
+  { code: 'battle_area', label: 'バトルエリア' }, { code: 'evo_source', label: '進化元' }, { code: 'tamer', label: 'テイマーの下' },
 ];
 const PERREF_L2: Record<string, { code: string; label: string }[]> = {
   // 本体＝このデジモン自身（「このデジモンの色1色ごとに」＝本体＋数え方「色の種類の数」。self_card・⚠ エンジン未対応）
@@ -5655,6 +5663,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effectValueStep = isEditingAlt ? editingAlt!.valueStep : block.valueStep;
   const effectValueStepCap = isEditingAlt ? editingAlt!.valueStepCap : block.valueStepCap;
   const effectRefCount = isEditingAlt ? editingAlt!.refCount : block.refCount;
+  const effectPerRefZones = isEditingAlt ? editingAlt!.perRefZones : block.perRefZones;
   const effectPerRefFilter = isEditingAlt ? (editingAlt!.perRefFilter || []) : (block.perRefFilter || []);
   const effectPerRefFilterChain = isEditingAlt ? editingAlt!.perRefFilterChain : block.perRefFilterChain;
   const effectPerRefStateCond = isEditingAlt ? editingAlt!.perRefStateCond : block.perRefStateCond;
@@ -5957,6 +5966,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
     const curValueStep = forEffect ? effectValueStep : block.valueStep;
     const curValueStepCap = forEffect ? effectValueStepCap : block.valueStepCap;
     const curRefCount = forEffect ? effectRefCount : block.refCount;
+    const curPerRefZones = (forEffect ? effectPerRefZones : block.perRefZones) || [];
     const curPerRefFilter = forEffect ? effectPerRefFilter : (block.perRefFilter || []);
     const curPerRefFilterChain = forEffect ? effectPerRefFilterChain : block.perRefFilterChain;
     const curPerRefStateCond = forEffect ? effectPerRefStateCond : block.perRefStateCond;
@@ -6013,6 +6023,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
         perRef: newSubject,
         // 非デジモン系: 状態をクリア（card-state は意味薄）
         perRefStateCond: isDigimonRef ? curPerRefStateCond : undefined,
+        // 「どこのカードを数えるか」は直前の効果のときだけ
+        ...(newSubject.startsWith('last_action') ? {} : { perRefZones: undefined }),
       });
     }
     const setPerSubjectRaw = (code: string) => setSubject(code);
@@ -6045,7 +6057,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
               if (e.target.checked) {
                 setFields({ perCount: curPerCount || 1, perRef: curPerRef || 'opp_digimon' });
               } else {
-                setFields({ perCount: undefined, perRef: '', perCountMode: undefined, valueStep: undefined, valueStepCap: undefined, refCount: undefined });
+                setFields({ perCount: undefined, perRef: '', perCountMode: undefined, valueStep: undefined, valueStepCap: undefined, refCount: undefined, perRefZones: undefined });
               }
             }}
           />
@@ -6193,6 +6205,22 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       {!hasDigiTamer && (l2Options.length > 1 || curL1 === 'self') && (
                         <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           <ButtonGroup options={l2Options} value={refSubject} onChange={setSubject} accentColor="#1a4f8a" />
+                        </div>
+                      )}
+                      {/* 直前の効果: どこにあったカードだけを数えるか（「この効果で破棄したセキュリティ1枚ごとに」EX14-062・P-074） */}
+                      {curL1 === 'last_action' && (
+                        <div style={{ marginTop: 6 }}>
+                          <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>どこのカードを数えるか（選ばなければ全部・複数可）</div>
+                          <MultiButtonGroup options={PERREF_LAST_ZONES} values={curPerRefZones}
+                            onToggle={(code, on) => {
+                              const next = PERREF_LAST_ZONES.map((z) => z.code).filter((z) => (z === code ? on : curPerRefZones.includes(z)));
+                              setFields({ perRefZones: next.length > 0 ? next : undefined });
+                            }} accentColor="#1a4f8a" />
+                          {curPerRefZones.length > 0 && (
+                            <div style={{ marginTop: 4, fontSize: 10, color: '#c62828' }}>
+                              直前の効果で処理したカードのうち、{PERREF_LAST_ZONES.filter((z) => curPerRefZones.includes(z.code)).map((z) => z.label).join('・')}にあったものだけを数えます。⚠ エンジン未対応（保存はできますが、今の対戦では全部を数えます）
+                            </div>
+                          )}
                         </div>
                       )}
                       {perSelfAnd && (
@@ -6360,18 +6388,20 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                 <span style={{ color: '#1a4f8a', fontWeight: 'bold' }}>1つごとの増減:</span>
                 <input
                   type="number"
-                  step={1000}
+                  step={curValueStepCap === 'count' ? 1 : 1000}
                   value={curValueStep === undefined || curValueStep === null ? '' : String(curValueStep)}
                   onChange={(e) => {
                     const raw = e.target.value;
                     const n = Number(raw);
                     setFields({ valueStep: raw === '' || isNaN(n) ? undefined : n });
                   }}
-                  placeholder="例: -3000"
+                  placeholder={curValueStepCap === 'count' ? '例: -1' : '例: -3000'}
                   style={{ width: 90, padding: '3px 6px', border: '1px solid #ccc', borderRadius: 3, fontSize: 12 }}
                 />
                 <span style={{ color: '#666', fontSize: 10 }}>
-                  値欄の数値は基準値のまま（例: 8000）。カードの文言どおりの符号で入力（「数値-3000」→ -3000）
+                  {curValueStepCap === 'count'
+                    ? '対象の数は元の数のまま（例: 2体）。カードの文言どおりの符号で入力（「対数-1」→ -1）'
+                    : '値欄の数値は基準値のまま（例: 8000）。カードの文言どおりの符号で入力（「数値-3000」→ -3000）'}
                 </span>
                 {/* 何を増減するか: 効果の数値（DP-8000 の 8000 等）か、対象の上限（「DP合計7000まで」「DP4000以下の」の数値）か */}
                 <div style={{ flexBasis: '100%', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -6382,12 +6412,18 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                       { code: 'dp', label: '上限（DP）' },
                       { code: 'cost', label: '上限（コスト）' },
                       { code: 'lv', label: '上限（Lv）' },
+                      { code: 'count', label: '対象の数（体数・枚数）' },
                     ]}
                     value={curValueStepCap || ''}
-                    onChange={(v) => setFields({ valueStepCap: v === 'dp' || v === 'cost' || v === 'lv' ? v : undefined })}
+                    onChange={(v) => setFields({ valueStepCap: v === 'dp' || v === 'cost' || v === 'lv' || v === 'count' ? v : undefined })}
                     accentColor="#1a4f8a"
                   />
-                  {curValueStepCap && (
+                  {curValueStepCap === 'count' && (
+                    <span style={{ color: '#c62828', fontSize: 10 }}>
+                      対象の数（「2体」「2枚」など）をこの数だけ増減します（例: 2体で -1 なら、1枚で1体・2枚で0体）。⚠ エンジン未対応（保存はできますが、今の対戦では数が変わりません）
+                    </span>
+                  )}
+                  {curValueStepCap && curValueStepCap !== 'count' && (
                     <span style={{ color: '#666', fontSize: 10 }}>
                       対象の条件の「{curValueStepCap === 'dp' ? 'DP' : curValueStepCap === 'cost' ? 'コスト' : 'Lv'}合計N以下」「{curValueStepCap === 'dp' ? 'DP' : curValueStepCap === 'cost' ? 'コスト' : 'Lv'} N以下」の N に足します（例: DP合計7000まで、DP8000ごとに上限+4000 → 4000）
                     </span>

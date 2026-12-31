@@ -132,7 +132,6 @@ function TargetCountField({ suffix, onChange, accentColor = '#b76e00' }: { suffi
               <ButtonGroup options={UNTIL_REF_L1} value={refL1} onChange={(v) => onChange(':until_' + (v || refL1) + '_' + refL2)} accentColor={accentColor} />
               <ButtonGroup options={UNTIL_REF_L2} value={refL2} onChange={(v) => onChange(':until_' + refL1 + '_' + (v || refL2))} accentColor={accentColor} />
               <div style={{ fontSize: 11, color: '#333' }}>対象の数が「{untilRefLabel(ref)}」の数と同じになるまで</div>
-              <div style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応です（保存はできますが、今の対戦では正しい数になりません）</div>
             </>
           )}
         </div>
@@ -864,10 +863,6 @@ function RefExistsAttributeFilterPanel({
                 }}
                 accentColor="#946200"
               />
-              {/* DP/Lvの参照先の絞り込み（dp_ref_filter / lv_ref_filter）は filter.color_not として判定できる */}
-              {colorBase === 'cond_color_not' && marker === REF_EXISTS_FILTER_MARKER && (
-                <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠「以外」はエンジン未対応です（保存はできますが、今は色の条件だけ無視されます）</div>
-              )}
             </div>
           )}
           {activeSub.has('lv') && (
@@ -4746,7 +4741,7 @@ function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: C
       {state.zone && row('誰の:', whoToggle
         ? <><MultiButtonGroup options={whoOpts} values={whoVals} onToggle={toggleWho} accentColor="#b76e00" /><span style={{ fontSize: 10, color: '#888' }}>自分＋相手＝お互い</span></>
         : <ButtonGroup options={whoOpts} value={state.who} onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v }); }} accentColor="#b76e00" />)}
-      {state.zone === 'security' && state.who === 'both' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: お互いのセキュリティ（保存はできます）。枚数は「それぞれから何枚か」です</div>}
+      {state.zone === 'security' && state.who === 'both' && <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>枚数は「それぞれから何枚か」です</div>}
       {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
       {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'both', label: '上か下' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
       {COST_DISCARD_FACE_ZONES.has(state.zone) && row('裏表:', <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'down', label: '裏向き' }, { code: 'up', label: '表向き' }]} value={state.face} onChange={(v) => { if (v !== state.face) onChange({ ...state, face: v }); }} accentColor="#b76e00" />)}
@@ -4996,9 +4991,9 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
             {state.chooser === 'owner' && state.zone !== 'hand' && !state.zone.includes('+') && <span style={{ fontSize: 10, color: '#c62828' }}>⚠ エンジン未対応（発揮した側が選ぶ）</span>}
           </span>
         ))}
-        {/* 手札＋セキュリティ（自分か相手）はエンジン対応済み（12/15）。ただし2枚以上は、どちらか一方からまとめて破棄する */}
+        {/* 手札＋セキュリティ（自分か相手）はエンジン対応済み（12/15）。2枚以上は混ぜて選べる（12/31） */}
         {state.zone.includes('+') && (state.zone === 'hand+security' && state.who !== 'both'
-          ? (state.n >= 2 && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 手札とセキュリティを混ぜて選ぶことはまだできません（今の対戦では、どちらか一方から{state.n}枚になります）</div>)
+          ? (state.n >= 2 && <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>手札とセキュリティを混ぜて、合わせて{state.n}枚を選べます</div>)
           : <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 複数の場所を合わせて選ぶ破棄はまだ動きません</div>)}
         {state.who === 'both' && !state.zone.includes('+') && state.zone !== 'hand' && state.zone !== 'deck' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: お互い</div>}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
@@ -5236,6 +5231,7 @@ const PERREF_LAST_ZONES = [
   { code: 'hand', label: '手札' }, { code: 'security', label: 'セキュリティ' }, { code: 'deck', label: 'デッキ' }, { code: 'trash', label: 'トラッシュ' },
   { code: 'battle_area', label: 'バトルエリア' }, { code: 'evo_source', label: '進化元' }, { code: 'tamer', label: 'テイマーの下' },
 ];
+const PERREF_LAST_ZONES_TODO = new Set(['trash', 'evo_source', 'tamer']); // エンジンが場所を覚えていないもの
 const PERREF_L2: Record<string, { code: string; label: string }[]> = {
   // 本体＝このデジモン自身（「このデジモンの色1色ごとに」＝本体＋数え方「色の種類の数」。self_card・⚠ エンジン未対応）
   self: [
@@ -6222,8 +6218,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                               setFields({ perRefZones: next.length > 0 ? next : undefined });
                             }} accentColor="#1a4f8a" />
                           {curPerRefZones.length > 0 && (
-                            <div style={{ marginTop: 4, fontSize: 10, color: '#c62828' }}>
-                              直前の効果で処理したカードのうち、{PERREF_LAST_ZONES.filter((z) => curPerRefZones.includes(z.code)).map((z) => z.label).join('・')}にあったものだけを数えます。⚠ エンジン未対応（保存はできますが、今の対戦では全部を数えます）
+                            <div style={{ marginTop: 4, fontSize: 10, color: curPerRefZones.some((z) => PERREF_LAST_ZONES_TODO.has(z)) ? '#c62828' : '#666' }}>
+                              直前の効果で処理したカードのうち、{PERREF_LAST_ZONES.filter((z) => curPerRefZones.includes(z.code)).map((z) => z.label).join('・')}にあったものだけを数えます。{curPerRefZones.some((z) => PERREF_LAST_ZONES_TODO.has(z)) ? '⚠ トラッシュ・進化元・テイマーの下はエンジン未対応です（保存はできますが、今の対戦では0枚になります）' : ''}
                             </div>
                           )}
                         </div>
@@ -6424,8 +6420,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     accentColor="#1a4f8a"
                   />
                   {curValueStepCap === 'count' && (
-                    <span style={{ color: '#c62828', fontSize: 10 }}>
-                      対象の数（「2体」「2枚」など）をこの数だけ増減します（例: 2体で -1 なら、1枚で1体・2枚で0体）。⚠ エンジン未対応（保存はできますが、今の対戦では数が変わりません）
+                    <span style={{ color: '#666', fontSize: 10 }}>
+                      対象の数（「2体」「2枚」など）をこの数だけ増減します（例: 2体で -1 なら、1枚で1体・2枚で0体）
                     </span>
                   )}
                   {curValueStepCap && curValueStepCap !== 'count' && (
@@ -8020,7 +8016,7 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   <div style={{ fontSize: 11, color: '#555', marginTop: 2, maxWidth: 560 }}>
                     「相手は〜できる」: するかどうかと、どのカードにするかを相手が選びます。「この効果で〜しなかったなら」は、
                     次の効果の発動条件を〔参照〕→〔直前の効果〕→〔完全一致〕0枚 にします
-                    <div style={{ color: '#c62828' }}>⚠ エンジン未対応です（保存はできますが、今は相手が選べず強制になります）</div>
+                    <div style={{ color: '#888' }}>テイマーも選べるのは「消滅」のときだけです</div>
                   </div>
                 )}
                 {isEditingAlt && effectOptionalBy !== 'opponent' && (

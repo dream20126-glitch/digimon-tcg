@@ -364,7 +364,7 @@ export interface EffectBlock {
   // エンジンは発動前に「発動しますか？」の確認ダイアログを挟む（未指定/falseは強制効果）
   optional?: boolean;
   // 任意（相手が選ぶ）:「相手は自身のセキュリティを上から1枚破棄できる」（ルーチェモン BT18-034）＝するかどうか（と、どのカードにするか）を
-  // 相手が選ぶ。JSON では step.optional_by:'opponent'。optional:true は「自分が選ぶ」の意味で使うので付けない。⚠ エンジン未対応
+  // 相手が選ぶ。JSON では step.optional_by:'opponent'。optional:true は「自分が選ぶ」の意味で使うので付けない（エンジンは12/31に対応）
   optionalBy?: 'opponent';
   // 効果発動ポップアップ（確認ダイアログ/アナウンス演出）に表示するテキストの明示指定。
   // 空欄なら効果テキストから自動抽出（該当トリガー部分を推測）にフォールバックする。
@@ -432,10 +432,10 @@ export interface EffectBlock {
   // perCountMode==='step' で増減するのが「効果の数値」ではなく「対象の上限」のとき、その基準（DP/コスト/Lv）。
   // JSON では step.value_step_cap。対象の条件の「DP合計N以下」「DP N以下」等の N に足す
   // （ST25-05「DP合計7000まで消滅。このデジモンのDP8000ごとに、このDP消滅効果の上限+4000」）
-  // 'count' = 対象の数（target の :N）を増減する。「相手のデジモン2体を消滅させる。〜1枚ごとに、消滅させる対数-1」（EX14-062）。⚠ エンジン未対応
+  // 'count' = 対象の数（target の :N）を増減する。「相手のデジモン2体を消滅させる。〜1枚ごとに、消滅させる対数-1」（EX14-062。エンジンは12/31に対応）
   valueStepCap?: 'dp' | 'cost' | 'lv' | 'count';
   // perRef が「直前の効果」（last_action_count / last_action_cards）のとき、どこにあったカードだけを数えるか（複数＝どれか。未指定＝全部）。
-  // JSON では step.ref_zone（1つ→文字列、2つ以上→配列）。「この効果で破棄したセキュリティ1枚ごとに」= ref:last_action_count + ref_zone:security。⚠ エンジン未対応
+  // JSON では step.ref_zone（1つ→文字列、2つ以上→配列）。「この効果で破棄したセキュリティ1枚ごとに」= ref:last_action_count + ref_zone:security（エンジンは12/31に手札・セキュリティ・デッキ・バトルエリアに対応）
   perRefZones?: string[];
   // 数え方。未指定=枚数（既存動作）、'colors'=数えたカードの色の種類の数。
   // JSON では step.ref_count:'colors'（EX12-076 スサノオモン「進化元の色1色ごとに」）。⚠ エンジン未実装

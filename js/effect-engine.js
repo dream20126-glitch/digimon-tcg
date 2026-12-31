@@ -2086,7 +2086,7 @@ function getRefSourceCountDirect(refSource, card, bs, side, refFilter, refStateS
   if (typeof refSource === 'string' && refSource.indexOf('last_action_zone:') === 0) {
     const zs = refSource.slice('last_action_zone:'.length).split('+');
     const z = bs && bs._lastActionZones;
-    if (z && z.n === (bs._lastActionCount || 0)) return zs.reduce((a, k) => a + (z.map[k] || 0), 0);
+    if (z && z.n === (bs._lastActionCount || 0) && z.cards === bs._lastActionCards) return zs.reduce((a, k) => a + (z.map[k] || 0), 0);
     return zs.includes('battle_area') ? ((bs && bs._lastActionCount) || 0) : 0;
   }
   const player = side === 'player' ? bs.player : bs.ai;
@@ -23073,7 +23073,7 @@ function executeRecipeStep(step, ctx, store, callback) {
     const _zz = /_or_/.test(_zt) ? null : /_hand(:|$)/.test(_zt) ? 'hand' : /_security(:|$)/.test(_zt) ? 'security' : /_deck(:|$)/.test(_zt) ? 'deck' : null;
     if (_zz) {
       const _zCb = callback;
-      callback = (...a) => { ctx.bs._lastActionZones = { n: ctx.bs._lastActionCount || 0, map: { [_zz]: ctx.bs._lastActionCount || 0 } }; _zCb && _zCb(...a); };
+      callback = (...a) => { ctx.bs._lastActionZones = { n: ctx.bs._lastActionCount || 0, cards: ctx.bs._lastActionCards, map: { [_zz]: ctx.bs._lastActionCount || 0 } }; _zCb && _zCb(...a); };
       callback._zoneNoted = true;
     }
   }
@@ -23229,16 +23229,16 @@ function executeRecipeStep(step, ctx, store, callback) {
   // 相手のデジモンを消滅させる」）: 対象の体数と参照の枚数の差を対象の数にする
   if (/:until_(own|opp|opponent)_[a-z]+$/.test(String(step.target || '')) && ctx.bs
       && !(Array.isArray(step.cost) && step.cost.length > 0 && !step._costsResolved)) {
-    const _um = /^(own|opponent|opp)(_card|_tamer|_digimon)?:until_(own|opp|opponent)_([a-z]+)$/.exec(String(step.target));
+    const _um = /^(own|opponent|opp)(_card|_tamer|_digimon|_hand|_security)?:until_(own|opp|opponent)_([a-z]+)$/.exec(String(step.target));
     if (_um) {
       const _uOpp = ctx.side === 'player' ? 'ai' : 'player';
       const _uP = ctx.bs[_um[1] === 'own' ? ctx.side : _uOpp], _uR = ctx.bs[_um[3] === 'own' ? ctx.side : _uOpp];
       const _uDigi = (p) => (p.battleArea || []).filter((c) => c && (!c.type || c.type === 'デジモン' || c.type === 'デュアル')).length;
       const _uTam = (p) => (p.tamerArea || []).filter((c) => c && c.type === 'テイマー').length;
-      const _uHave = _um[2] === '_tamer' ? _uTam(_uP) : _um[2] === '_card' ? _uDigi(_uP) + _uTam(_uP) : _uDigi(_uP);
+      const _uHave = _um[2] === '_hand' ? (_uP.hand || []).length : _um[2] === '_security' ? (_uP.security || []).length : _um[2] === '_tamer' ? _uTam(_uP) : _um[2] === '_card' ? _uDigi(_uP) + _uTam(_uP) : _uDigi(_uP);
       const _uWant = _um[4] === 'digimon' ? _uDigi(_uR) : _um[4] === 'tamer' ? _uTam(_uR) : (Array.isArray(_uR[_um[4]]) ? _uR[_um[4]].length : 0);
       const _uN = _uHave - _uWant;
-      ctx.addLog && ctx.addLog('📊 対象 ' + _uHave + '体・そろえる数 ' + _uWant + ' → ' + (_uN > 0 ? _uN + '体を選ぶ' : 'すでに同じか少ないため、何もしない'));
+      ctx.addLog && ctx.addLog('📊 対象 ' + _uHave + '・そろえる数 ' + _uWant + ' → ' + (_uN > 0 ? _uN + (/_hand|_security/.test(_um[2] || '') ? '枚' : '体を選ぶ') : 'すでに同じか少ないため、何もしない'));
       const _us = Object.assign({}, step, _uN > 0 ? { target: _um[1] + (_um[2] || '') + ':' + _uN } : { _zeroTargets: true, target: _um[1] + (_um[2] || '') + ':1' });
       executeRecipeStep(_us, ctx, store, callback);
       return;
@@ -31118,7 +31118,7 @@ function executeRecipeStep(step, ctx, store, callback) {
               part('hand', h, () => part('security', _hoTotal - h, () => {
                 ctx.bs._lastActionCount = cnt.hand + cnt.security;
                 ctx.bs._lastActionCards = cards;
-                ctx.bs._lastActionZones = { n: ctx.bs._lastActionCount, map: cnt };
+                ctx.bs._lastActionZones = { n: ctx.bs._lastActionCount, cards, map: cnt };
                 callback && callback();
               }));
             };

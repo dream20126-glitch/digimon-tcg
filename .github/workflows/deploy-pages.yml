@@ -22,6 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # js の中身から版を作って書き込む（古い版のまま対戦している端末を見つけるため。js/online.js）
+      - name: Stamp app build
+        run: |
+          B=$(cat js/*.js | sha1sum | cut -c1-10)
+          sed -i "s/__APP_BUILD__/$B/" js/effect-engine.js
+          grep -q "_APP_BUILD = '$B'" js/effect-engine.js
+          echo "$B" > data/app-build.txt
       # レシピエディタを CI（Linux / Node 20）でビルドして recipe-editor/ を更新する。
       # Windows ローカルでは vite build がネイティブクラッシュするため CI ビルドに一本化。
       - uses: actions/setup-node@v4

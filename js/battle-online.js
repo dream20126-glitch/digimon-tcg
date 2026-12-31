@@ -11,6 +11,12 @@ import { renderAll, updateMemGauge, updatePhaseBadge, cardImg } from './battle-r
 import { rtdb, ref, set, onValue, remove } from './firebase-config.js';
 import { applyBattleBuffs, removeBattleBuffs } from './battle-combat.js';
 import { hasRecipeTrigger as _hasRecipeTrigger } from './effect-engine.js';
+
+// デッキの上/下に置く（デジタマカードはデジタマデッキへ。effect-engine.js の _putToDeck）
+function _putDeck(owner, card, top) {
+  if (window._putCardToDeck) { window._putCardToDeck(owner, card, top); return; }
+  if (top) owner.deck.unshift(card); else owner.deck.push(card);
+}
 // 何枚以上なら「並べて見せて、まとめて移動」にするか（effect-engine.js の MOVE_BATCH_MIN とそろえる）
 const MOVE_BATCH_MIN = 2;
 
@@ -616,7 +622,7 @@ function onRemoteCommand(cmd) {
           if (tamer.stack) tamer.stack.forEach(s => { delete s._faceDown; bs.player.trash.push(s); });
           if (tamer.linkedCards) tamer.linkedCards.forEach(s => bs.player.trash.push(s));
           tamer.stack = []; tamer.linkedCards = []; tamer.buffs = []; tamer._permEffects = {}; tamer.suspended = false;
-          if (cmd.top) bs.player.deck.unshift(tamer); else bs.player.deck.push(tamer);
+          _putDeck(bs.player, tamer, cmd.top);
           addLog('🔄 「' + tamer.name + '」（テイマー）がデッキの' + (cmd.top ? '上' : '下') + 'に戻された');
           renderAll();
           sendStateSync();
@@ -695,7 +701,7 @@ function onRemoteCommand(cmd) {
             // デッキに戻す（モジャモン BT26-023 / テラーズクラスター等）: 持ち主のデッキの上/下へ。
             // 以前はトラッシュに置かれていた（持ち主側の state_sync で相手の画面もトラッシュに戻っていた）
             if (cmd.faceDown) card._faceDown = true;
-            if (cmd.top) bs.player.deck.unshift(card); else bs.player.deck.push(card);
+            _putDeck(bs.player, card, cmd.top);
             addLog('🔄 「' + card.name + '」がデッキの' + (cmd.top ? '上' : '下') + 'に戻された');
           } else {
             bs.player.trash.push(card);
@@ -904,8 +910,7 @@ function onRemoteCommand(cmd) {
         if (i !== -1) sec.splice(i, 1);
         delete c._faceUp;
         if (mv.to === 'trash') bs.player.trash.push(c);
-        else if (mv.to === 'deck_top') bs.player.deck.unshift(c);
-        else if (mv.to === 'deck_bottom') bs.player.deck.push(c);
+        else if (mv.to === 'deck_top' || mv.to === 'deck_bottom') _putDeck(bs.player, c, mv.to === 'deck_top');
         else if (mv.to === 'hand') bs.player.hand.push(c);
         const toLabel = { trash: 'トラッシュ', deck_top: 'デッキの上', deck_bottom: 'デッキの下', hand: '手札' }[mv.to] || mv.to;
         addLog('🛡 相手の効果でセキュリティの「' + (c.name || '?') + '」が' + toLabel + 'へ（残り' + sec.length + '枚）');
@@ -958,7 +963,7 @@ function onRemoteCommand(cmd) {
       if (i === -1) i = arr.findIndex((c) => c && c.name === cmd.cardName);
       if (i !== -1) {
         const c = arr.splice(i, 1)[0];
-        if (cmd.top) bs.player.deck.unshift(c); else bs.player.deck.push(c);
+        _putDeck(bs.player, c, cmd.top);
         addLog('📥 相手の効果で「' + (c.name || '?') + '」が' + ({ trash: 'トラッシュ', hand: '手札', security: 'セキュリティ' }[zone]) + 'からデッキの' + (cmd.top ? '上' : '下') + 'へ');
         renderAll();
         sendStateSync();
@@ -974,8 +979,7 @@ function onRemoteCommand(cmd) {
         if (!c || done.has(c)) return;
         done.add(c);
         if (mv.to === 'trash') bs.player.trash.push(c);
-        else if (mv.to === 'deck_top') bs.player.deck.unshift(c);
-        else bs.player.deck.push(c);
+        else _putDeck(bs.player, c, mv.to === 'deck_top');
         addLog('📥 相手の効果で「' + (c.name || '?') + '」が' + ({ trash: 'トラッシュ', deck_top: 'デッキの上', deck_bottom: 'デッキの下' }[mv.to] || 'デッキの下') + 'へ');
       });
       const restBack = taken.filter((c) => !done.has(c));
@@ -1381,7 +1385,7 @@ function onRemoteCommand(cmd) {
         const i = bs.player.trash.findIndex(c => c && (c.cardNo || '') === (ref.cardNo || '') && (c.name || '') === (ref.name || ''));
         if (i === -1) return;
         const c = bs.player.trash.splice(i, 1)[0];
-        if (cmd.top) bs.player.deck.unshift(c); else bs.player.deck.push(c);
+        _putDeck(bs.player, c, cmd.top);
         addLog('🔄 相手の効果で「' + c.name + '」がトラッシュからデッキの' + (cmd.top ? '上' : '下') + 'に戻った');
       });
       renderAll();

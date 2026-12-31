@@ -16,6 +16,30 @@ let diceRolling = false;
 let diceJudged = false;
 let _battleStarted = false;
 
+// ===== アプリの版の確認 =====
+// 片方の端末が古い版のまま対戦すると、新しい効果の依頼が伝わらず処理がおかしくなる（EX6-054 の「相手は〜消滅できる」）。
+// 部屋に入るときに自分の版を確かめ、部屋では相手の版と比べる。ローカル（置き換え前）では確認しない
+function _myBuild() { const b = window._APP_BUILD || ''; return /^__/.test(b) ? 'dev' : b; }
+async function _isMyAppOld() {
+  const mine = _myBuild();
+  if (mine === 'dev') return false;
+  try {
+    const r = await fetch('data/app-build.txt?_=' + Date.now(), { cache: 'no-store' });
+    const latest = r.ok ? (await r.text()).trim() : '';
+    return !!latest && latest !== mine;
+  } catch (_) { return false; }
+}
+// ブラウザに残っている古いファイルを取り直してから開き直す
+window.updateAppNow = async function() {
+  const urls = performance.getEntriesByType('resource').map(x => x.name).filter(u => u.startsWith(location.origin) && /[.](js|css)([?]|$)/.test(u));
+  await Promise.all([...new Set(urls)].map(u => fetch(u, { cache: 'reload' }).catch(() => {})));
+  location.reload();
+};
+function _buildWarningHtml(p1, p2) {
+  if (_myBuild() === 'dev' || (p1.build || '') === (p2.build || '')) return '';
+  return '<div style="margin-top:8px;padding:8px;border:1px solid #ffaa00;border-radius:6px;color:#ffcc66;font-size:12px;line-height:1.6;">⚠ 2人のアプリの版が違います。このまま対戦すると、効果が正しく動かないことがあります。<br>2人とも下のボタンで更新して、入り直してください。<br><button onclick="updateAppNow()" style="margin-top:6px;padding:6px 14px;background:#ffaa00;color:#000;border:none;border-radius:5px;font-weight:bold;cursor:pointer;">🔄 最新版に更新</button></div>';
+}
+
 function initDiceFaces() {
   for (let n = 1; n <= 6; n++) {
     const face = document.getElementById('face-' + n);
@@ -147,10 +171,11 @@ window.enterBattle = function() {
   document.getElementById('action-area').innerHTML = '<p style="color:#ffaa00;font-size:13px;">相手を待っています...</p>';
 };
 
-window.joinRoom = function() {
+window.joinRoom = async function() {
   const roomId = document.getElementById('room-id-input').value.trim();
   const playerName = currentPlayerName || '名無しさん';
   if (!roomId) return alert('ルームIDを入力してください');
+  if (await _isMyAppOld() && confirm('アプリの新しい版があります。\n更新して開き直しますか？（古いままだと、対戦で効果が正しく動かないことがあります）')) { window.updateAppNow(); return; }
   // 前回バトルのフラグをリセット（連戦対応）
   _battleStarted = false;
   diceJudged = false;
@@ -170,7 +195,7 @@ window.joinRoom = function() {
     const myRef = ref(rtdb, `rooms/${roomId}/${myPlayerKey}`);
     if (reuse) set(ref(rtdb, `rooms/${roomId}`), null);
     onDisconnect(myRef).remove();
-    set(myRef, { name: playerName, active: true, dice: 0, ready: false, deckName: '', enterBattle: false });
+    set(myRef, { name: playerName, active: true, dice: 0, ready: false, deckName: '', enterBattle: false, build: _myBuild() });
     update(ref(rtdb, `rooms/${roomId}`), { phase: 'dice', gameStarted: false, diceResult: null }).then(() => {
       showScreen('battle-lobby-screen'); dResetAll();
       document.getElementById('deck-select-area').innerHTML = `
@@ -201,7 +226,7 @@ function updateLobbyUI(data) {
   namesDisplay.innerHTML = `<div style="color:${p1?'var(--main-cyan)':'#555'}">P1: ${p1?p1.name:'待機中...'}</div><div style="color:${p2?'var(--main-cyan)':'#555'}">P2: ${p2?p2.name:'待機中...'}</div>`;
   if (!p1 || !p2) { countMsg.innerText = '1/2名 接続中... 相手の入室を待っています'; statusEl.innerText = 'WAITING...'; return; }
   countMsg.innerText = '2/2名 接続済み';
-  namesDisplay.innerHTML = `<div style="color:var(--main-cyan)">P1: ${p1.name} ${p1.ready?'<span style="color:#00ff88; font-size:10px;"> ✓ 準備完了</span>':'<span style="color:#ff6600; font-size:10px;"> 準備中...</span>'}</div><div style="color:var(--main-cyan)">P2: ${p2.name} ${p2.ready?'<span style="color:#00ff88; font-size:10px;"> ✓ 準備完了</span>':'<span style="color:#ff6600; font-size:10px;"> 準備中...</span>'}</div>`;
+  namesDisplay.innerHTML = `<div style="color:var(--main-cyan)">P1: ${p1.name} ${p1.ready?'<span style="color:#00ff88; font-size:10px;"> ✓ 準備完了</span>':'<span style="color:#ff6600; font-size:10px;"> 準備中...</span>'}</div><div style="color:var(--main-cyan)">P2: ${p2.name} ${p2.ready?'<span style="color:#00ff88; font-size:10px;"> ✓ 準備完了</span>':'<span style="color:#ff6600; font-size:10px;"> 準備中...</span>'}</div>` + _buildWarningHtml(p1, p2);
   if (!(p1.ready && p2.ready)) { statusEl.innerText = 'WAITING FOR READY...'; actionArea.innerHTML = ''; diceArea.style.display = 'none'; return; }
   if (!data.gameStarted) { statusEl.innerText = 'READY'; actionArea.innerHTML = `<button class="menu-btn primary" onclick="startGame()" style="width:100%;">デジタルゲートオープン（対戦開始）</button>`; diceArea.style.display = 'none'; return; }
   statusEl.innerText = 'GATE OPEN!';

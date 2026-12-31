@@ -942,7 +942,7 @@ function _returnOppFieldCardToDeck(opponent, c, top, ctx, done) {
     opponent.battleArea[i2] = null;
     if (c.stack) c.stack.forEach(s2 => opponent.trash.push(s2));
     if (c.linkedCards) c.linkedCards.forEach(s2 => opponent.trash.push(s2));
-    if (top) opponent.deck.unshift(c); else opponent.deck.push(c);
+    _putToDeck(opponent, c, top);
     ctx.addLog && ctx.addLog('🔄 「' + c.name + '」を持ち主のデッキの' + (top ? '上' : '下') + 'に戻す');
     if (typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
       try { window._onlineSendCommand({ type: 'card_removed', zone: 'battle', slotIdx: i2, reason: 'return_deck', top: !!top, cardName: c.name || '', faceDown: false }); } catch (_) {}
@@ -992,13 +992,13 @@ function _applyStackToDeck(ownerPlayer, entries, order, top) {
   order.forEach(([ei, k]) => {
     const card = removedByEntry[ei] && removedByEntry[ei][k];
     if (!card) return;
-    if (top) ownerPlayer.deck.unshift(card); else ownerPlayer.deck.push(card);
+    _putToDeck(ownerPlayer, card, top);
     placed.push(card);
   });
   // 念のため、order に含まれなかったカードも置く（取りこぼし防止）
   removedByEntry.forEach((list) => list.forEach((card) => {
     if (placed.includes(card)) return;
-    if (top) ownerPlayer.deck.unshift(card); else ownerPlayer.deck.push(card);
+    _putToDeck(ownerPlayer, card, top);
     placed.push(card);
   }));
   return placed;
@@ -5182,7 +5182,7 @@ function _returnOwnFieldCardToDeck(owner, card, toTop, ctx, done) {
   card.buffs = [];
   card.suspended = false;
   delete card._placedInBattleArea;
-  if (toTop) owner.deck.unshift(card); else owner.deck.push(card);
+  _putToDeck(owner, card, toTop);
   ctx.addLog && ctx.addLog('🔄 「' + card.name + '」を' + (ti !== -1 ? 'テイマーエリア' : 'バトルエリア') + 'からデッキの' + (toTop ? '上' : '下') + 'に戻す');
   ctx.renderAll && ctx.renderAll();
   const ownerSide = (ctx.bs && owner === ctx.bs.player) ? 'player' : 'ai';
@@ -7842,7 +7842,7 @@ function _returnDeckFromBothTrash(step, ctx, player, opponent, effectiveSide, ca
       const i = owner.trash.indexOf(card);
       if (i === -1) return;
       owner.trash.splice(i, 1);
-      if (top) owner.deck.unshift(card); else owner.deck.push(card);
+      _putToDeck(owner, card, top);
       if (side === 'own') ownMoved++; else oppMoved.push({ cardNo: card.cardNo || '', name: card.name || '' });
       ctx.addLog && ctx.addLog('🔄 「' + card.name + '」を' + (side === 'own' ? '自分' : '相手') + 'のトラッシュから' + (side === 'own' ? '' : '相手の') + 'デッキの' + (top ? '上' : '下') + 'に戻す');
     });
@@ -9697,7 +9697,7 @@ function _deckOpenPlayKinds(card, sel, player) {
 // 進化は進化元 baseCard が分かれば、その進化元に合う進化条件のコスト（_effectEvolveBaseCost）を基準にする
 function _deckOpenPlayCost(card, sel, kind, baseCard, bs, side) {
   if (sel.cost_free) return 0;
-  const base = kind === 'evolve' ? _effectEvolveBaseCost(card, baseCard, bs, side) : _cardPlayCostOf(card);
+  const base = kind === 'evolve' ? _effectEvolveBaseCost(card, baseCard, bs, side) : _effectPlayBaseCost(card, bs, side);
   return Math.max(0, base + (parseInt(sel.cost_delta, 10) || 0));
 }
 // 'evolve' の進化元（自分のデジモン）を選ぶ。CPU/候補1体なら自動。cb(slotIdx|null)
@@ -9880,7 +9880,7 @@ function _deckOpenAuto(opened, step, ctx, callback) {
         if (typeof step._onReturnPlaced === 'function') step._onReturnPlaced(c, 'trash');
         return;
       }
-      if (returnTo === 'deck_top') deckOwner.deck.unshift(c); else deckOwner.deck.push(c);
+      _putToDeck(deckOwner, c, returnTo === 'deck_top');
       deckInc = true;
       if (typeof step._onReturnPlaced === 'function') step._onReturnPlaced(c, returnTo === 'deck_top' ? 'deck_top' : 'deck_bottom');
       ctx.addLog && ctx.addLog('📥 「' + c.name + '」を' + ownLbl + 'デッキの' + (returnTo === 'deck_top' ? '上' : '下') + 'へ');
@@ -10583,8 +10583,7 @@ function showDeckOpenUI(opened, step, ctx, callback) {
     }
     // quiet: 相手の画面の1枚ずつの移動演出は出さない（2枚以上で一覧の演出を出すとき）
     const placeFn = (card, position, quiet) => {
-      if (position === 'top') deckOwner.deck.unshift(card);
-      else deckOwner.deck.push(card);
+      _putToDeck(deckOwner, card, position === 'top');
       _deckIncreasedByEffect = true;
       if (typeof step._onReturnPlaced === 'function') step._onReturnPlaced(card, position === 'top' ? 'deck_top' : 'deck_bottom');
       ctx.addLog && ctx.addLog('📥 「' + card.name + '」を' + ownLbl + 'デッキの' + (position === 'top' ? '上' : '下') + 'へ');
@@ -19206,13 +19205,16 @@ export function runDelegatedHandDiscard(req, bs, ctxBase, done) {
     const picked = bs.player.hand.slice().sort(() => Math.random() - 0.5).slice(0, n);
     picked.forEach((c) => {
       const k = bs.player.hand.indexOf(c); if (k !== -1) bs.player.hand.splice(k, 1);
-      if (r.position === 'top') bs.player.deck.unshift(c); else bs.player.deck.push(c);
+      _putToDeck(bs.player, c, r.position === 'top');
     });
     ctx.addLog && ctx.addLog('🔄 相手の効果' + (r.cardName ? '「' + r.cardName + '」' : '') + 'で、手札' + picked.length + '枚がデッキの' + (r.position === 'top' ? '上' : '下') + 'に戻された');
     ctx.renderAll && ctx.renderAll();
     finish({ count: picked.length, names: [] });
     return;
   }
+  // 知らない依頼（相手のアプリの方が新しい）は何もしない。以前の版は下の「手札を破棄」に進み、「相手は〜消滅できる」（EX6-054）で
+  // 消滅するかを聞かれずに手札を1枚破棄させられ、「選ばなかった」扱いになっていた。版の違いは対戦の部屋で知らせる（online.js）
+  if (r.mode) { ctx.addLog && ctx.addLog('⚠ アプリの版が相手と違うため、相手の効果の選択ができません。再読み込みしてください'); finish({ count: 0, names: [] }); return; }
   const pool = bs.player.hand.filter(c => c && (!r.filter || cardMatchesFilter(c, r.filter, bs, 'player')));
   const want = _handDiscardWantCount(bs.player.hand.length, pool.length, spec);
   if (want <= 0) { finish({ count: 0, names: [] }); return; }
@@ -22127,8 +22129,7 @@ function _securityOpenPick(step, ctx, callback) {
   choose((pick) => {
     if (pick) {
       delete pick._faceUp;
-      if (dest === 'deck_top') owner.deck.unshift(pick);
-      else if (dest === 'deck_bottom') owner.deck.push(pick);
+      if (dest === 'deck_top' || dest === 'deck_bottom') _putToDeck(owner, pick, dest === 'deck_top');
       else if (dest === 'hand') owner.hand.push(pick);
       else owner.trash.push(pick);
       ctx.addLog && ctx.addLog('🛡 「' + pick.name + '」を' + lbl + destLbl + 'に置く');
@@ -22737,6 +22738,28 @@ function _linkSameAttr(a, b, attrs) {
     }
     return false;
   });
+}
+
+// デジタマカードか（デッキに置くとデジタマデッキへ行く）
+function _isEggCard(c) { return !!c && String(c.type || '') === 'デジタマ'; }
+// カードを持ち主のデッキの上/下に置く。デジタマカードはデジタマデッキに置く（公式ルール 3-1-3-9-1。
+// ルーチェモン EX10-013 のコストでトラッシュのキュピモンを戻すと、メインデッキに入っていた）
+function _putToDeck(owner, card, top) {
+  if (_isEggCard(card) && !Array.isArray(owner.tamaDeck)) owner.tamaDeck = [];
+  const pile = _isEggCard(card) ? owner.tamaDeck : owner.deck;
+  if (top) pile.unshift(card); else pile.push(card);
+}
+if (typeof window !== 'undefined') window._putCardToDeck = _putToDeck;
+// このエンジンの版。公開のとき（deploy-pages.yml）に js の中身から作った値に置き換わる。対戦の部屋で相手と比べる（online.js）
+if (typeof window !== 'undefined') window._APP_BUILD = '__APP_BUILD__';
+// 効果でコストを支払って登場/使用するときの元のコスト。カード自身の「このカードが登場するとき、〜なら支払うコスト-N」（summon_cost）を
+// 反映する。手札だけでなくトラッシュ・進化元等から登場するときも同じ（ロードナイトモン AD1-018 を EX14-020 でトラッシュから登場）。
+// 「手札のこのカード」と書かれているもの（BT2-023・BT2-099）は手札から出すときだけ。カードを元の場所から抜く前に呼ぶ
+function _effectPlayBaseCost(c, bs, side) {
+  const p = bs && bs[side];
+  if (!c || !p) return _cardPlayCostOf(c);
+  if (!(p.hand || []).includes(c) && String(c.effect || '').includes('手札のこのカード')) return _cardPlayCostOf(c);
+  try { return getEffectivePlayCost(c, bs, side) || (c.playCost ? 0 : _cardPlayCostOf(c)); } catch (_) { return _cardPlayCostOf(c); }
 }
 
 // 効果での登場コスト（登場コストの無いカードは cost 欄）
@@ -24033,7 +24056,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       moved.forEach((c) => {
         delete c._faceUp;
         c._deckReturnPos = _rsTop ? 'top' : 'bottom';
-        if (_rsTop) _rsOwner.deck.unshift(c); else _rsOwner.deck.push(c);
+        _putToDeck(_rsOwner, c, _rsTop);
       });
       if (ctx.bs) { ctx.bs._lastActionCount = moved.length; ctx.bs._lastActionCards = moved.slice(); }
       if (moved.length > 0) {
@@ -24670,19 +24693,20 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         // コストを支払って登場させるなら、支払うとメモリーが相手側の10を超えるカードは選べない（公式ルール 7-1-2-3）
         if (!step.cost_free) {
-          const _esAff = _esCands.filter((c) => _canPayMemCtx(ctx, Math.max(0, _cardPlayCostOf(c) + _effectPlayCostDelta(step, ctx))));
+          const _esAff = _esCands.filter((c) => _canPayMemCtx(ctx, Math.max(0, _effectPlayBaseCost(c, ctx.bs, ctx.side) + _effectPlayCostDelta(step, ctx))));
           if (_esAff.length < _esCands.length) {
             ctx.addLog && ctx.addLog('💨 コストを支払うとメモリーが相手側の10を超えるカードは選べません');
             _esCands.splice(0, _esCands.length, ..._esAff);
             if (_esCands.length === 0) { callback(_COST_STEP_SET.has(step) ? false : undefined); break; }
           }
         }
-        const _esPay = step.cost_free ? null : Math.max(0, _cardPlayCostOf(_esCands[0]) + _effectPlayCostDelta(step, ctx));
+        const _esPay = step.cost_free ? null : Math.max(0, _effectPlayBaseCost(_esCands[0], ctx.bs, ctx.side) + _effectPlayCostDelta(step, ctx));
         const _esVerb = (c) => (c.type === 'オプション' || c.type === 'デュアル' ? '使用' : '登場');
         const _esDo = (chosen, done) => {
           done = done || callback;
           if (!chosen) { ctx.addLog && ctx.addLog('☓ 「使わない」を選択'); done(); return; }
           const _esZ = _esZoneOf.get(chosen) || 'evo_source';
+          const _esCost = step.cost_free ? null : Math.max(0, _effectPlayBaseCost(chosen, ctx.bs, ctx.side) + _effectPlayCostDelta(step, ctx)); // 抜く前に計算
           if (_esZ === 'evo_source') {
             const _esH = _esHolderOf.get(chosen) || _esHost;
             const _si = _esH && Array.isArray(_esH.stack) ? _esH.stack.indexOf(chosen) : -1;
@@ -24696,7 +24720,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             _esOwnP[_esZ].splice(_zi, 1);
             ctx.addLog && ctx.addLog('🌟 ' + (_esZ === 'hand' ? '手札' : 'トラッシュ') + 'から「' + chosen.name + '」を' + _esVerb(chosen));
           }
-          _summonCardFromEffect(chosen, ctx, { payCost: step.cost_free ? null : Math.max(0, _cardPlayCostOf(chosen) + _effectPlayCostDelta(step, ctx)),
+          _summonCardFromEffect(chosen, ctx, { payCost: _esCost,
             enterSuspended: !!step.enter_suspended, skipOnPlay: !!step.skip_on_play }, () => {
             if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
             done();
@@ -24731,10 +24755,11 @@ function executeRecipeStep(step, ctx, store, callback) {
       // value（符号付きのコスト増減）が無ければ通常の登場コストを支払う
       if ((step.target === 'self' || step.target === 'self_card') && !_summonSelfIgnoreCost && ctx.card) {
         const _zsP = ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai;
+        const _zsBase = _effectPlayBaseCost(ctx.card, ctx.bs, ctx.side); // 抜く前に計算
         if (_takeSelfCardFromZone(ctx.card, _zsP, ctx)) {
           const _zsDelta = _effectPlayCostDelta(step, ctx);
           _summonCardFromEffect(ctx.card, ctx, {
-            payCost: Math.max(0, _cardPlayCostOf(ctx.card) + _zsDelta),
+            payCost: Math.max(0, _zsBase + _zsDelta),
             costDelta: _zsDelta,
             enterSuspended: !!step.enter_suspended,
             skipOnPlay: !!step.skip_on_play,
@@ -24893,8 +24918,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           {
             const _payOk = (c) => {
               if (!(((typeof step.value === 'number' && step.value !== 0) || (_sumIsCost && !step.cost_free)))) return true; // 支払わない
-              let base = _cardPlayCostOf(c);
-              if (player.hand.includes(c)) { try { base = getEffectivePlayCost(c, ctx.bs, ctx.side); } catch (_) {} }
+              const base = _effectPlayBaseCost(c, ctx.bs, ctx.side);
               return _canPayMemCtx(ctx, Math.max(0, base + _effectPlayCostDelta(step, ctx)));
             };
             const _nH = _handCands.length + _trashCands.length;
@@ -24925,10 +24949,9 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _doSummonHT = (c, done) => {
             done = done || callback;
             if (!c) { done(); return; }
-            // 手札のカードは、手札にある間の登場/使用コストの増減（summon_cost。ユピテルモン＆ワイドプラズメント BT26-033
-            // 「自分のセキュリティ1枚ごとに、このカードの使用コスト+1」等）を反映したコストを元に支払う（手札から抜く前に計算）
-            let _baseCostHT = _cardPlayCostOf(c);
-            if (_summonPays && player.hand.includes(c)) { try { _baseCostHT = getEffectivePlayCost(c, ctx.bs, ctx.side); } catch (_) {} }
+            // カード自身の登場/使用コストの増減（summon_cost。ユピテルモン＆ワイドプラズメント BT26-033
+            // 「自分のセキュリティ1枚ごとに、このカードの使用コスト+1」等）を反映したコストを元に支払う（元の場所から抜く前に計算）
+            const _baseCostHT = _summonPays ? _effectPlayBaseCost(c, ctx.bs, ctx.side) : _cardPlayCostOf(c);
             const hi = player.hand.indexOf(c); if (hi !== -1) player.hand.splice(hi, 1);
             const ti = player.trash.indexOf(c); if (ti !== -1) player.trash.splice(ti, 1);
             _summonCardFromEffect(c, ctx, {
@@ -29524,7 +29547,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _rhPicked = _rhOwner.hand.slice().sort(() => Math.random() - 0.5).slice(0, _rhWant);
           _rhPicked.forEach((c) => {
             const k = _rhOwner.hand.indexOf(c); if (k !== -1) _rhOwner.hand.splice(k, 1);
-            if (_rhTop) _rhOwner.deck.unshift(c); else _rhOwner.deck.push(c);
+            _putToDeck(_rhOwner, c, _rhTop);
           });
           _rhDone(_rhPicked.length);
           break;
@@ -29551,7 +29574,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             const z = player.hand.includes(c) ? 'hand' : player.trash.includes(c) ? 'trash' : null;
             if (!z) return;
             player[z].splice(player[z].indexOf(c), 1);
-            if (_dgTop) player.deck.unshift(c); else player.deck.push(c);
+            _putToDeck(player, c, _dgTop);
             _noteCardReturned(ctx, ctx.side, z, 'deck');
             ctx.addLog && ctx.addLog('🔄 「' + c.name + '」を' + (z === 'hand' ? '手札' : 'トラッシュ') + 'からデッキの' + (_dgTop ? '上' : '下') + 'に戻す');
           });
@@ -29626,7 +29649,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           }
         }
         const _rsTop = step.position === 'top' || step.deck_top;
-        if (_rsTop) player.deck.unshift(_rsc); else player.deck.push(_rsc);
+        _putToDeck(player, _rsc, _rsTop);
         _noteCardReturned(ctx, ctx.side, _rsZone, 'deck');
         const _rsFrom = ({ trash: 'トラッシュ', hand: '手札', security: 'セキュリティ' })[_rsZone];
         ctx.addLog('🔄 「' + _rsc.name + '」を' + _rsFrom + 'からデッキの' + (_rsTop ? '上' : '下') + 'に戻す');
@@ -29647,8 +29670,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (!cardToReturn) { callback(); break; }
         const top = step.position === 'top' || step.deck_top;
         if (Array.isArray(step.options) && step.options.includes('face_down')) cardToReturn._faceDown = true;
-        if (top) player.deck.unshift(cardToReturn);
-        else player.deck.push(cardToReturn);
+        _putToDeck(player, cardToReturn, top);
         ctx.addLog('🔄 「' + cardToReturn.name + '」をデッキの' + (top ? '上' : '下') + 'に戻す');
         ctx.renderAll();
         if (effectiveSide === 'ai') { _deckIncreased(ctx, ctx.side, () => callback()); break; }
@@ -29711,7 +29733,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             if (c.stack) c.stack.forEach(s => opponent.trash.push(s));
             if (c.linkedCards) c.linkedCards.forEach(s => opponent.trash.push(s));
             if (Array.isArray(step.options) && step.options.includes('face_down')) c._faceDown = true;
-            if (_rdTop) opponent.deck.unshift(c); else opponent.deck.push(c);
+            _putToDeck(opponent, c, _rdTop);
             if (ctx.bs) { ctx.bs._lastActionCount = (ctx.bs._lastActionCount || 0) + 1; ctx.bs._lastActionCards = (ctx.bs._lastActionCards || []).concat([c]); }
             ctx.addLog('🔄 「' + c.name + '」を持ち主のデッキの' + (_rdTop ? '上' : '下') + 'に戻す');
             if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player') {
@@ -29738,7 +29760,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           if (c.stack) c.stack.forEach(s => { delete s._faceDown; opponent.trash.push(s); });
           if (c.linkedCards) c.linkedCards.forEach(s => opponent.trash.push(s));
           c.stack = []; c.linkedCards = []; c.buffs = []; c.suspended = false;
-          if (_rdTop) opponent.deck.unshift(c); else opponent.deck.push(c);
+          _putToDeck(opponent, c, _rdTop);
           if (ctx.bs) { ctx.bs._lastActionCount = (ctx.bs._lastActionCount || 0) + 1; ctx.bs._lastActionCards = (ctx.bs._lastActionCards || []).concat([c]); }
           ctx.addLog('🔄 「' + c.name + '」（テイマー）を持ち主のデッキの' + (_rdTop ? '上' : '下') + 'に戻す');
           if (window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
@@ -29986,7 +30008,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             : (_rdOwnerP.security || []).includes(entry.card) ? 'セキュリティ' : '進化元';
           entry.remove();
           if (Array.isArray(step.options) && step.options.includes('face_down')) entry.card._faceDown = true;
-          if (_rdTop2) _rdOwnerP.deck.unshift(entry.card); else _rdOwnerP.deck.push(entry.card);
+          _putToDeck(_rdOwnerP, entry.card, _rdTop2);
           // オンラインで相手のトラッシュ/手札/セキュリティから戻した: 相手のゾーン・デッキは持ち主の端末が正（state_sync は相手の
           // カードを上書きしない）ので、持ち主に移動を送る（アマテラスモン EX12-047「相手のトラッシュ2枚をデッキの下に戻すことで」で、
           // 相手の画面ではトラッシュに残ったままだった）
@@ -29998,7 +30020,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           _noteCardReturned(ctx, _rdOwnerSideTag, ({ 'トラッシュ': 'trash', '手札': 'hand', 'セキュリティ': 'security' })[_rdFromLabel] || 'evo_source', 'deck');
           _rdReturnedCount++;
           _rdReturnedCards.push(entry.card);
-          ctx.addLog('🔄 「' + entry.card.name + '」をデッキの' + (_rdTop2 ? '上' : '下') + 'に戻す');
+          ctx.addLog('🔄 「' + entry.card.name + '」を' + (_isEggCard(entry.card) ? 'デジタマデッキ' : 'デッキ') + 'の' + (_rdTop2 ? '上' : '下') + 'に戻す');
           ctx.renderAll();
           // デッキへ戻る演出（ブテンモン BT26-015 の要望: 戻す→演出→次の処理の順に見せる）。
           // セキュリティから戻すカードは非公開情報なので裏向き
@@ -30057,6 +30079,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           // 戻した枚数・カード（「戻したカードの色1色ごとに」等の参照用。last_action_count / last_action_cards）
           if (ctx.bs) { ctx.bs._lastActionCount = _rdReturnedCount; ctx.bs._lastActionCards = _rdReturnedCards.slice(); }
           if (_rdReturnedCount === 0) { callback(false); return; }
+          // デジタマだけを戻したなら、増えたのはデジタマデッキ（「デッキが増えたとき」は誘発しない）
+          if (_rdReturnedCards.every(_isEggCard)) { callback(true); return; }
           _deckIncreased(ctx, _rdOwnerSideTag, () => callback(true));
         });
         break;
@@ -32336,7 +32360,7 @@ export function getUsableZoneMainEffects(bs, side, zone) {
       }
       if (!s || !/^summon/.test(String(s.action || '')) || (s.target !== 'self_card' && s.target !== 'self')) return;
       if (s.cost_free || (Array.isArray(s.options) && s.options.includes('ignore_cost'))) return;
-      payCost += Math.max(0, _cardPlayCostOf(card) + _effectPlayCostDelta(s, { card, bs, side }));
+      payCost += Math.max(0, _effectPlayBaseCost(card, bs, side) + _effectPlayCostDelta(s, { card, bs, side }));
     });
     out.push({ card, payCost });
   });

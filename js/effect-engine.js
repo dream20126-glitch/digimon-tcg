@@ -19045,7 +19045,14 @@ export function runDelegatedHandDiscard(req, bs, ctxBase, done) {
     _askOppOptionalLocal({
       card: Object.assign({}, src, { name: r.cardName || '相手の効果', cardNo: r.cardNo || '' }), text: r.text || '', kind: r.kind, action: r.action,
       n: Math.max(1, parseInt(r.count, 10) || 1), who: '自分の', cands,
-    }, bs, (res) => finish({ count: 0, names: [], yes: !!res.yes, picks: (res.picks || []).map((e) => ({ zone: e.zone, idx: e.idx, name: e.card.name || '', cardNo: e.card.cardNo || '' })) }));
+    }, bs, (res) => {
+      // 「はい」の後、効果を使った側の画面に確認の表示（fx_confirmShow →「相手が効果を発動中...」）が残らないように閉じる。
+      // 続きの処理は使った側が行うので、こちらからは他に閉じる合図が出ない（2体以上から選んだときだけ、対象選択が閉じていた。EX14-051）
+      if (res.yes && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
+        window._onlineSendCommand({ type: 'fx_effectClose' });
+      }
+      finish({ count: 0, names: [], yes: !!res.yes, picks: (res.picks || []).map((e) => ({ zone: e.zone, idx: e.idx, name: e.card.name || '', cardNo: e.card.cardNo || '' })) });
+    });
     return;
   }
   if (r.mode === 'choose_zone') {

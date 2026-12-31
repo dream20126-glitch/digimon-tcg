@@ -276,10 +276,15 @@ if (typeof window !== 'undefined') {
   // （公式ルール 15-4: 誘発した効果は、その効果の解決後に処理してから進行する）。【急襲】等の効果でのアタック中は外側の
   // 【ターン終了時】の効果が処理中のため、以前はアタックが終わるまで後回しになっていた（ルビウスドラモン BT27-018 の
   // 【アタック時】で消滅させたあとの「相手のデジモンが消滅したとき、セキュリティを1枚破棄」がアタックの後になっていた）
+  // オンラインの相手の端末で発揮待ちになっている効果も、ここで発揮してもらい、終わるまで待つ（印 _remoteNtpMaybe が無ければ何もしない）。
+  // ふつうのアタックは【アタック時】の処理の終わり（triggerEffect の done）で頼んでいるが、効果によるアタック（パラダイスロスト EX10-071 等）は
+  // 外側の効果が処理中なので頼まれず、【アタック時】の消滅をルーチェモン：ラルバ EX14-065 の移動で防いだときの【移動時】が
+  // 発揮されないまま、アタックが続いていた
   window._flushNonTurnDeferredAtAttackStep = (cb) => {
-    if (_ntpDeferred.length === 0) { cb && cb(); return; }
+    const _remote = () => _flushRemoteNonTurn(window._lastBattleState, () => { cb && cb(); });
+    if (_ntpDeferred.length === 0) { _remote(); return; }
     _ntpForceFlush = true;
-    _flushNonTurnDeferred(window._lastBattleState, () => { _ntpForceFlush = false; cb && cb(); });
+    _flushNonTurnDeferred(window._lastBattleState, () => { _ntpForceFlush = false; _remote(); });
   };
   window._runDestroyChainsInChosenOrder = (cards, runOne, done) => _runDestroyChainsInChosenOrder(cards, runOne, done);
   // オンライン: 相手に消滅させられた自分のデジモンの【消滅時】（items: [{ card, fire(next) }]）を、同じ相手の効果の中で誘発して
@@ -22828,7 +22833,12 @@ function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
       if (!ok) { delete atkCard._executeAttacking; if (ctx.bs && ctx.bs._effectAttackAllowActive === atkCard) delete ctx.bs._effectAttackAllowActive; finish(false); return; }
       if (waitResolve) {
         if (!Array.isArray(ctx.bs._effectAttackResolveCbs)) ctx.bs._effectAttackResolveCbs = [];
-        ctx.bs._effectAttackResolveCbs.push(() => { delete atkCard._executeAttacking; finish(true); });
+        // アタックの間、アタックさせた効果は「処理の途中」と数えない（ルールチェック＝DP0 の消滅・【消滅時】等の「〜したとき」は、ふつうの
+        // アタックと同じく【アタック時】等の効果1つごとに行う。公式ルール 17-1-2・11-1-4）。数えたままだと、【アタック時】で消滅させた
+        // デジモンの【消滅時】や DP0 にしたデジモンの消滅が、アタックが全て終わるまで後回しになっていた。アタックが終わったら戻す
+        const _ebOuter = _effectBodyDepth;
+        _effectBodyDepth = 0;
+        ctx.bs._effectAttackResolveCbs.push(() => { _effectBodyDepth += _ebOuter; delete atkCard._executeAttacking; finish(true); });
         window.resolveAttackTarget(targetType, targetIdx);
         return;
       }
@@ -30255,7 +30265,11 @@ function executeRecipeStep(step, ctx, store, callback) {
           });
           try { _hudSyncQueue(ctx); } catch (_) {}
         };
-        window._aiEffectAttack(_aiCands, step, () => callback(), _onDeclare);
+        // アタックの間は、アタックさせた効果を「処理の途中」と数えない（プレイヤーの効果のアタックの _ebOuter と同じ。数えたままだと、
+        // 【アタック時】の消滅をルーチェモン：ラルバ EX14-065 の移動で防いだときの【移動時】が、バトルの後まで発揮されなかった）
+        const _ebOuterAi = _effectBodyDepth;
+        _effectBodyDepth = 0;
+        window._aiEffectAttack(_aiCands, step, () => { _effectBodyDepth += _ebOuterAi; callback(); }, _onDeclare);
         break;
       }
       if (ctx.side !== 'player' || typeof window.startAttack !== 'function' || typeof window.resolveAttackTarget !== 'function') {

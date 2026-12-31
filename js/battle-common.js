@@ -560,6 +560,19 @@ export function setupCommonWindowExports() {
     catch (e) { console.error('[_runDelegatedHandDiscard]', e); done && done({ count: 0, names: [] }); }
   };
 
+  // 相手の効果で自分の置いてあるオプションが破棄されたとき、そのカード自身の「破棄されたとき」を自分の端末で発揮する
+  // （battle-online.js の card_removed 受信から。ルーク・デヴァイス P-159）
+  window._fireOnlineFieldDiscard = function(card, done) {
+    const ctxBase = {
+      bs, addLog, renderAll, updateMemGauge, doDraw, showDrawEffect,
+      showPlayEffect, showEvolveEffect, showDestroyEffect, showSecurityCheck, showBattleResult,
+      showOptionEffect,
+    };
+    if (typeof window._fireOwnFieldDiscard !== 'function') { done && done(); return; }
+    try { window._fireOwnFieldDiscard(card, bs, ctxBase, done); }
+    catch (e) { console.error('[_fireOnlineFieldDiscard]', e); done && done(); }
+  };
+
   // 消滅時/バトル消滅時/自分のデジモンが消滅したとき の誘発をまとめて発火する
   // （battle-online.js のオンラインブロック解決で呼ぶ）
   // sides: ['ai','player'] のような配列、destroyedCardsBySide: { ai: card, player: card }

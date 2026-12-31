@@ -621,6 +621,35 @@ function onRemoteCommand(cmd) {
           sendStateSync();
           break;
         }
+        // 相手の効果で、置いてあるオプションを破棄された（「バトルエリアの相手のオプションカード1枚を破棄する」BT18-100）:
+        // トラッシュへ。react（このカード自身の「破棄されたとき」がある。P-159）なら、相手の合図を待って発揮し、終わったら知らせる
+        if (cmd.reason === 'discard') {
+          if (tamer) {
+            _ta.splice(_tIdx, 1);
+            delete tamer._placedInBattleArea; delete tamer._placedTurnKey;
+            bs.player.trash.push(tamer);
+            if (tamer.stack) tamer.stack.forEach(s => { delete s._faceDown; bs.player.trash.push(s); });
+            if (tamer.linkedCards) tamer.linkedCards.forEach(s => bs.player.trash.push(s));
+            tamer.stack = []; tamer.linkedCards = [];
+            addLog('🗑 相手の効果で「' + tamer.name + '」が破棄された');
+            renderAll();
+          }
+          sendStateSync();
+          if (cmd.react) {
+            const _discarded = tamer || { name: cmd.cardName || '' };
+            _queueOwnDestroyFire(_discarded, (afterDone) => {
+              const _fin = () => {
+                sendMemoryUpdate();
+                sendStateSync();
+                sendCommand({ type: 'fx_ownDestroyDone' });
+                afterDone && afterDone();
+              };
+              if (!tamer || typeof window._fireOnlineFieldDiscard !== 'function') { _fin(); return; }
+              window._fireOnlineFieldDiscard(tamer, _fin);
+            });
+          }
+          break;
+        }
         if (tamer) {
           _ta.splice(_tIdx, 1);
           bs.player.trash.push(tamer);

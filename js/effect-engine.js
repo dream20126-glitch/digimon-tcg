@@ -16580,17 +16580,22 @@ function _resetEffectPicks(bs) {
 // バトルエリアのカード（オプション等）が効果で破棄されたとき、そのカード自身の「破棄されたとき」（レシピの discard。
 // trigger_from 無し/battle_area・発動主体なし/self）を発揮する（ルーク・デヴァイス P-159「このカードがバトルエリアから
 // 効果で破棄されたとき」。【ディレイ】での破棄と、ポーン・デヴァイス P-155 のコストでの破棄から呼ぶ）
+function _fieldSelfDiscardSteps(c) {
+  const r = c ? _parseCardRecipe(c) : null;
+  return (r && Array.isArray(r.discard) ? r.discard : []).filter((st) => st
+    && (!st.trigger_from || st.trigger_from === 'battle_area' || (Array.isArray(st.trigger_from) && st.trigger_from.includes('battle_area')))
+    && !st.in_zone && (!st.subject || st.subject === 'self' || st.subject === 'self_card')
+    && (!st.cause || st.cause === 'effect'));
+}
+// 相手の効果で破棄された自分のオプションの「破棄されたとき」を、自分の端末で発揮する（battle-online.js の受信側から）
+if (typeof window !== 'undefined') window._fireOwnFieldDiscard = (card, bs, ctxBase, done) => _fireBattleAreaSelfDiscard([card], 'player', bs, ctxBase, done);
 function _fireBattleAreaSelfDiscard(cards, side, bs, ctxBase, done) {
   const list = (cards || []).filter(Boolean);
   let i = 0;
   const next = () => {
     if (i >= list.length) { done && done(); return; }
     const c = list[i++];
-    const r = _parseCardRecipe(c);
-    const steps = (r && Array.isArray(r.discard) ? r.discard : []).filter((st) => st
-      && (!st.trigger_from || st.trigger_from === 'battle_area' || (Array.isArray(st.trigger_from) && st.trigger_from.includes('battle_area')))
-      && !st.in_zone && (!st.subject || st.subject === 'self' || st.subject === 'self_card')
-      && (!st.cause || st.cause === 'effect'));
+    const steps = _fieldSelfDiscardSteps(c);
     if (steps.length === 0) { next(); return; }
     _runReactionEffect({ card: c, recipe: steps, sourceCard: c, triggerCode: 'discard' }, side, bs, ctxBase, next);
   };
@@ -23973,6 +23978,8 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _doDelay = () => {
         if (_delayIdx !== -1) player.battleArea[_delayIdx] = null;
         else player.tamerArea.splice(_delayTIdx, 1);
+        // 場を離れたら「バトルエリアに置かれたオプション」ではない（手札に戻して使い直したとき、【ディレイ】しか動かなくなるため）
+        delete _delayCard._placedInBattleArea; delete _delayCard._placedTurnKey;
         player.trash.push(_delayCard);
         if (_delayCard.stack) _delayCard.stack.forEach((s) => player.trash.push(s));
         if (_delayCard.linkedCards) _delayCard.linkedCards.forEach((s) => player.trash.push(s));
@@ -25025,7 +25032,11 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (step.cost_free) ctx.addLog && ctx.addLog('💾 コストを支払わずに進化');
         if (window.doEvolveFromEffect) {
           // この効果にまだ続きがある（「さらに〜」「その後〜」）なら、進化したデジモンの【進化時】は効果が全て終わってから
-          const _evoDefer = !!(ctx.bs && ctx._evoRoot && !_evoIsCost && (step._andHead || (ctx._stepsLeft || 0) > 0));
+          // コストの進化（「〜に進化させることで、相手のオプション1枚を破棄する」堕ちたる天使の福音 BT18-100）も同じ。以前は【進化時】が
+          // 先に発揮されていた。「離れるとき」の処理中（巨神兵器 BT26-085）は、元の処理が終わるまで既に保留しているのでそちらに任せる
+          const _evoDefer = !!(ctx.bs && ctx._evoRoot && (_evoIsCost
+            ? !((ctx.bs._deferEvoTriggerDepth || 0) > 0)
+            : (step._andHead || (ctx._stepsLeft || 0) > 0)));
           if (_evoDefer) { ctx.bs._deferEvoTriggerDepth = (ctx.bs._deferEvoTriggerDepth || 0) + 1; ctx._evoRoot.pending = true; }
           window.doEvolveFromEffect(chosen, _hIdx, slotIdx, _cost, ctx.side, () => {
             if (_evoDefer) ctx.bs._deferEvoTriggerDepth = Math.max(0, (ctx.bs._deferEvoTriggerDepth || 1) - 1);
@@ -31249,6 +31260,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           const done = (picked || []).filter((e) => e && e.card && (e.own || !_immuneHit(e.card, ctx))).map((e) => e.card);
           if (done.length === 0) { if (ctx.bs && !_dIsCost) { ctx.bs._lastActionCount = 0; ctx.bs._lastActionCards = []; } callback && callback(_dIsCost ? false : undefined); return; }
           const _boOppDone = [];
+          let _boOppWait = 0; // 持ち主の端末で「破棄されたとき」を発揮してもらう枚数
           done.forEach((c) => {
             const _boIsOwn = player.battleArea.includes(c) || (player.tamerArea || []).includes(c);
             const _boP = _boIsOwn ? player : opponent;
@@ -31263,7 +31275,15 @@ function executeRecipeStep(step, ctx, store, callback) {
             } else {
               const ti = (_boP.tamerArea || []).indexOf(c);
               if (ti !== -1) _boP.tamerArea.splice(ti, 1);
+              // 相手のオプションは持ち主の端末にも伝える（置かれたオプションはテイマーエリアにある。以前は伝えていなかったため、
+              // 相手の画面には残ったままで、次の同期でこちらの画面にも戻っていた。堕ちたる天使の福音 BT18-100）
+              if (ti !== -1 && _boOnline && !_boIsOwn) {
+                const _boReact = _fieldSelfDiscardSteps(c).length > 0;
+                if (_boReact) _boOppWait++;
+                try { window._onlineSendCommand({ type: 'card_removed', zone: 'tamer', tamerIdx: ti, cardName: c.name || '', reason: 'discard', react: _boReact }); } catch (_) {}
+              }
             }
+            delete c._placedInBattleArea; delete c._placedTurnKey; // 場を離れたら「バトルエリアに置かれたオプション」ではない
             _boP.trash.push(c);
             if (c.stack) c.stack.forEach((s) => _boP.trash.push(s));
             ctx.addLog && ctx.addLog('🗑 ' + (_boIsOwn ? '' : '相手の') + '「' + c.name + '」を破棄');
@@ -31277,6 +31297,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           const _boOwnDone = done.filter((c) => !_boOppDone.includes(c));
           if (_boOwnDone.length > 0) enqueueReaction(ctx.bs, _fireBattleAreaSelfDiscard, [_boOwnDone, ctx.side, ctx.bs, ctx]);
           if (_boOppDone.length > 0 && !(window._isOnlineMode && window._isOnlineMode())) enqueueReaction(ctx.bs, _fireBattleAreaSelfDiscard, [_boOppDone, _flipSide(ctx.side), ctx.bs, ctx]);
+          // オンライン: 持ち主の端末で発揮してもらい、終わるのを待つ（【消滅時】と同じ合図 fx_ownDestroyReady / fx_ownDestroyDone）
+          if (_boOppWait > 0) {
+            enqueueReaction(ctx.bs, (cb) => {
+              try { window._onlineSendCommand({ type: 'fx_ownDestroyReady' }); } catch (_) {}
+              if (typeof window._waitForOwnDestroyDone === 'function') window._waitForOwnDestroyDone(cb); else cb();
+            }, [], { side: 'ai' });
+          }
           // 他のカードの「バトルエリアのオプションカードが破棄されたとき」（P-203）
           if (_boOwnDone.length > 0) enqueueReaction(ctx.bs, _fireBattleAreaOptionDiscardOthers, [_boOwnDone, ctx.side, ctx.bs, ctx]);
           if (_boOppDone.length > 0) enqueueReaction(ctx.bs, _fireBattleAreaOptionDiscardOthers, [_boOppDone, _flipSide(ctx.side), ctx.bs, ctx]);

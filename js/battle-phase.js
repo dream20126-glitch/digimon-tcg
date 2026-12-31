@@ -803,13 +803,36 @@ function applyTurnEndMemoryShift() {
   }
 }
 
+// AI対戦・テスト画面: ターン終了の処理中にもう一度ボタンを押されたとき。処理中なら何もしない。
+// 何も動いていない（効果・アタック・選択のどれも無い）状態が5秒続いたら、処理が途中で止まったものとして、ターン終了をやり直す
+let _stuckTurnEndTimer = null;
+function _watchStuckTurnEnd() {
+  if (_onlineMode || _stuckTurnEndTimer || !bs._endingTurn) return;
+  const gen = window._battleGen, tok = bs._endTurnTok;
+  let idleSince = 0;
+  const tick = () => {
+    _stuckTurnEndTimer = null;
+    if (window._battleGen !== gen || !bs.isPlayerTurn || !bs._endingTurn || bs._endTurnTok !== tok) return;
+    const busy = _isTurnEndBlocked() || !!(window._isEffectRunning && window._isEffectRunning());
+    if (busy) idleSince = 0; else if (!idleSince) idleSince = Date.now();
+    if (idleSince && Date.now() - idleSince >= 5000) {
+      console.warn('[onEndTurn] ターン終了の処理が止まっているので、やり直す');
+      bs._endingTurn = false;
+      onEndTurn();
+      return;
+    }
+    _stuckTurnEndTimer = setTimeout(tick, 300);
+  };
+  _stuckTurnEndTimer = setTimeout(tick, 300);
+}
+
 export function onEndTurn() {
   if (!bs.isPlayerTurn || bs._turnPassed) return;
   // オンラインの、最初のターンが始まる前（マリガン・セキュリティの配布中。bs._preGame）はターンを終了しない
   // （2戦目のマリガン中に先攻のターンが終わり、後攻のターンが始まっていた）
   if (bs._preGame) { console.warn('[onEndTurn] 最初のターンの前なので終了しない'); return; }
   // メモリーが相手側に移ったことによる自動のターン終了の処理中なら、ボタンでは終了しない（二重に endTurn を送らない）
-  if (bs._autoTurnEnding || bs._endingTurn) return;
+  if (bs._autoTurnEnding || bs._endingTurn) { _watchStuckTurnEnd(); return; }
   // 効果の処理中（カードの選択画面を開いている間も含む）なら、終わってからターン終了に進む
   // （効果の途中で【自分のターン終了時】の順番選択等が重なって出ないように）
   if (window._isEffectRunning && window._isEffectRunning()) {
@@ -818,7 +841,7 @@ export function onEndTurn() {
     addLog('⏳ 効果の処理が終わってからターンを終了します');
     const _gen = window._battleGen;
     const t = () => {
-      if (window._battleGen !== _gen) { onEndTurn._waiting = false; return; } // 次のバトルになった
+      if (window._battleGen !== _gen || !bs.isPlayerTurn) { onEndTurn._waiting = false; return; } // 次のバトルになった／待っている間に自分のターンが終わった
       if (window._isEffectRunning && window._isEffectRunning()) { setTimeout(t, 300); return; }
       onEndTurn._waiting = false;
       onEndTurn();
@@ -879,8 +902,14 @@ export function onEndTurn() {
     return;
   }
 
-  // AI対戦
+  // AI対戦・テスト画面
+  // ターン終了の処理中の印（オンラインと同じ）。以前は付けていなかったので、ボタンを2回押す（または【自分のターン終了時】の
+  // アタックの演出中にもう一度押す）と、終わった後に【自分のターン終了時】の効果がもう一度始まり、トラッシュに2枚ある
+  // パラダイスロスト EX10-071 で2回アタックできてしまっていた。処理中にメモリーが相手側へ移ったときの自動のターン終了も二重に動いていた
+  const _endTok = bs._endTurnTok = {};
+  if (!_isTut()) bs._endingTurn = true;
   _hooks.checkTurnEndEffects(async () => {
+    if (bs._endTurnTok !== _endTok) return; // 止まっていた処理をやり直した後（または次のバトル）に、前の処理が動き出した
     // チュートリアル割り込み: ターン終了直前
     if (window._tutorialRunner && window._tutorialRunner.active) {
       await window._tutorialRunner.checkInterrupt('before_end_turn');
@@ -908,6 +937,7 @@ export function onEndTurn() {
     renderAll();
     await _ruleCheckAfterExpire();
     const _toAi = () => {
+      bs._endingTurn = false;
       if (bs._battleAborted) return;
       bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
       setTimeout(() => aiTurn(), _gap(100, 500));

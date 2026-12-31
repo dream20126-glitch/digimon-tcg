@@ -29406,17 +29406,21 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 自分のデッキへ戻す（下のカード・進化元・リンクカードはトラッシュ。オンラインは state_sync で同期）
       // 「🎯 このカード」＋「どこから: トラッシュ」（［トラッシュ］の効果「このカードをデッキの下に戻すことで」パラダイスロスト EX10-071・
       // BT12-110・BT19-094）も、その場所にあるこのカード自身。以前は「トラッシュから1枚選ぶ」になり、どのカードでも戻せてしまっていた。
-      // 取得元カードの条件（from_filter）があるものと、このカードがその場所に無いもの（場のカードの効果）は、従来どおり選ぶ
+      // 取得元カードの条件（from_filter）があるものと、場のカードの効果は、従来どおり選ぶ。このカードがもうその場所に無ければ戻せない
       const _rsFromZ = Array.isArray(step.from) ? step.from : (step.from ? [step.from] : []);
       const _rsIsSelf = _rsFromZ.length === 0
-        || (!step.from_filter && step.from_owner !== 'opponent' && _rsFromZ.some((z) => ['trash', 'hand', 'security'].includes(z) && (player[z] || []).includes(ctx.card)));
+        || (!step.from_filter && step.from_owner !== 'opponent' && _rsFromZ.every((z) => ['trash', 'hand', 'security'].includes(z))
+          && !player.battleArea.includes(ctx.card) && !(player.tamerArea || []).includes(ctx.card) && player.ikusei !== ctx.card);
       if ((step.target === 'self_card' || step.target === 'self') && !step.card && _rsIsSelf && ctx.card) {
         const _rsc = ctx.card;
         const _rsZone = player.trash.includes(_rsc) ? 'trash' : player.hand.includes(_rsc) ? 'hand'
           : (player.security || []).includes(_rsc) ? 'security'
           : (player.tamerArea || []).includes(_rsc) ? 'tamerArea'
           : player.battleArea.includes(_rsc) ? 'battleArea' : null;
-        if (!_rsZone) { callback(false); break; }
+        if (!_rsZone || (_rsFromZ.length > 0 && !_rsFromZ.includes(_rsZone))) {
+          if (_rsFromZ.length > 0) ctx.addLog && ctx.addLog('💨 「' + _rsc.name + '」がもうその場所に無いので、デッキに戻せません');
+          callback(false); break;
+        }
         if (_rsZone === 'tamerArea' || _rsZone === 'battleArea') {
           _returnOwnFieldCardToDeck(player, _rsc, step.position === 'top' || step.deck_top, ctx, () => callback(true));
           break;

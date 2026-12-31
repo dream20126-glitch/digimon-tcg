@@ -15519,7 +15519,16 @@ function _splitTriggerStepGroups(card, triggerCode) {
     g.forEach((st) => used.add(st));
     // 何番目の効果（同じトリガーの見出しを持つ段落の何番目）か。表示テキストの段落選び（extractTriggerSectionText）に使う
     // （タイラントカブテリモン BT26-047 の【進化時】2つが、どちらも1つ目の段落の文章で表示されていた）
-    if (g.length > 0) { g._sectionIdx = groups.length; groups.push(g); }
+    // 同じキーの中に効果が2つ以上並んでいる（as_type で始まる手順が2つ以上）なら、それぞれ別の効果として分ける。
+    // 1枚に【アタック時】が2つ書かれていれば別々の効果で、1つ解決するたびに次の効果を選び、間に派生誘発が入る（公式ルール 15-4-3-4・
+    // 15-4-4-4 の例・15-4-5-2）。以前は続けて処理していた（ミラージュガオガモン：バーストモード＆フルムーンメテオインパクト BT27-035 等）。
+    // 【メイン】は起動して使う効果なので分けない（【メイン】と【メイン】【ディレイ】）
+    const parts = [];
+    g.forEach((st) => {
+      const head = triggerCode !== 'main' && st.as_type && !st.inherit_prev && !(Array.isArray(st.options) && st.options.includes('continue_on_fail'));
+      if (parts.length === 0 || head) parts.push([st]); else parts[parts.length - 1].push(st);
+    });
+    parts.forEach((p) => { p._sectionIdx = groups.length; groups.push(p); });
   }
   // キーに属さないステップ（継承した効果・キーワード由来等）も1つの効果として加えてから、
   // 2つ以上の効果に分かれるかを判定する（以前は先に判定していたため、自身の効果のキーが1つだけの
@@ -23279,6 +23288,10 @@ function executeRecipeStep(step, ctx, store, callback) {
     });
     return;
   }
+  // 対象の条件（ctx.block.conditions）は手順ごとのもの。前の手順・コストの条件を持ち越さない（この手順に条件があれば下で入れ直す）。
+  // 以前はコスト「進化元から『三銃士』の記述があるカードを破棄」の条件が、続く「相手のデジモン1体を消滅」の対象にも掛かり、
+  // 必ず「対象がいません」になっていた（ガンドラモン＆グヴァルトシュベルマー LM-067・ミラージュガオガモン BT25-029）
+  if (step && ctx && ctx.block && Array.isArray(ctx.block.conditions) && ctx.block.conditions.length > 0) ctx.block.conditions = [];
   // 「この効果で破棄したセキュリティ1枚ごとに」（ref:last_action_count ＋ ref_zone:'security'）: 場所ごとの数を参照する形にする
   if (step && step.ref_zone && (!step.ref || step.ref === 'last_action_count') && !_COST_STEP_SET.has(step)) {
     step = Object.assign({}, step, { ref: 'last_action_zone:' + [].concat(step.ref_zone).join('+') });

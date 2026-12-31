@@ -1447,6 +1447,7 @@ function hudPreviewSubjectDestroy(destroyedSides, bs, add, destroyedCards) {
     const _evtCards = _subjPreviewCards.length > 0 ? _subjPreviewCards : (bs._lastDestroyedCard ? [bs._lastDestroyedCard] : []);
     const usable = (st, carrier, src) => {
       if (!st || !matches(st)) return false;
+      if (_evtCards.length > 0 && !_evtCards.some((ec) => _destroySubjectKindOk(st, ec))) return false;
       if (Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0 && _evtCards.length > 0
           && !_evtCards.some((ec) => checkStepTriggerConditions(st, { card: carrier, bs, side: 'player', block: { _eventSourceCard: ec } }))) return false;
       if (st.condition && !checkConditions(parseRecipeCondition(st.condition), carrier, bs, 'player')) return false;
@@ -7078,6 +7079,16 @@ function _handInPlacePick(candidates, opts) {
   hw.addEventListener('touchstart', block, true);
   const mo = new MutationObserver(() => paint());
   mo.observe(hw, { childList: true });
+  // PC・スマホ横向き: 広げた手札の余白（カードの左右・少し上）を押すと、後ろの盤面を押した扱いで手札がしまわれ、暗い幕の下に
+  // 隠れて選べないまま止まっていた（久遠寺マコト BT26-095 の【自分のメインフェイズ開始時】のコスト。手札から選ぶ効果すべて）。
+  // 選んでいる間にしまわれたら、すぐ広げ直して幕の位置も合わせ直す
+  const _sc = document.getElementById('battle-screen');
+  const moOpen = new MutationObserver(() => {
+    if (done) return;
+    if (!_sc.classList.contains('hand-open') && typeof window._landscapeHandOpen === 'function') { try { window._landscapeHandOpen(true); } catch (_) {} }
+    layout(); paint();
+  });
+  if (_sc) moOpen.observe(_sc, { attributes: true, attributeFilter: ['class'] });
   const onResize = () => { layout(); paint(); };
   window.addEventListener('resize', onResize);
 
@@ -7090,6 +7101,7 @@ function _handInPlacePick(candidates, opts) {
     done = true;
     _effectUiOpen = Math.max(0, _effectUiOpen - 1);
     mo.disconnect();
+    moOpen.disconnect();
     hw.removeEventListener('click', onClick, true);
     hw.removeEventListener('mousedown', block, true);
     hw.removeEventListener('touchstart', block, true);
@@ -11715,6 +11727,8 @@ function _syncTreatAsDigimon(bs, sd) {
   if (!pl || !Array.isArray(pl.battleArea)) return;
   const wanted = _treatAsDigimonWanted(bs, sd);
   let moved = false;
+  // テイマーとして場にいるカードは、前にデジモンとして消滅した印を外す
+  (pl.tamerArea || []).forEach((c) => { if (c && c._leftAsDigimon) delete c._leftAsDigimon; });
   // 扱わなくなったもの: テイマーエリアへ戻す
   pl.battleArea.forEach((c, i) => {
     if (!c || !c._treatAsDigimon || wanted.has(c)) return;
@@ -11739,7 +11753,11 @@ function _syncTreatAsDigimon(bs, sd) {
   });
   // 場を離れたカード（消滅してトラッシュ等）は種類を戻す
   ['trash', 'hand', 'deck', 'security'].forEach((z) => (pl[z] || []).forEach((c) => {
-    if (c && c._treatAsDigimon) { const o = c._treatAsDigimon; c.type = o.type || 'テイマー'; c.dp = o.dp; c.baseDp = o.baseDp; delete c._treatAsDigimon; }
+    if (c && c._treatAsDigimon) {
+      const o = c._treatAsDigimon; c.type = o.type || 'テイマー'; c.dp = o.dp; c.baseDp = o.baseDp; delete c._treatAsDigimon;
+      // デジモンとして消滅した印（「デジモンが消滅したとき」の判定用。_destroyedIsTamer）
+      if (z === 'trash') { try { Object.defineProperty(c, '_leftAsDigimon', { value: true, enumerable: false, writable: true, configurable: true }); } catch (_) {} }
+    }
   }));
   if (moved && sd === 'player' && typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendStateSync) {
     try { setTimeout(() => { try { window._onlineSendStateSync(); } catch (_) {} }, 0); } catch (_) {}
@@ -17228,7 +17246,8 @@ export function fireDelegatedReactionTriggers(recipeKey, bs, ctxBase, done, cmd)
     if (cmd.destroyed) {
       const dd = cmd.destroyed, dSide = cmd.destroyedSide;
       const inTrash = (dSide && bs[dSide] ? (bs[dSide].trash || []) : []).slice().reverse().find(c => c && c.cardNo === dd.cardNo && c.name === dd.name);
-      bs._lastDestroyedCard = inTrash || dd;
+      // 相手の端末でデジモンとして消滅したテイマー（「デジモンとしても扱う」）は、こちらのトラッシュのカード（テイマー）ではなく写しで判定する
+      bs._lastDestroyedCard = (inTrash && !(_destroyedIsTamer(inTrash) && dd.type && dd.type !== 'テイマー')) ? inTrash : dd;
     }
     return _fireDestroyTriggersImpl(cmd.destroyedSide, bs, ctxBase, () => { bs._lastDestroyCause = prev; bs._lastDestroyedCard = _prevDd; _drainAfterReaction(bs, ctxBase, done); }, recipeKey || 'on_destroy', 'player', fn);
   }
@@ -19518,6 +19537,16 @@ const _isOppSubjectDestroyStep = (s) => { const subj = _resolveStepSubject(s, 'o
 // 「他の自分のデジモンが消滅したとき」（other_own。ガンマモン LM-016）も自分の側の反応（以前は含めておらず、発動しなかった）。
 // 消滅したカードはもう場にいないので、反応するのは他のデジモンだけになる
 const _isOwnSubjectDestroyStep = (s) => { const subj = _resolveStepSubject(s, 'on_destroy'); return subj === 'own' || subj === 'own_any' || subj === 'own_card' || subj === 'other_own' || subj === 'other_own_digimon' || subj === 'other_own_card' || subj === 'target_other_own'; };
+// 消滅したのがテイマーか。「デジモンとしても扱う」テイマー（AD1-021）がデジモンとして消滅したときは、トラッシュで種類を戻した後も
+// デジモンの消滅として扱う（_leftAsDigimon）。消滅したカードが分からなければテイマーとはみなさない（従来どおり反応する）
+function _destroyedIsTamer(c) { return !!(c && String(c.type || '') === 'テイマー' && !c._leftAsDigimon); }
+// 発動主体つきの「〜が消滅したとき」が、消滅したカードの種類に合うか。発動主体が「デジモン/テイマー」（own_card 等）・「テイマー」
+// （own_tamer 等）でなければ「デジモンが消滅したとき」なので、テイマーの消滅には反応しない（久遠寺マコト BT26-095 がテイマーの消滅でも
+// 発揮していた。登場・進化への反応 _scanReactiveSubjectsForSourceOnly と同じ決まり）
+function _destroySubjectKindOk(step, destroyed, triggerKey) {
+  if (!_destroyedIsTamer(destroyed)) return true;
+  return /tamer|_card$/.test(String(_resolveStepSubject(step, triggerKey || 'on_destroy') || ''));
+}
 const _isBothSubjectDestroyStep = (s) => { const subj = _resolveStepSubject(s, 'on_destroy'); return subj === 'both' || subj === 'both_digimon' || subj === 'both_card' || subj === 'both_other' || subj === 'both_other_digimon'; };
 
 // 【道連れ】の順番を決めるための下調べ: バトルで片方だけ消滅したとき、【道連れ】と同時に誘発しそうな効果があるか。
@@ -19663,8 +19692,10 @@ export function fireDestroyChain(destroyedCard, destroyedSide, bs, ctxBase, call
   const nonTurnSide = turnSide === 'player' ? 'ai' : 'player';
   const runSide = (sd, next) => {
     const isDestroyed = sd === destroyedSide;
-    const step1 = (k) => _fireSidedReactionTriggers(sd, isDestroyed ? 'when_own_destroyed' : 'when_opp_destroyed', bs, ctxBase, k);
-    const step2 = (k) => _fireSidedReactionTriggers(sd, 'when_other_destroyed', bs, ctxBase, k);
+    // （この3つはどれも「デジモンが消滅したとき」なので、テイマーの消滅では誘発しない。石田ヤマト ST6-14 等）
+    const _tamerGone = _destroyedIsTamer(destroyedCard);
+    const step1 = (k) => (_tamerGone ? k() : _fireSidedReactionTriggers(sd, isDestroyed ? 'when_own_destroyed' : 'when_opp_destroyed', bs, ctxBase, k));
+    const step2 = (k) => (_tamerGone ? k() : _fireSidedReactionTriggers(sd, 'when_other_destroyed', bs, ctxBase, k));
     // 消滅したカード自身＋その進化元の【消滅時】（発動主体=このデジモン）は、持ち主の側で
     const step3 = (k) => (isDestroyed ? fireOnDestroyTriggers(destroyedSide, bs, ctxBase, k, destroyedCard) : k());
     // 発動主体=自分/相手/両方 の【消滅時】反応（例: ラブラモン進化元「相手デジモンがDP0で消滅したとき1ドロー」）
@@ -19891,7 +19922,8 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
   //   _fireSelfDestroyEffects が別途処理済）なので、subject 無しの
   //   on_destroy まで拾うと無関係な自己完結効果まで誤発火する
   //   （例: 攻撃側ピヨモンの消滅で防御側ウィザーモン/プロットモンが反応してしまう）。
-  const isOppReactiveStep = subjectMatcher || _isOppSubjectDestroyStep;
+  const _subjOk = subjectMatcher || _isOppSubjectDestroyStep;
+  const isOppReactiveStep = (s) => _subjOk(s) && _destroySubjectKindOk(s, bs._lastDestroyedCard, triggerKey);
   const reactions = [];
   // テイマーも反応する（久遠寺マコト BT26-095「【お互いのターン】デジモンが消滅したとき」。以前はバトルエリアだけを見ていた）
   [...reactPlayer.battleArea, ...(reactPlayer.tamerArea || [])].forEach((carrier) => {
@@ -19958,7 +19990,7 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
       if (_sentSubjDelegations.size > 200) _sentSubjDelegations.delete(_sentSubjDelegations.values().next().value);
     }
     const _dcd = bs._lastDestroyedCard;
-    const destroyed = _dcd ? { name: _dcd.name, cardNo: _dcd.cardNo, feature: _dcd.feature, color: _dcd.color, level: _dcd.level, dp: _dcd.dp, type: _dcd.type, effect: _dcd.effect, evoSourceEffect: _dcd.evoSourceEffect, securityEffect: _dcd.securityEffect } : null;
+    const destroyed = _dcd ? { name: _dcd.name, cardNo: _dcd.cardNo, feature: _dcd.feature, color: _dcd.color, level: _dcd.level, dp: _dcd.dp, type: _dcd._leftAsDigimon ? 'デジモン' : _dcd.type, effect: _dcd.effect, evoSourceEffect: _dcd.evoSourceEffect, securityEffect: _dcd.securityEffect } : null;
     _delegateReactionToOpponent({ kind: 'destroy_subject', recipeKey: triggerKey, destroyedSide: _flipSide(destroyedSide), matcher, cause, destroyed, evt: evt ? (String(evt) + '@' + (typeof window !== 'undefined' && window._onlineMyKeyForEvt || '')) : null }, finish);
     return;
   }

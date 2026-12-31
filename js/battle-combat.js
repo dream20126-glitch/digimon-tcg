@@ -1643,37 +1643,29 @@ function meetsUseCondition(optionCard, side) {
 
 // ===== 進化条件チェック =====
 
-// 名称マッチング用に、カード名から「：」以降（サブタイトル/派生形表記）を除いた
-// 基本名を取り出す。例: "アイギオテュースモン：ホーリー" → "アイギオテュースモン"。
-// 「：」が無い名前（例: "オメガモンX抗体"）はそのまま1つの名称として扱う。
-function _baseCardName(name) {
-  const s = String(name || '');
-  const i = s.indexOf('：');
-  return i === -1 ? s : s.slice(0, i);
-}
-
-// baseCard（進化させるデジモン自身）の名称が reqName に一致するか判定する（「：」以降を除いた基本名で比較）。
+// baseCard（進化させるデジモン自身）の名称が reqName に一致するか判定する。
+// 「：」以降も名称の一部（公式ルール 2-3-1-2: 「」だけの指定は、名称が一致するカードだけを参照する）。
+// 以前は「：」以降を除いて比べていたため、名称「ルーチェモン」の条件で「ルーチェモン：フォールダウンモード」からも
+// 進化できてしまっていた（EX14-051）。名称の最後の「ACE」は名称に含まない（2-3-1-4）。
 // 進化条件の名称はそのデジモン自身の名称で判定し、進化元（重ねられているカード）の名称は見ない
 // （以前は進化元も見ていたため、進化元に「ケルベロモン」を持つプルートモン Lv.6 等へ
 // ケルベロモン：人狼モード BT26-056 がアーツ進化できてしまっていた）。
-// exact=true: 基本名がreqNameと完全一致（デフォルト。例: "アイギオモン"→"アイギオモン"のみ）
-// exact=false: 基本名がreqNameを含む（部分一致。"〜を含む"と書かれたときだけ使う。
+// exact=true: 名称がreqNameと完全一致（デフォルト。例: "アイギオモン"→"アイギオモン"のみ）
+// exact=false: 名称がreqNameを含む（部分一致。"〜を含む"と書かれたときだけ使う。
 //              例: "アイギオモンを含む"→"コアイギオモン"等も対象になる）
 function _cardHasEvolveName(baseCard, reqName, exact) {
   const test = exact ? (n => n === reqName) : (n => n.includes(reqName));
   // 「としても扱う」名称（エイリアス）もチェックする。「〜を含むものとしても扱う」は部分一致のときだけ
   // （公式ルール 2-3-4-4-1: 名称「X」を含むものとしても扱うカードは、名称が「X」のカードではない）
-  // 「：」を含む名称（「ジャスティモン：ブリッツアーム」P-203）・「：」以降の部分一致（名称「巫女モード」を含む P-223）は
-  // 「：」以降も含めた名前でも比べる
   // デュアルカードは、デジモン側の名称（「＆」の前）でも比べる（公式ルール 4-6-5-2。アトラタスモン BT27-052 の「名称「アトラタスモン」」で
   // アトラタスモン＆エクリプスインパクト ST23-09 が一致しなかった）
   const dualDigi = (c) => {
     const nm = String(c.name || '');
     return nm.includes('＆') && _isDualBase(c) ? nm.split('＆')[0].trim() : '';
   };
-  const matches = (c) => test(_baseCardName(c.name)) || test(String(c.name || '')) || cardAliasHasName(c, reqName, exact)
-    || (dualDigi(c) !== '' && (test(dualDigi(c)) || test(_baseCardName(dualDigi(c)))));
-  return matches(baseCard);
+  const testName = (n) => test(n) || test(n.replace(/ACE$/, ''));
+  const digi = dualDigi(baseCard);
+  return testName(String(baseCard.name || '')) || cardAliasHasName(baseCard, reqName, exact) || (digi !== '' && testName(digi));
 }
 
 // 「〜の記述がある」判定用。baseCard自身のカード情報一覧の各テキスト列

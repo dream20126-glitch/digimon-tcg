@@ -1911,8 +1911,8 @@ function executeQueueEntry(entry, context, callback0) {
     let _allNg = false;
     try {
       const _tcCtx = { card, bs: ctx.bs, side: actualSide, block };
-      _allNg = _effectGroupsOf(_recipeStepsForLookup).every((g) => _leadTriggerFails(g[0], _tcCtx) || g.every((st) => {
-        if (!st) return true;
+      _allNg = _effectGroupsOf(_recipeStepsForLookup).every((g) => _leadTriggerFails(g[0], _tcCtx) || g.every((st, gi) => {
+        if (!st || _tiedToCostLead(g, gi)) return true;
         const tcNg = Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
           && !checkStepTriggerConditions(st, _tcCtx);
         const costNg = Array.isArray(st.cost) && st.cost.length > 0 && (_costStepsInfeasible(st.cost, card, ctx.bs, actualSide)
@@ -14178,8 +14178,8 @@ function _reactionCanStillRun(r, side, bs, code) {
     // 同じトリガーに別の効果（as_type で始まる手順）があれば、効果ごとに判定する
     const _groups = _effectGroupsOf(r.recipe);
     const _leadUsedUp = (g) => { const lMax0 = getLimitMaxUses(g[0]); return lMax0 > 0 && bs._usedLimits && (bs._usedLimits[_stepLimitKey(src, r.card, g[0])] || 0) >= lMax0; };
-    return _groups.filter((g) => !_leadUsedUp(g)).some((g) => g.some((step) => {
-      if (!step) return false;
+    return _groups.filter((g) => !_leadUsedUp(g)).some((g) => g.some((step, gi) => {
+      if (!step || _tiedToCostLead(g, gi)) return false;
       // 【カウンター】は1回のアタックに1つだけ（公式ルール 16-14）。このアタックでもう使っていれば、他の【カウンター】は
       // 発揮できないので、確認のポップアップも出さない（ウォーグレイモンの【カウンター】の後にプロキシマモンのが出ていた）
       if ((step.counter === true || step.also_counter === true) && bs._inCounterPass && bs._attackSeq && bs._counterUsedSeq === bs._attackSeq) return false;
@@ -19957,7 +19957,8 @@ function _fireDestroyTriggersImpl(destroyedSide, bs, ctxBase, done, triggerKey, 
   const filtered = reactions.filter(({ sourceCard, recipe, carrier }) => {
     if (!Array.isArray(recipe) || recipe.length === 0) return false;
     const _dTcCtx = { card: carrier, bs, side: reactSide, block: bs._lastDestroyedCard ? { _eventSourceCard: bs._lastDestroyedCard } : undefined };
-    return _effectGroupsOf(recipe).filter((g) => !_leadTriggerFails(g[0], _dTcCtx)).some((g) => g.some(step => {
+    return _effectGroupsOf(recipe).filter((g) => !_leadTriggerFails(g[0], _dTcCtx)).some((g) => g.some((step, gi) => {
+      if (_tiedToCostLead(g, gi)) return false; // コストを持つ先頭とまとめた効果: 使えるかは先頭で決める
       // 条件チェック
       if (step.condition) {
         const conds = parseRecipeCondition(step.condition);
@@ -21038,6 +21039,30 @@ function _evalGroupGate(step, gateSrc, ctx) {
   return ok;
 }
 
+// まとめたアクション（inherit_prev）の先頭のアクション
+function _groupLeadOf(steps, i) {
+  for (let k = i - 1; k >= 0; k--) { if (steps[k] && !steps[k].inherit_prev) return steps[k]; }
+  return null;
+}
+// 「〇〇することで、〜」のコストを持つ先頭か（コストを払わないと、まとめたアクションも行わない）。
+// 「A か、〇〇することで B」（alt_actions の or）は、払わない方を選べるので含めない
+function _leadHasCost(lead) {
+  return !!(lead && Array.isArray(lead.cost) && lead.cost.length > 0 && !lead._costsResolved
+    && !(Array.isArray(lead.alt_actions) && lead.alt_actions.length > 0 && lead.alt_actions_op !== 'and'));
+}
+// steps[i] が、コストを持つ先頭とまとめた同じ1つの効果か（ルーチェモン：フォールダウンモード EX14-051「手札1枚を破棄することで、
+// 相手は〜消滅できる。この効果で消滅しなかったなら、セキュリティを破棄し、【リカバリー+1】」の【リカバリー+1】）。
+// 使えるか・行うかは先頭に合わせる。以前は手札を破棄しなくても「消滅しなかった」を満たした扱いで【リカバリー+1】だけ動いていた
+function _tiedToCostLead(steps, i) {
+  return !!(Array.isArray(steps) && steps[i] && steps[i].inherit_prev && _leadHasCost(_groupLeadOf(steps, i)));
+}
+// 先頭の「〜できる」を使わなかったら、まとめた steps[i] も行わないか。コストの無い「〜できる。この効果で〜しなかったなら〜」は、
+// 使わなかったときに行う効果なので行う
+function _skippedWithDeclinedLead(steps, i) {
+  if (!Array.isArray(steps) || !steps[i] || !steps[i].inherit_prev) return false;
+  return _tiedToCostLead(steps, i) || !/cond_last_action_eq:0/.test(String(steps[i].condition || ''));
+}
+
 function _stepCondsPassNow(step, ctx) {
   if (!step || !ctx || !ctx.bs) return true;
   const _allConds = [];
@@ -21095,7 +21120,11 @@ function recipeWillExecuteAnything(recipe, ctx) {
   let _prevCostBlocked = false;
   // 効果の本体の発動の条件を満たさなければ、その効果の続きの手順（その後〜）も発動しない
   let _leadTcFail = false;
+  // コストを持つ先頭が使えない（発動の条件・回数・コスト）なら、まとめたアクション（inherit_prev）も行わない
+  let _tiedNg = false;
   for (const step of recipe) {
+    if (step && !step.inherit_prev) _tiedNg = _leadHasCost(step);
+    else if (step && _tiedNg) continue;
     if (step && (step === recipe[0] || step.as_type)) _leadTcFail = _leadTriggerFails(step, ctx);
     else if (_leadTcFail) continue;
     if (step && step.requires_prev_cost && _prevCostBlocked) continue;
@@ -21115,6 +21144,7 @@ function recipeWillExecuteAnything(recipe, ctx) {
     //   コストを支払えず効果自体が発動しないため、演出ポップアップも出さない）
     // 「リンクカードを破棄することで」（【分離】等）でリンクカードが無い場合も同様（_costStepsInfeasible）
     if (_costStepsInfeasible(step.cost, ctx.card, ctx.bs, ctx.side)) continue;
+    _tiedNg = false;
     // 「〜N枚ごとに」（per_count）で、数えた数が N に届かず 0 回／値 0 になるなら何も起きないので、確認・発動の表示も出さない
     // （デュークモン BT2-020【アタック時】「相手のトラッシュ10枚ごとに」で、9枚以下でも発動のポップアップが出ていた）。
     // 「〜ごとに上限±N」（per_count_mode:'step'）は元の数値があるので対象外。コストを払ってから数えるものも対象外
@@ -21673,11 +21703,13 @@ function _isOptionalLeadRecipe(steps) {
   if (!Array.isArray(steps) || steps.length < 2 || !_isInlineConfirmStep(steps[0])) return false;
   // 「その後、〜できる」（任意のアタック等。ニャロモン EX12-001「その後、ジョグレス進化したそのデジモンでアタックできる」）は
   // 強制の「その後」ではない（任意の効果として扱い、同時誘発の選択画面に「終了する（効果を使わない）」を出す）
-  return steps.slice(1).some(s => s && !_isInlineConfirmStep(s) && s.optional !== true && Array.isArray(s.options) && s.options.includes('continue_on_fail'))
+  // 先頭とまとめたアクション（inherit_prev）は同じ1つの効果で、別の「その後」ではない（効果全体で1回だけ確認する）
+  const _after = steps.filter((s, i) => i > 0 && !_skippedWithDeclinedLead(steps, i));
+  return _after.some(s => s && !_isInlineConfirmStep(s) && s.optional !== true && Array.isArray(s.options) && s.options.includes('continue_on_fail'))
     // 「〜できる。その後、〜できる」（任意が2つ続く。ゼファーガモン LM-066「デジモン1体をアクティブにできる。その後、このデジモンと
     // 相手のデジモン1体でバトルできる」）: それぞれ別に確認する（以前は最初の確認1回で両方を使う扱いになり、レスト状態のデジモンが
     // 1体だと確認なしでアクティブになっていた）。アタック（ニャロモン EX12-001）は自分で確認するので含めない
-    || steps.slice(1).some(s => s && _isInlineConfirmStep(s) && s.optional === true && !(Array.isArray(s.cost) && s.cost.length > 0)
+    || _after.some(s => s && _isInlineConfirmStep(s) && s.optional === true && !(Array.isArray(s.cost) && s.cost.length > 0)
       && Array.isArray(s.options) && s.options.includes('continue_on_fail'));
 }
 function _isInlineCostConfirmRecipe(steps) {
@@ -22120,6 +22152,8 @@ function runRecipe(steps, ctx, callback) {
   // 後から判定し直すと、前の手順の結果で条件が変わったもの（デスモンACE LM-044: 手札5枚→破棄して4枚）まで
   // 「飛ばされた」扱いになり、「その後〜」のポップアップが出なかった
   const _initGateSkipped = Array.isArray(steps) ? steps.map(st => !!(st && _stateGateFamilies(st) && !_stepCondsPassNow(st, ctx))) : [];
+  // まとめたアクション（inherit_prev）の先頭を使ったか: 「いいえ」を選んだ・コストを払っていないなら、まとめたアクションも行わない
+  let _leadDeclined = false, _leadPaidSeq = 0;
 
   function nextStep(success) {
     // 効果の本体が【ターンに1回】の回数切れで止まった: 「その後」（continue_on_fail）の手順も行わずに終える
@@ -22153,6 +22187,13 @@ function runRecipe(steps, ctx, callback) {
     }
     if (idx >= steps.length) { console.log('[runRecipe] completed all steps'); _curStepConfirmed = false; ctx.renderAll(); callback && callback(); return; }
     const step = steps[idx++];
+    if (step && !step.inherit_prev) { _leadDeclined = false; _leadPaidSeq = ctx._costPaidSeq || 0; }
+    else if (step && (_leadDeclined ? _skippedWithDeclinedLead(steps, idx - 1)
+      : (_tiedToCostLead(steps, idx - 1) && (ctx._costPaidSeq || 0) === _leadPaidSeq))) {
+      console.log('[runRecipe] 先頭の効果を使っていない → まとめたアクションも行わない', idx, 'action=' + step.action);
+      nextStep(success);
+      return;
+    }
     delete ctx._limitCountedKey; // 【ターンに1回】の「この手順で数え済み」は手順ごと
     ctx._stepsLeft = steps.length - idx; // この効果の残りの手順の数（効果で進化したときの【進化時】を保留するかの判定用）
     // 次の手順（summon_from_trash が続くとき、選ぶのを先に済ませてまとめて登場させるのに使う）
@@ -22205,6 +22246,11 @@ function runRecipe(steps, ctx, callback) {
           ctx.addLog && ctx.addLog('☓ 「' + (ctx.card ? ctx.card.name : '?') + (_icLead && idx === 1 ? '」の任意の効果は使わなかった' : '」の「その後」以降の効果は発動しなかった'));
           if (window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) {
             window._onlineSendCommand({ type: 'fx_effectDeclined', cardName: ctx.card ? ctx.card.name : '' });
+          }
+          // まとめたアクションの扱い（「この効果で〜しなかったなら」は、前の効果の枚数を見ないよう0にして判定する）
+          if (!step.inherit_prev) {
+            _leadDeclined = true;
+            if (steps[idx] && steps[idx].inherit_prev && ctx.bs) { ctx.bs._lastActionCount = 0; ctx.bs._lastActionCards = []; }
           }
           nextStep(); // このステップだけ飛ばして続ける
         }, ctx._inlineCostConfirm.evoSourceCard);
@@ -23721,6 +23767,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           ctx._costCards = _cc;
         }
         ctx._lastCostPaid = true;
+        ctx._costPaidSeq = (ctx._costPaidSeq || 0) + 1; // コストを払い終えた回数（runRecipe がまとめたアクションを行うかの判定に使う）
         executeRecipeStep({ ...step, _costsResolved: true }, ctx, store, callback);
         return;
       }

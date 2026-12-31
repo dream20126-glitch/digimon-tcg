@@ -1452,7 +1452,7 @@ async function endAiTurn() {
     try {
       const te = window._triggerEffectFn;
       const anyAi = (bs.ai.battleArea || []).find(c => c) || (bs.ai.tamerArea || []).find(c => c) || null;
-      if (te && anyAi) await new Promise(res => te('on_own_turn_end', anyAi, 'ai', null, res));
+      if (te && (anyAi || (window._hasZoneTrigger && window._hasZoneTrigger(bs, 'ai', 'on_own_turn_end')))) await new Promise(res => te('on_own_turn_end', anyAi, 'ai', null, res));
     } catch (e) { console.error('[ai on_own_turn_end]', e); }
     if (bs._battleAborted) return;
     if (typeof window._cpuFxIdle === 'function') { try { await new Promise((res) => window._cpuFxIdle(res)); } catch (_) {} }

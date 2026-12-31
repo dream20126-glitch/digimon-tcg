@@ -671,7 +671,9 @@ function _tryCancelDestroy(card, ownerSidePlayer, onlyBattle, skipBarrier) {
   // バフを持つ場合、コスト無しで即座に消滅そのものをキャンセルする（_runWhenBattleDestroyと
   // 同じ判定をここでも行い、when_battle_destroyトリガーを持たないカードでも一般消滅
   // 判定パイプライン全体でこの保護が効くようにする）
-  if (card.buffs && card.buffs.some(b => b.type === 'keyword_prevent_battle_destroy' || b.type === 'keyword_prevent_destroy')) {
+  const _contPrevent = !!(typeof window !== 'undefined' && window._contCantDestroy && bs && (ownerSidePlayer === bs.player || ownerSidePlayer === bs.ai)
+    && window._contCantDestroy(ownerSidePlayer === bs.player ? 'player' : 'ai', card, 'battle')); // 「DP0の自分のデジモン全ては消滅しない」（ルーチェモン：ラルバ）
+  if (_contPrevent || (card.buffs && card.buffs.some(b => b.type === 'keyword_prevent_battle_destroy' || b.type === 'keyword_prevent_destroy'))) {
     addLog('🛡 「' + card.name + '」は消滅しない！');
     return { canceled: true, reason: 'prevent_destroy' };
   }
@@ -830,7 +832,8 @@ function _tryCancelDestroyAsync(card, ownerSidePlayer, side, onlyBattle, callbac
   };
   // ≪防壁≫は任意（公式ルール 25-3「自分のセキュリティを上から1枚破棄することで」は任意処理条件）。
   // プレイヤーのデジモンなら使うかを確認する（以前は確認なしで必ず使っていた）。使ったら「セキュリティが減ったとき」も誘発する
-  const _prevented = !!(card && card.buffs && card.buffs.some(b => b && (b.type === 'keyword_prevent_battle_destroy' || b.type === 'keyword_prevent_destroy')));
+  const _prevented = !!(card && ((card.buffs && card.buffs.some(b => b && (b.type === 'keyword_prevent_battle_destroy' || b.type === 'keyword_prevent_destroy')))
+    || (typeof window !== 'undefined' && window._contCantDestroy && window._contCantDestroy(side, card, 'battle'))));
   if (side === 'player' && !_prevented && card && hasBarrier(card) && ownerSidePlayer && Array.isArray(ownerSidePlayer.security)
       && ownerSidePlayer.security.length > 0 && typeof window !== 'undefined' && typeof window._showEffectConfirm === 'function') {
     const rule = (window._keywordRuleText && window._keywordRuleText('barrier')) || '【防壁】このデジモンがバトルで消滅するとき、自分のセキュリティを上から1枚破棄することで、消滅しない';
@@ -1763,11 +1766,16 @@ const _EVO_TOKENS = [
   { re: /^登場コスト(\d+)(以下|以上)?の?/, fn: (m) => ({ kind: 'playcost', test: (b) => b.playCost != null && !_isDualBase(b) && _evoCmp(Number(b.playCost), Number(m[1]), m[2]) }) },
   // --- 記述・名称 ---
   { re: /^「(.+?)」の?記述(?:がある)?/, fn: (m) => ({ kind: 'desc', test: (b) => _cardHasDescription(b, m[1]) }) },
-  { re: /^(?:名称)?「(.+?)」(を含む)?/, fn: (m) => ({ kind: 'name', test: (b) => _cardHasEvolveName(b, m[1], !m[2]) }) },
+  { re: /^(?:名称)?「(.+?)」(を?含む)?/, fn: (m) => ({ kind: 'name', test: (b) => _cardHasEvolveName(b, m[1], !m[2]) }) },
   { re: /^([^「」]+?)：コスト\d+$/, fn: (m) => ({ kind: 'name', test: (b) => _cardHasEvolveName(b, m[1], true) }) },
   // --- 色・Lv・カードの種類 ---
   { re: /^([赤青黄緑黒紫白]+)(?=Lv\.)/, fn: (m) => ({ kind: 'color', test: (b, ctx) => ctx.ignoreColor || _evoColorsOf(b).some((c) => m[1].includes(c)) }) },
-  { re: /^Lv\.(\d+)/, fn: (m) => ({ kind: 'lv', test: (b) => String(b.level == null ? '' : b.level).trim() === m[1] }) },
+  // 「Lv.5以上」「Lv.5以下」（ルーチェモンX抗体 BT19-043・オグドモン EX6-073）。Lvを持たないカードは当てはまらない
+  { re: /^Lv\.(\d+)(以上|以下)?/, fn: (m) => ({ kind: 'lv', test: (b) => {
+    const lv = String(b.level == null ? '' : b.level).trim();
+    if (!m[2]) return lv === m[1];
+    return /^\d+$/.test(lv) && _evoCmp(Number(lv), Number(m[1]), m[2]);
+  } }) },
   { re: /^テイマー/, fn: () => ({ kind: 'tamer', test: (b) => b.type === 'テイマー' }) },
   { re: /^デジモン/, fn: () => ({ kind: 'digimon', test: (b) => b.type !== 'テイマー' }) },
   // --- つなぎ言葉 ---
@@ -2959,7 +2967,9 @@ export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback)
       // 「離れるとき」等の置き換えの処理中の進化なら、【進化時】は保留して元の処理の後に発揮する
       // （flushDeferredEvoTriggers。effect-engine.js の _tryCancelLeaveLocal 参照）
       // 育成エリアで進化したデジモンの【進化時】は、育成エリアを指定していない限り誘発しない（公式ルール 3-4-7-4）
-      if (inBreed && !_ikuEvolveEffectAllowed(evolved)) {
+      if (inBreed && _ikuHasBreedEvolve(evolved)) {
+        _hooks.checkAndTriggerEffect(evolved, '【進化時】', () => { renderAll(true); finish(); }, side);
+      } else if (inBreed && !_ikuEvolveEffectAllowed(evolved)) {
         if (side === 'player' && _onlineMode && window._onlineSendStateSync) { try { window._onlineSendStateSync(); } catch (_) {} }
         renderAll(true);
         finish();
@@ -3319,11 +3329,11 @@ export function doEvolveIku(card, handIdx) {
       };
       // 育成エリアのカードの効果は、育成エリアを指定・参照していない限り誘発しない（公式ルール 3-4-7-4
       // 「育成エリアのデジモンが【進化時】効果を持つカードに進化しても、そのデジモンの【進化時】効果は誘発しません」）
-      if (hasKeyword(evolved, '【進化時】') && _ikuEvolveEffectAllowed(evolved)) {
+      if (_ikuEvolveFires(evolved)) {
         _hooks.checkAndTriggerEffect(evolved, '【進化時】', () => {
           renderAll(true);
           finishEvolveIku();
-        });
+        }, 'player');
       } else {
         finishEvolveIku();
       }
@@ -7673,6 +7683,17 @@ function _ikuEvolveEffectAllowed(card) {
   const m = /【進化時】[\s\S]*?(?=\r?\n\s*【(?!進化時|登場時|移動時|ターンに1回|ターン1回)|$)/.exec(t);
   return !!(m && /育成エリア/.test(m[0]));
 }
+// レシピの【進化時】に［育成］の指定（in_zone:'breed'）があるか（ルーチェモン EX10-013「［育成］【進化時】このデジモンを移動できる」）
+function _ikuHasBreedEvolve(card) {
+  try {
+    const r = card && (typeof card.recipe === 'string' ? JSON.parse(card.recipe.replace(/[\x00-\x1F\x7F]\s*/g, '')) : card.recipe);
+    return !!r && Object.keys(r).some((k) => k.split(',').some((x) => x.trim() === 'on_evolve') && Array.isArray(r[k]) && r[k].some((s) => s && s.in_zone === 'breed'));
+  } catch (_) { return false; }
+}
+// 育成エリアで進化したデジモンの【進化時】を発揮するか
+function _ikuEvolveFires(card) {
+  return _ikuHasBreedEvolve(card) || (hasKeyword(card, '【進化時】') && _ikuEvolveEffectAllowed(card));
+}
 function _aiEvolveIku(card, done) {
   const base = bs.ai.ikusei;
   if (!base || !card) { done(false); return; }
@@ -7705,7 +7726,7 @@ function _aiEvolveIku(card, done) {
     doDraw('ai', '進化ドロー', (dismissDraw) => {
       if (typeof dismissDraw === 'function') dismissDraw();
       // 育成エリアでは【進化時】は誘発しない（公式ルール 3-4-7-4。プレイヤーの doEvolveIku と同じ）
-      if (hasKeyword(evolved, '【進化時】') && _ikuEvolveEffectAllowed(evolved)) {
+      if (_ikuEvolveFires(evolved)) {
         _hooks.checkAndTriggerEffect(evolved, '【進化時】', () => { renderAll(true); done(turnEnded); }, 'ai');
       } else {
         done(turnEnded);

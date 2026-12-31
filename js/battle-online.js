@@ -1502,7 +1502,8 @@ function onRemoteCommand(cmd) {
         if (replied) return; replied = true;
         sendMemoryUpdate();
         sendStateSync();
-        sendCommand({ type: 'fx_handDiscardDone', count: (res && res.count) || 0, names: (res && res.names) || [], zone: (res && res.zone) || null });
+        sendCommand({ type: 'fx_handDiscardDone', count: (res && res.count) || 0, names: (res && res.names) || [], zone: (res && res.zone) || null,
+          handN: (res && res.handN) || 0, yes: !!(res && res.yes), picks: (res && res.picks) || [] });
       };
       try {
         if (window._runDelegatedHandDiscard) window._runDelegatedHandDiscard(cmd, bs, ctx, done);
@@ -1699,7 +1700,7 @@ function onRemoteCommand(cmd) {
     }
     case 'fx_handDiscardDone': {
       // 手札枚数・トラッシュは直前に送られる state_sync で既に反映されている
-      const res = { count: cmd.count || 0, names: cmd.names || [], zone: cmd.zone || null };
+      const res = { count: cmd.count || 0, names: cmd.names || [], zone: cmd.zone || null, handN: cmd.handN || 0, yes: !!cmd.yes, picks: Array.isArray(cmd.picks) ? cmd.picks : [] };
       if (_pendingHandDiscardCallback) {
         const cb = _pendingHandDiscardCallback; _pendingHandDiscardCallback = null; cb(res);
       } else {
@@ -2909,11 +2910,11 @@ export function waitForReactionDelegate(callback) {
 // ===== 手札破棄の依頼の完了待ち（fx_handDiscardRequest 送信側） =====
 // 相手に手札を選んで破棄してもらう間、こちらの効果処理を止めて待つ。callback(result)
 // result = { count: 破棄枚数, names: 破棄したカード名[] }。反応系トリガー委譲と同じ設計
-export function waitForHandDiscardDelegate(callback) {
+export function waitForHandDiscardDelegate(callback, label) {
   const waitOv = document.createElement('div');
   waitOv.id = '_hand-discard-wait-overlay';
   waitOv.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:55000;display:flex;align-items:center;justify-content:center;';
-  waitOv.innerHTML = '<div style="color:#ffaa00;font-size:14px;font-weight:bold;text-align:center;text-shadow:0 0 10px #ffaa00;">⏳ 相手が破棄する手札を選択中...</div>';
+  waitOv.innerHTML = '<div style="color:#ffaa00;font-size:14px;font-weight:bold;text-align:center;text-shadow:0 0 10px #ffaa00;">⏳ ' + (label || '相手が破棄する手札を選択中...') + '</div>';
   document.body.appendChild(waitOv); _autoHideWhileLocalEffect(waitOv);
 
   function onDone(res) {
@@ -3841,7 +3842,7 @@ window._requestLeaveBattleDelegate = (slotIdx, cb, returnTo) => {
   const tpBusy = !!(bs.isPlayerTurn && typeof window._tpResolutionActiveNow === 'function' && window._tpResolutionActiveNow());
   sendCommand({ type: 'fx_leaveBattleDelegate', slotIdx, byBattle: !!bs._leaveByBattle, cause, withWBD: !!(bs._leaveByBattle && bs._wbdDelegate), returnTo: returnTo || null, tpBusy });
 };
-window._waitForHandDiscardDelegate = (cb) => waitForHandDiscardDelegate(cb);
+window._waitForHandDiscardDelegate = (cb, label) => waitForHandDiscardDelegate(cb, label);
 window._waitForOwnDestroyDone = (cb) => waitForOwnDestroyDone(cb);
 window._drainNonTurnPlayerReactionQueue = () => _drainNonTurnPlayerReactionQueue();
 window._clearPendingBlock = () => { _pendingBlockCallback = null; _pendingBlockResponse = null; };

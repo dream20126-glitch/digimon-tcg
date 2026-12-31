@@ -218,7 +218,17 @@ export function checkTurnEndEffects(cb) {
   // 重なっている進化元の【自分のターン終了時】（ニャロモン EX12-001「特徴VBを持つこのデジモンと他の自分のデジモンで
   // ジョグレス進化できる」）を持つカードも拾う（以前はカード自身のレシピだけを見ていて発動しなかった）
   const cardsWithEffect = allCards.filter(c => c && (_hasRecipeTriggerEE(c, 'on_own_turn_end') || _hasEvoStackTriggerEE(c, 'on_own_turn_end')));
-  if (cardsWithEffect.length === 0) { cb(); return; }
+  if (cardsWithEffect.length === 0) {
+    // 場に無くても、［トラッシュ］【自分のターン終了時】（パラダイスロスト EX10-071）等のゾーン効果があれば始める
+    if (typeof window !== 'undefined' && window._hasZoneTrigger && window._hasZoneTrigger(bs, 'player', 'on_own_turn_end')) {
+      triggerEffectWrap('on_own_turn_end', null, 'player', makeEffectContext(null, 'player'), () => {
+        if (isOnlineMode()) sendStateSync();
+        _waitTurnEndIdle(cb);
+      });
+      return;
+    }
+    cb(); return;
+  }
   // 【自分のターン終了時】は盤面全体（自分側）をまとめてスキャンして同時誘発として処理する（scanTriggers）ので、
   // 1回だけ呼ぶ（カードごとに呼ぶと、2枚目以降の呼び出しで同じ効果が二重に積まれる）
   // 効果の中で始めたアタック（「その後、〜でアタックできる」）・その【アタック時】等が全て終わってからターンを渡す

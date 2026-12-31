@@ -78,6 +78,11 @@ function _flushRemoteNonTurn(bs, next) {
   }
   _waitIdle();
 }
+// 効果の処理の外（アタックの終了。battle-combat.js _attackEndCommon）からも使う。_noteRemoteNtp: 相手の端末で効果を処理した（ブロックのバトル等）
+if (typeof window !== 'undefined') {
+  window._flushRemoteNonTurnNow = (cb) => _flushRemoteNonTurn(window._lastBattleState, cb);
+  window._noteRemoteNtp = () => { _remoteNtpMaybe = true; };
+}
 // こちら（ターンプレイヤー）の効果の処理・発揮待ちが全て終わったら、相手の端末に fx_tpIdle を送る（1回）
 let _tpIdleWatch = null;
 function _watchTpIdleForRemote() {
@@ -21261,7 +21266,18 @@ function recipeWillExecuteAnything(recipe, ctx) {
   let _leadTcFail = false;
   // コストを持つ先頭が使えない（発動の条件・回数・コスト）なら、まとめたアクション（inherit_prev）も行わない
   let _tiedNg = false;
+  // 【ターンに1回】は効果全体の回数。効果の本体（最初の手順）を使い切っていれば「その後〜」の手順も行わない（executeRecipeStep の
+  // _limitAbort・_reactionCanStillRun と同じ）。以前は続きの手順だけで判定し、同じターンにもう一度誘発したルーチェモン：サタンモード
+  // EX14-062【お互いのターン終了時】が、何も起きないのに発動の表示だけ出ていた
+  let _leadLimitUsed = false;
   for (const step of recipe) {
+    if (step && (step === recipe[0] || step.as_type)) {
+      const _llMax = getLimitMaxUses(step);
+      _leadLimitUsed = _llMax > 0 && !!(ctx && ctx.bs && ctx.bs._usedLimits)
+        && (ctx.bs._usedLimits[_stepLimitKey(ctx._sourceCard || ctx.card, ctx.card, step)] || 0) >= _llMax
+        && !(Array.isArray(step.options) && step.options.includes('continue_on_fail'));
+    }
+    if (_leadLimitUsed) continue;
     if (step && !step.inherit_prev) _tiedNg = _leadHasCost(step);
     else if (step && _tiedNg) continue;
     if (step && (step === recipe[0] || step.as_type)) _leadTcFail = _leadTriggerFails(step, ctx);

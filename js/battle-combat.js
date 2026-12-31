@@ -8622,6 +8622,12 @@ async function _attackEndCommon() {
   if (bs._oppDeferredEvoPending && typeof window._flushOppDeferredEvo === 'function') {
     await new Promise((resolve) => window._flushOppDeferredEvo(resolve));
   }
+  // オンライン: バトルの「離れるとき」等の処理で誘発して、相手（非ターンプレイヤー）の端末で発揮待ちになっている効果を、ここで発揮して
+  // もらい、終わるまで待つ。アタックしたデジモンが残っていれば【アタック終了時】の処理の終わりに頼んでいたが、相打ちで消滅すると
+  // 頼む所が無く、育成エリアから移動してルーチェモンの消滅を防いだルーチェモン：ラルバ EX14-065 の【移動時】が発揮されなかった
+  if (_onlineMode && typeof window._flushRemoteNonTurnNow === 'function') {
+    await new Promise((resolve) => window._flushRemoteNonTurnNow(resolve));
+  }
 }
 
 // CPU のアタックの終了: プレイヤーのアタックの checkAttackEnd → checkPendingTurnEnd と同じ処理を side='ai' で行う。

@@ -803,9 +803,58 @@ function applyTurnEndMemoryShift() {
   }
 }
 
+// 公式ルール 6-6-4「ターン終了時にメモリーが0以上になった場合、ターン終了にはならず、そのフェイズのままです」。
+// 【ターン終了時】の効果・「このターン終了時、〜する」の予約（メモリーの変動 _turnEndMemoryShift も）を全て処理した後に見る
+// （ルーチェモンを【自分のターン終了時】で進化させ、或馬読尊 EX11-067 の「メモリー+1」2枚でメモリー0に戻ったのに、
+// 相手のターンになっていた）。チュートリアルは説明の順番どおりに進めるので対象外
+function _turnStaysAtEnd() {
+  return !_isTut() && !bs._battleAborted && (bs.memory + (bs._turnEndMemoryShift || 0)) >= 0;
+}
+function _continuePlayerTurn() {
+  applyTurnEndMemoryShift();
+  bs._endingTurn = false;
+  bs._autoTurnEnding = false;
+  bs._pendingTurnEnd = false;
+  bs._endTurnTok = null; // 続けた後に、前のターン終了の処理が動き出さないように
+  updateMemGauge();
+  addLog('💾 ターン終了時の処理の後、メモリーが' + bs.memory + 'なので、ターンは終わらず続く');
+  if (_onlineMode) {
+    if (_sendMemoryUpdate) _sendMemoryUpdate();
+    if (_sendCommand) _sendCommand({ type: 'turn_continue', memory: bs.memory });
+    if (_sendStateSync) _sendStateSync();
+  }
+  renderAll();
+  showYourTurn('自分のターン続行', 'メモリーが' + bs.memory + 'に戻ったので、ターンは終わりません', '#00fbff', () => {
+    // メインフェイズの前に「ターン終了」を押していたときは、メインフェイズへ
+    if (bs.isPlayerTurn && bs.phase !== 'main') startPhase('main');
+  });
+}
+// AI対戦・テスト画面: CPU のカードの「相手のターン終了時」効果（場・表向きのセキュリティ/トラッシュのゾーン効果。レイヴモン BT26-082 等）
+async function _fireAiOppTurnEnd() {
+  if (_isTut()) return;
+  try {
+    const te = window._triggerEffectFn;
+    const anyAi = (bs.ai.battleArea || []).find(c => c) || (bs.ai.tamerArea || []).find(c => c) || null;
+    if (te) await new Promise(res => te('on_opp_turn_end', anyAi, 'ai', null, res));
+  } catch (_) {}
+}
+// オンライン: 自分のターン終了時の処理が終わった後、ターンを渡すか続けるかを決める。end(oppEndDone): 渡すときの続き。
+// メモリーが0以上に戻っていても、相手の【相手のターン終了時】【お互いのターン終了時】は既に誘発している（公式ルール 15-8-3-6）ので、
+// 先に相手の端末で発揮してもらってから決める（oppEndDone: 発揮済みなので、ターンを渡すときに重ねて発揮しない）
+function _endOrContinueOnline(end) {
+  if (!_turnStaysAtEnd()) { end(false); return; }
+  if (_sendMemoryUpdate) _sendMemoryUpdate();
+  const decide = () => {
+    if (bs._battleAborted) return;
+    if (_turnStaysAtEnd()) _continuePlayerTurn(); else end(true);
+  };
+  if (typeof window._requestOppTurnEndEffects === 'function') window._requestOppTurnEndEffects(decide); else decide();
+}
+
 // AI対戦・テスト画面: ターン終了の処理中にもう一度ボタンを押されたとき。処理中なら何もしない。
 // 何も動いていない（効果・アタック・選択のどれも無い）状態が5秒続いたら、処理が途中で止まったものとして、ターン終了をやり直す
 let _stuckTurnEndTimer = null;
+let _redoTurnEnd = false; // 止まっていたターン終了のやり直し中（メモリーを相手側の3にし直さない）
 function _watchStuckTurnEnd() {
   if (_onlineMode || _stuckTurnEndTimer || !bs._endingTurn) return;
   const gen = window._battleGen, tok = bs._endTurnTok;
@@ -818,7 +867,8 @@ function _watchStuckTurnEnd() {
     if (idleSince && Date.now() - idleSince >= 5000) {
       console.warn('[onEndTurn] ターン終了の処理が止まっているので、やり直す');
       bs._endingTurn = false;
-      onEndTurn();
+      _redoTurnEnd = true;
+      try { onEndTurn(); } finally { _redoTurnEnd = false; }
       return;
     }
     _stuckTurnEndTimer = setTimeout(tick, 300);
@@ -855,7 +905,7 @@ export function onEndTurn() {
     // ターン終了処理中の二重押し防止（【自分のターン終了時】効果の解決待ちの間もボタンは押せるため）
     if (bs._endingTurn) return;
     bs._endingTurn = true;
-    bs.memory = -3;
+    if (!_redoTurnEnd) bs.memory = -3; // 止まっていた処理のやり直しなら、効果で増減した後のメモリーのまま
     updateMemGauge();
     // 相手の端末にも先に知らせる（ターン終了時の効果の間に相手から返ってくる memory_update が、終了前の値に戻してしまい、
     // 相手のターンがメモリーマイナスで始まることがあった）
@@ -865,7 +915,7 @@ export function onEndTurn() {
     // 【自分のターン終了時】効果（≪急襲≫「自分のターン終了時、このデジモンでアタックできる」等）を
     // 解決してから相手にターンを渡す。以前はオンラインの手動ターン終了だけこの発火が無く、
     // 急襲（クロノモン：ホーリーモード BT26-016）等が発動しなかった
-    _waitIdle(() => _hooks.checkTurnEndEffects(() => _waitIdle(() => _processBurstEvolvePendingDiscard(bs, 'player', () => {
+    _waitIdle(() => _hooks.checkTurnEndEffects(() => _waitIdle(() => _processBurstEvolvePendingDiscard(bs, 'player', () => _endOrContinueOnline((oppEndDone) => {
     bs._endingTurn = false;
     applyTurnEndMemoryShift();
     // ターンを相手に渡した印（「相手のターン」表示が終わって isPlayerTurn が false になるまでの間に、メモリーが相手側の
@@ -876,7 +926,7 @@ export function onEndTurn() {
     // 相手のカードの【自分のターン開始時】だけを発揮する。クオンタモン LM-020）。
     // 発揮し終えてから相手にターンを渡す（以前は先に渡していたので、カテゴリーを選んでいる間に相手の端末でアクティブフェイズ・
     // 育成フェイズ…と進んでいた）
-    let _endSent = false; const _sendEndTurn = () => { if (_endSent) return; _endSent = true; if (_sendCommand) _sendCommand({ type: 'endTurn', memory: bs.memory }); };
+    let _endSent = false; const _sendEndTurn = () => { if (_endSent) return; _endSent = true; if (_sendCommand) _sendCommand({ type: 'endTurn', memory: bs.memory, oppEndDone: !!oppEndDone }); };
     if (_onlineMode && window._fireOppTurnStart) window._fireOppTurnStart('player', _sendEndTurn); else _sendEndTurn();
     // プレイヤーのターン終了 → endingSide='player'
     _hooks.expireBuffs('dur_this_turn', null, 'player');
@@ -898,7 +948,7 @@ export function onEndTurn() {
     showYourTurn('相手のターン', '自分のターン終了 ▶ 🎮 相手の操作待ち', '#ff00fb', () => {
       addLog('⏳ 相手のターン（操作待ち）');
     });
-    }))));
+    })))));
     return;
   }
 
@@ -907,7 +957,12 @@ export function onEndTurn() {
   // アタックの演出中にもう一度押す）と、終わった後に【自分のターン終了時】の効果がもう一度始まり、トラッシュに2枚ある
   // パラダイスロスト EX10-071 で2回アタックできてしまっていた。処理中にメモリーが相手側へ移ったときの自動のターン終了も二重に動いていた
   const _endTok = bs._endTurnTok = {};
-  if (!_isTut()) bs._endingTurn = true;
+  if (!_isTut()) {
+    bs._endingTurn = true;
+    // パスの宣言: 【ターン終了時】の効果より先に、メモリーが相手側の3になる（公式ルール 6-5-1-7-1。オンラインと同じ）。
+    // 以前は効果を処理した後に3にしていたので、ターン終了時の効果で増減したメモリーが捨てられていた
+    if (!_redoTurnEnd) { bs.memory = -3; updateMemGauge(); }
+  }
   _hooks.checkTurnEndEffects(async () => {
     if (bs._endTurnTok !== _endTok) return; // 止まっていた処理をやり直した後（または次のバトル）に、前の処理が動き出した
     // チュートリアル割り込み: ターン終了直前
@@ -917,16 +972,11 @@ export function onEndTurn() {
     // バースト進化の保留処理（進化したターンの終了時、重ねられているカードを1枚破棄）と「このターン終了時、〜する」の予約:
     // 自動のターン終了・CPU のターン終了と同じく、相手の「相手のターン終了時」・期限切れより先に行う
     try { await new Promise((res) => _processBurstEvolvePendingDiscard(bs, 'player', res)); } catch (_) {}
-    // CPU のカードの「相手のターン終了時」効果（場・表向きのセキュリティ/トラッシュのゾーン効果。
-    // レイヴモン BT26-082 等）。endAiTurn のプレイヤー側と対になる処理（チュートリアル中は従来通り行わない）
-    if (!(window._tutorialRunner && window._tutorialRunner.active)) {
-      try {
-        const te = window._triggerEffectFn;
-        const anyAi = (bs.ai.battleArea || []).find(c => c) || (bs.ai.tamerArea || []).find(c => c) || null;
-        if (te) await new Promise(res => te('on_opp_turn_end', anyAi, 'ai', null, res));
-      } catch (_) {}
-    }
-    bs.memory = -3;
+    // CPU のカードの「相手のターン終了時」効果。endAiTurn のプレイヤー側と対になる処理（チュートリアル中は従来通り行わない）
+    await _fireAiOppTurnEnd();
+    if (bs._endTurnTok !== _endTok) return;
+    if (_turnStaysAtEnd()) { _continuePlayerTurn(); return; } // メモリーが0以上に戻った（公式ルール 6-6-4）
+    if (_isTut()) bs.memory = -3;
     applyTurnEndMemoryShift();
     updateMemGauge();
     // プレイヤーのターン終了
@@ -1112,6 +1162,14 @@ export function checkAutoTurnEnd() {
   _hooks.checkTurnEndEffects(() => _waitIdleAuto(async () => {
     // バースト進化の保留処理（ターン終了時、バースト進化したカードを破棄）。相手にターンを渡す前に行う
     await new Promise((res) => { try { _processBurstEvolvePendingDiscard(bs, 'player', res); } catch (_) { res(); } });
+    // ターンを渡す前に: 相手の【相手のターン終了時】等（オンラインは、メモリーが0以上に戻ったときだけ先に頼む）→
+    // メモリーが0以上なら、ターンは終わらず続く（公式ルール 6-6-4）
+    let _oppEndDone = false;
+    if (_onlineMode) _oppEndDone = await new Promise((res) => _endOrContinueOnline(res)); // 続くときは戻ってこない
+    else {
+      await _fireAiOppTurnEnd();
+      if (_turnStaysAtEnd()) { _continuePlayerTurn(); return; }
+    }
     bs._autoTurnEnding = false;
     bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
     // プレイヤーのターン終了。AI対戦では CPU のカードの「相手のターン終了時」効果を解決してから期間を切る
@@ -1134,23 +1192,16 @@ export function checkAutoTurnEnd() {
       applyTurnEndMemoryShift();
       bs._turnPassed = true;
       // 自分のカードの【相手のターン開始時】を発揮し終えてから相手にターンを渡す（手動ターン終了と同じ。クオンタモン LM-020）
-      let _endSent2 = false; const _sendEndTurn2 = () => { if (_endSent2) return; _endSent2 = true; if (_sendCommand) _sendCommand({ type: 'endTurn', memory: bs.memory }); };
+      let _endSent2 = false; const _sendEndTurn2 = () => { if (_endSent2) return; _endSent2 = true; if (_sendCommand) _sendCommand({ type: 'endTurn', memory: bs.memory, oppEndDone: !!_oppEndDone }); };
       let _afterDone = false; const _afterOppStart = () => { if (_afterDone) return; _afterDone = true; _sendEndTurn2(); showYourTurn('相手のターン', '🎮 相手の操作を待っています...', '#ff00fb', () => {}); };
       if (window._fireOppTurnStart) window._fireOppTurnStart('player', _afterOppStart); else _afterOppStart();
     } else {
-      // CPU のカードの「相手のターン終了時」効果（onEndTurn の AI対戦分岐と同じ）
-      if (!(window._tutorialRunner && window._tutorialRunner.active)) {
-        try {
-          const te = window._triggerEffectFn;
-          const anyAi = (bs.ai.battleArea || []).find(c => c) || (bs.ai.tamerArea || []).find(c => c) || null;
-          if (te) await new Promise(res => te('on_opp_turn_end', anyAi, 'ai', null, res));
-        } catch (_) {}
-      }
       _expirePlayerTurn();
       renderAll(true);
       await _ruleCheckAfterExpire();
-      // AI対戦: 相手メモリーは超過した絶対値（AI側なので負の値）
-      bs.memory = -over;
+      // AI対戦: 相手のメモリーは、ターン終了時の効果で増減した後の値（以前はターン終了の前の値に戻していた）。
+      // チュートリアルは、ターン終了になった時点の値のまま
+      if (_isTut()) bs.memory = -over;
       applyTurnEndMemoryShift();
       updateMemGauge();
       setTimeout(() => aiTurn(), _gap(100, 500));
@@ -1188,6 +1239,7 @@ export async function aiTurn() {
   // ターン中アタック回数のリセット（cond_opp_no_attack_this_turn 等で使用）
   bs._currentTurnAttackCount = 0;
   bs._evolveCountThisTurn = 0;
+  bs._aiTurnStayCount = 0;
   showYourTurn('相手のターン開始', '🤖 ' + (window._aiBattleActive && window._aiName ? window._aiName : 'デジモンマスター'), '#ff00fb', () => {
     _hooks.checkTurnStartEffects('ai', () => {
       _hooks.applyPermanentEffects('player');
@@ -1443,22 +1495,26 @@ function aiPhaseMain() {
       // 相手側（プレイヤー）の盤面が反応する
       _hooks.fireOnOppMainPhaseStartTriggers('ai', () => {
         renderAll();
-        _hooks.aiMainPhase(() => {
-          _hooks.aiAttackPhase(() => {
-            // AI対戦: アタックの後、残りのメモリー（相手側に渡る分も含めて）で使えるものを使ってからターン終了
-            // 中（ベテランテイマー）も行う（相手に渡すメモリーは3まで。battle-combat.js aiAvailableMemory）
-            if (window._aiBattleActive && !bs._battleAborted && bs.memory <= 0 && window._aiSetOverflow) {
-              if (window._aiWhy) window._aiWhy(((bs._currentTurnAttackCount || 0) > 0 ? 'アタックを終えた。' : 'このターンはアタックしない。') + 'ここからは残りのメモリーの使い道を考えます ← ターンの終わりに、あなたにメモリーを渡しすぎない範囲（何もしなくても渡る3くらいまで）で、得になる行動があれば使います。');
-              window._aiSetOverflow(true);
-              _hooks.aiMainPhase(() => { window._aiSetOverflow(false); endAiTurn(); });
-              return;
-            }
-            endAiTurn();
-          });
-        });
+        _aiMainThenEnd();
       });
     });
   }, { phase: 'main' });
+}
+// CPU のメインフェイズの行動 → アタック → ターン終了
+function _aiMainThenEnd() {
+  _hooks.aiMainPhase(() => {
+    _hooks.aiAttackPhase(() => {
+      // AI対戦: アタックの後、残りのメモリー（相手側に渡る分も含めて）で使えるものを使ってからターン終了
+      // 中（ベテランテイマー）も行う（相手に渡すメモリーは3まで。battle-combat.js aiAvailableMemory）
+      if (window._aiBattleActive && !bs._battleAborted && bs.memory <= 0 && window._aiSetOverflow) {
+        if (window._aiWhy) window._aiWhy(((bs._currentTurnAttackCount || 0) > 0 ? 'アタックを終えた。' : 'このターンはアタックしない。') + 'ここからは残りのメモリーの使い道を考えます ← ターンの終わりに、あなたにメモリーを渡しすぎない範囲（何もしなくても渡る3くらいまで）で、得になる行動があれば使います。');
+        window._aiSetOverflow(true);
+        _hooks.aiMainPhase(() => { window._aiSetOverflow(false); endAiTurn(); });
+        return;
+      }
+      endAiTurn();
+    });
+  });
 }
 
 // ----- AI ターン終了 -----
@@ -1470,6 +1526,8 @@ async function endAiTurn() {
     addLog('🤖 ターン終了（メモリー' + (-bs.memory) + 'を残して終了: これ以上、意味のある行動がない）');
     if (window._aiWhy) window._aiWhy('ターンを終了します（メモリー' + (-bs.memory) + 'を残して） ← これ以上、得になる行動がないからです。何もせずに終えても、あなたのメモリーは3から始まります。');
   }
+  // メモリーを残して終えるのはパスの宣言: 【ターン終了時】の効果より先に、メモリーがあなたの側の3になる（公式ルール 6-5-1-7-1）
+  if (!_isTut() && !bs._battleAborted && bs.memory <= 0) { bs.memory = 3; updateMemGauge(); }
   // CPU の【自分のターン終了時】の候補（調査用）
   try { console.log('[ai turn end]', (bs.ai.battleArea || []).filter(Boolean).map(c => c.name + (c.suspended ? '(レスト)' : '(アクティブ)') + ' DP' + c.dp + ' evoKw=' + (c._evoGrantedKeywords ? [...c._evoGrantedKeywords].join('/') : '') + ' perm=' + JSON.stringify(c._permEffects || {})).join(' | ')); } catch (_) {}
   // AI対戦: 画面の演出が終わってからターン終了の処理に進む
@@ -1506,6 +1564,17 @@ async function endAiTurn() {
       await new Promise(res => te('on_opp_turn_end', anyOwn, 'player', null, res));
     }
   } catch(_) {}
+  // ターン終了時の処理が全て終わってメモリーが CPU の側（0を含む）に戻っていれば、CPU のターンは終わらず続く（公式ルール 6-6-4。
+  // プレイヤーの _continuePlayerTurn と同じ）。同じターンの中で続けるのは5回まで（終わらなくなるのを防ぐ）
+  if (!_isTut() && !bs._battleAborted && (bs.memory + (bs._turnEndMemoryShift || 0)) <= 0 && (bs._aiTurnStayCount || 0) < 5) {
+    bs._aiTurnStayCount = (bs._aiTurnStayCount || 0) + 1;
+    applyTurnEndMemoryShift();
+    updateMemGauge();
+    addLog('💾 ターン終了時の処理の後、メモリーが相手側の' + Math.abs(bs.memory) + 'なので、相手のターンは終わらず続く');
+    renderAll();
+    showYourTurn('相手のターン続行', 'メモリーが' + (bs.memory === 0 ? '0' : '相手側の' + (-bs.memory)) + 'に戻ったので、ターンは終わりません', '#ff00fb', () => _aiMainThenEnd());
+    return;
+  }
   // AIのターン終了 → endingSide='ai'
   _hooks.expireBuffs('dur_this_turn', null, 'ai');
   _hooks.expireBuffs('dur_next_opp_turn', null, 'ai');

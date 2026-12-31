@@ -454,6 +454,7 @@ function _resetOnlineLeftovers() {
   if (_deferStuckWatchdog) { clearTimeout(_deferStuckWatchdog); _deferStuckWatchdog = null; }
   _recentlyEvoModified = []; _recentlySuspendChanged = []; _recentlyExpiredBuffs = [];
   _blkSubjSides = []; _blkBattleCards = null; _pendingIdleChecks.clear();
+  if (_oppTurnEndCleanup) _oppTurnEndCleanup();
 }
 
 export async function initOnline(roomId, myKey) {
@@ -1088,39 +1089,12 @@ function onRemoteCommand(cmd) {
           m.expireBuffs('dur_next_own_turn', null, 'ai');
         }
       };
-      // 自分のカードの「相手のターン終了時」効果を発火
-      // scanTriggers が盤面全体（本体 + 進化元レシピ）をスキャンするので、
-      // 任意の自分カードを source として triggerEffect を 1 度だけ呼ぶ
-      const fireOppTurnEnd = (done) => {
-        try {
-          const te = window._triggerEffectFn;
-          // 場にカードが無くても、表向きのセキュリティ/トラッシュのゾーン効果（レイヴモン BT26-082）を走査する
-          const anyOwn = (bs.player.battleArea || []).find(c => c)
-            || (bs.player.tamerArea || []).find(c => c) || null;
-          if (te) {
-            te('on_opp_turn_end', anyOwn, 'player', null, () => done());
-            return;
-          }
-        } catch(_) {}
-        done();
-      };
       renderAll();
-      // 効果処理完了 → 「相手のターン終了」演出 → 自分のターン開始
-      // 相手のターン終了時に行うと予約した、こちらの効果（P-165 のトークンの消滅等）も、期間を切る前に行う
-      const runOppTurnEndDelayed = (done) => {
-        if (typeof window._runTurnEndDelayedEffects !== 'function') { done(); return; }
-        const _had = Array.isArray(bs._turnEndDelayed) && bs._turnEndDelayed.some((e) => e && e.side === 'ai');
-        try {
-          window._runTurnEndDelayedEffects(bs, 'ai', () => {
-            // 予約の中で相手のデジモンに付けた「ターン終了まで」の効果（P-165 のトークンの【消滅時】DP-3000 等）は、相手の端末では
-            // 相手のターン終了の処理が済んだ後に届くので残ってしまう。相手の端末にも、終わったターンの期間切れをもう一度してもらう
-            if (_had) { try { sendCommand({ type: 'fx_expireEndedTurn' }); } catch (_) {} }
-            renderAll(); sendStateSync(); done();
-          });
-        } catch (e) { console.error('[oppTurnEndDelayed]', e); done(); }
-      };
+      // 自分のカードの「相手のターン終了時」効果 → 効果処理完了 → 「相手のターン終了」演出 → 自分のターン開始
+      // oppEndDone: 相手のメモリーが0以上に戻って、ターンを終えるか決める前に頼まれて発揮済み（fx_oppTurnEndRequest）なら、重ねて発揮しない
       const _etGen = window._battleGen;
-      fireOppTurnEnd(() => runOppTurnEndDelayed(() => {
+      const fireOppTurnEnd = cmd.oppEndDone ? ((done) => done()) : _fireOwnOnOppTurnEnd;
+      fireOppTurnEnd(() => _runOppTurnEndDelayed(true, () => {
         if (window._battleGen !== _etGen) return; // その間に次のバトルになった
         expireAiTurn();
         renderAll();
@@ -1142,6 +1116,41 @@ function onRemoteCommand(cmd) {
           });
         }
       }));
+      break;
+    }
+    // 相手のターン終了時の処理で、相手のメモリーが0以上に戻った。相手はターンを続けるかを決める前に、既に誘発しているこちらの
+    // 【相手のターン終了時】【お互いのターン終了時】（ルーチェモン：サタンモード EX14-062 等）の発揮を待っている（battle-phase.js _endOrContinueOnline）
+    case 'fx_oppTurnEndRequest': {
+      sendCommand({ type: 'fx_oppTurnEndStarted' });
+      bs._remoteTpBusy = false; // 相手の効果は全て終わっている
+      const _gen = window._battleGen;
+      const go = () => {
+        if (window._battleGen !== _gen) return;
+        if (_localBusyForRemote() || _pendingOwnDestroyFire) { setTimeout(go, 150); return; }
+        _fireOwnOnOppTurnEnd(() => _runOppTurnEndDelayed(false, () => _waitFxIdle(() => {
+          if (window._battleGen !== _gen) return;
+          renderAll(); sendMemoryUpdate(); sendStateSync();
+          sendCommand({ type: 'fx_oppTurnEndDone' });
+        })));
+      };
+      go();
+      break;
+    }
+    case 'fx_oppTurnEndStarted': {
+      _oppTurnEndStarted = true;
+      break;
+    }
+    case 'fx_oppTurnEndDone': {
+      const cb = _pendingOppTurnEndCallback;
+      _pendingOppTurnEndCallback = null;
+      if (cb) cb();
+      break;
+    }
+    // 相手のターンは終わらず続く（ターン終了時の処理の後、相手のメモリーが0以上に戻った。公式ルール 6-6-4）
+    case 'turn_continue': {
+      if (cmd.memory !== undefined) { bs.memory = -cmd.memory; updateMemGauge(); }
+      addLog('💾 相手のメモリーが' + (cmd.memory || 0) + 'に戻ったので、相手のターンは終わらず続く');
+      if (m.showYourTurn) enqueueFx((done) => m.showYourTurn('相手のターン続行', '相手のメモリーが' + (cmd.memory || 0) + 'に戻ったので、ターンは終わりません', '#ff00fb', done));
       break;
     }
     // 相手の端末で、相手のターンが始まった（こちらのターンの切り替え。battle-phase.js _armTurnPass）
@@ -2752,6 +2761,7 @@ function onRemoteCommand(cmd) {
     case 'block_battle_done': {
       _blkSubjSides = [];
       if (typeof window._hudClearSubjectDestroy === 'function') window._hudClearSubjectDestroy();
+      if (window._noteRemoteNtp) window._noteRemoteNtp(); // ブロックのバトルは相手の端末で解決した（そこで誘発した効果が発揮待ちになりうる）
       const cb = _pendingBlockBattleDoneCallback;
       _pendingBlockBattleDoneCallback = null;
       if (cb) cb(cmd); else _pendingBlockBattleDoneResponse = cmd;
@@ -3766,6 +3776,69 @@ window._requestRemoteBarrier = (card, slotIdx, cb) => {
   _pendingBarrierCallback = (r) => { clearTimeout(t); if (ov && ov.parentNode) ov.parentNode.removeChild(ov); cb(r); };
   sendCommand({ type: 'fx_barrierRequest', slotIdx, cardName: (card && card.name) || '' });
 };
+// ===== 相手のターン終了時の、こちらの効果 =====
+// 自分のカードの「相手のターン終了時」効果を発揮する。scanTriggers が盤面全体（本体 + 進化元レシピ）をスキャンするので、
+// 任意の自分カードを source として triggerEffect を 1 度だけ呼ぶ
+function _fireOwnOnOppTurnEnd(done) {
+  try {
+    const te = window._triggerEffectFn;
+    // 場にカードが無くても、表向きのセキュリティ/トラッシュのゾーン効果（レイヴモン BT26-082）を走査する
+    const anyOwn = (bs.player.battleArea || []).find(c => c)
+      || (bs.player.tamerArea || []).find(c => c) || null;
+    if (te) {
+      te('on_opp_turn_end', anyOwn, 'player', null, () => done());
+      return;
+    }
+  } catch(_) {}
+  done();
+}
+// 相手のターン終了時に行うと予約した、こちらの効果（P-165 のトークンの消滅等）も、期間を切る前に行う。ended: 相手のターンは終わっている
+function _runOppTurnEndDelayed(ended, done) {
+  if (typeof window._runTurnEndDelayedEffects !== 'function') { done(); return; }
+  const _had = Array.isArray(bs._turnEndDelayed) && bs._turnEndDelayed.some((e) => e && e.side === 'ai');
+  try {
+    window._runTurnEndDelayedEffects(bs, 'ai', () => {
+      // 予約の中で相手のデジモンに付けた「ターン終了まで」の効果（P-165 のトークンの【消滅時】DP-3000 等）は、相手の端末では
+      // 相手のターン終了の処理が済んだ後に届くので残ってしまう。相手の端末にも、終わったターンの期間切れをもう一度してもらう
+      if (_had && ended) { try { sendCommand({ type: 'fx_expireEndedTurn' }); } catch (_) {} }
+      renderAll(); sendStateSync(); done();
+    });
+  } catch (e) { console.error('[oppTurnEndDelayed]', e); done(); }
+}
+// 相手の端末に、相手の【相手のターン終了時】【お互いのターン終了時】を発揮してもらい、終わるまで待つ（battle-phase.js _endOrContinueOnline）。
+// 相手が選んでいる間の時間切れは無い。受け取った知らせ（fx_oppTurnEndStarted）が5秒たっても来ないとき（相手が古い版等）だけ進む
+let _pendingOppTurnEndCallback = null;
+let _oppTurnEndStarted = false;
+let _oppTurnEndCleanup = null; // 待ちをやめて表示を消す（対戦の終わり・次の対戦）
+window._requestOppTurnEndEffects = (cb) => {
+  if (!_onlineMode || !_onlineRoomId) { cb && cb(); return; }
+  const gen = window._battleGen;
+  let ov = null, done = false;
+  const showTimer = setTimeout(() => {
+    ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;top:15%;left:50%;transform:translateX(-50%);z-index:55000;background:rgba(0,0,0,0.9);border:1px solid #ffaa00;border-radius:10px;padding:10px 20px;color:#ffaa00;font-size:13px;font-weight:bold;text-align:center;pointer-events:none;';
+    ov.innerText = '⏳ 相手の効果処理を待っています...';
+    document.body.appendChild(ov);
+  }, 600);
+  const cleanup = () => {
+    done = true;
+    clearTimeout(showTimer); clearTimeout(noReply);
+    if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+    if (_pendingOppTurnEndCallback === finish) _pendingOppTurnEndCallback = null;
+    if (_oppTurnEndCleanup === cleanup) _oppTurnEndCleanup = null;
+  };
+  const finish = () => {
+    if (done) return;
+    cleanup();
+    if (window._battleGen !== gen) return; // 次のバトルになった
+    try { cb && cb(); } catch (e) { console.error('[oppTurnEnd]', e); }
+  };
+  _oppTurnEndStarted = false;
+  _pendingOppTurnEndCallback = finish;
+  _oppTurnEndCleanup = cleanup;
+  const noReply = setTimeout(() => { if (!_oppTurnEndStarted) finish(); }, 5000);
+  sendCommand({ type: 'fx_oppTurnEndRequest' });
+};
 // ===== 「相手が戦略を練っています」の表示 =====
 // 相手の番（相手のターン、または自分のターンで相手の返事待ち）で、相手から何も届かない状態が少し続いたら、中央のバー（ターン表示の行）に出す。
 // 相手が操作して演出が届いている間・自分が効果を処理している間・大きな演出の間は出さない
@@ -3805,7 +3878,7 @@ if (typeof window !== 'undefined' && !window._oppThinkingTimer) window._oppThink
 
 window._isOnlineWaiting = () => !!(_pendingBlockCallback || _pendingSecEffectCallback || _reactionDelegateWaiters.length > 0 || _pendingBarrierCallback
   || _pendingLeaveBattleDelegateCallback || _pendingFlushDeferredEvoCallback || _pendingHandDiscardCallback || _pendingOwnDestroyDoneCallback
-  || _pendingBlockBattleDoneCallback || _pendingOppDeckPeekCallback);
+  || _pendingBlockBattleDoneCallback || _pendingOppDeckPeekCallback || _pendingOppTurnEndCallback);
 // 相手のデッキの上から count 枚の中身を見せてもらう（effect-engine.js deck_open deck_owner:'opp'。クオンタモン LM-020）。
 // 中身は持ち主の端末にしか無いので依頼して待つ。時間切れは設けない（ユーザー決定事項 2026-10-25）。cb(cards)
 window._requestOppDeckPeek = (count, cardName, cb) => {

@@ -13486,10 +13486,13 @@ function checkConditions(conditions, card, bs, side) {
         const oppArea = _existsBoth ? [..._areaOf('player'), ..._areaOf('ai')] : _areaOf(oppSide);
         // cond_has_evo:self =「進化元枚数がこのデジモン以上」（このデジモン＝card の進化元枚数と比べる）
         const _selfEvoN = (card && Array.isArray(card.stack)) ? card.stack.length : 0;
+        // エリアのデジタマは「デジモン」として扱う（公式 4-3-1）。神楽司 EX14-071「エリアに『ルーチェモン』の記述がある自分のデジモンがいるなら」で、
+        // 育成エリアのキュピモン EX10-004 が数えられていなかった
+        const _isDigiInArea = (c) => c.type === 'デジモン' || c.type === 'デジタマ';
         const _matchOne = (otherConds) => oppArea.some(c => {
           if (!c) return false;
-          if (!_existsWantTamer && !_existsByName && !_existsWantCard && c.type !== 'デジモン') return false; // デジモンのみ対象（テイマー参照・名称指定時は除く）
-          if (_existsWantCard && !_existsByName && c.type !== 'デジモン' && c.type !== 'テイマー') return false; // デジモン／テイマー
+          if (!_existsWantTamer && !_existsByName && !_existsWantCard && !_isDigiInArea(c)) return false; // デジモンのみ対象（テイマー参照・名称指定時は除く）
+          if (_existsWantCard && !_existsByName && !_isDigiInArea(c) && c.type !== 'テイマー') return false; // デジモン／テイマー
           // 名称で探していても、陣営が own / opp / both（＝デジモン。テイマーは own_tamer、両方は own_card）ならテイマーは数えない
           // （大門大＆アグモン AD1-021「名称に『アグモン』『グレイモン』を含む黄の自分のデジモンがいるなら」で、このテイマー自身が
           //  当てはまっていた）。バトルエリアに置かれたオプション（LM-054）は今までどおり名称で探す
@@ -24640,10 +24643,13 @@ function executeRecipeStep(step, ctx, store, callback) {
           // （使用コスト＝playCost で cost_le 等を判定し、選んだら _summonCardFromEffect がオプションとして使用する）
           {
             const _ft = [].concat(_filter.type || [], _filter.type_in || []);
-            // summon_appear は「登場」だけなので、種別の指定が無くてもデュアルは候補にしない
+            // summon_appear は「登場」だけなので、種別の指定が無くてもデュアルとオプションは候補にしない
+            // （オプションは「使用」するカードで登場できない。ルーチェモン EX14-020「『ルーチェモン』の記述があるカード1枚を…登場できる」で
+            //  堕ちたる天使の福音 BT18-100 等が候補に出ていた。進化元からの登場〈_esKindOk〉と同じ決め方）
             if ((_ft.length > 0 || step.action === 'summon_appear') && !_ft.includes('オプション')) {
-              _handCands = _handCands.filter(c => String(c.type || '') !== 'デュアル');
-              _trashCands = _trashCands.filter(c => String(c.type || '') !== 'デュアル');
+              const _appearOk = (c) => { const t = String(c.type || ''); return t !== 'デュアル' && !(t === 'オプション' && step.action === 'summon_appear'); };
+              _handCands = _handCands.filter(_appearOk);
+              _trashCands = _trashCands.filter(_appearOk);
             }
           }
           // from_filter.cost_sum_le（「登場コスト合計Nまで」メルヴァモン BT26-081）: 合計コストの予算。

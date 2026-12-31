@@ -1933,7 +1933,9 @@ function onRemoteCommand(cmd) {
         return [];
       };
 
-      if (st.battleArea) {
+      // 場が空（最後の1体が離れた）のときは、Firebase に保存されず battleArea ごと届かないので、無ければ空として扱う
+      // （以前は前の状態のまま残し、自分の効果で最後のデジモンをデッキの下に戻しても、相手の画面に残り続けていた）
+      {
         const newArea = toArray(st.battleArea).map(restoreCard);
         for (let i = 0; i < newArea.length; i++) {
           // 最近消滅したスロットにカードが復活するのを防止
@@ -1956,7 +1958,9 @@ function onRemoteCommand(cmd) {
       if (st.tamerArea) bs.ai.tamerArea = toArray(st.tamerArea).map(restoreCard);
       // テイマーエリアが空になった（最後のテイマー/置かれたオプションが破棄された。トレーマニュアル BT26-099 の【ディレイ】等）
       else if (st.tamerCount === 0) bs.ai.tamerArea = [];
-      bs.ai.ikusei = st.ikusei ? restoreCard(st.ikusei) : bs.ai.ikusei;
+      // 育成エリアも、空（null）は届かないので、無ければ空にする（以前は前のカードを残していて、ルーチェモン：ラルバ EX14-065 を効果で
+      // バトルエリアに移動しても、相手の画面では育成エリアにも残っていた。育成フェイズの移動は breed_move で消していた）
+      bs.ai.ikusei = restoreCard(st.ikusei);
       if (st.deckCount !== undefined) adjustArr(bs.ai.deck, st.deckCount);
       if (st.handCount !== undefined) adjustArr(bs.ai.hand, st.handCount);
       bs.ai._handBlast = !!st.handBlast;

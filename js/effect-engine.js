@@ -2428,7 +2428,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
     const _go = (own) => runOneAction(Object.assign({}, action, { _stepTarget: own ? 'own_security:1' : 'opponent:1' }), defaultTarget, ctx, callback);
     if (_ps !== _os) { _go(_ps > _os); return; }
     if (_ps > 0 && ctx.side === 'player' && !autoSelect) {
-      showAltActionChoice(['自分のセキュリティ', '相手のセキュリティ'], (ci) => _go(ci !== 1), '🛡 セキュリティの枚数が同じです。どちらのセキュリティを破棄しますか？');
+      _askWhichSecurity(_go);
       return;
     }
     _go(true); return;
@@ -7178,17 +7178,21 @@ function _boardInPlacePick(candidates, opts) {
   if (typeof window._landscapeHandOpen === 'function' && Array.isArray(candidates) && candidates.length > 0) { try { window._landscapeHandOpen(candidates.some(c => c && (b.player.hand || []).includes(c))); } catch (_) {} }
   if (!Array.isArray(candidates) || candidates.length === 0) return false;
   const P = b.player;
-  const zoneOf = (c) => (P.hand || []).includes(c) ? 'hand' : (P.battleArea || []).includes(c) ? 'battle' : (P.tamerArea || []).includes(c) ? 'tamer' : null;
+  const zoneOf = (c) => (P.hand || []).includes(c) ? 'hand' : (P.battleArea || []).includes(c) ? 'battle' : (P.tamerArea || []).includes(c) ? 'tamer' : (P.ikusei && P.ikusei === c) ? 'nursery' : null;
   if (!candidates.every(c => c && zoneOf(c))) return false;
+  // 「エリアの自分のデジモン」（育成エリアも含む）: 育成エリアのデジモンもその場で光らせて選ぶ（或馬読尊 EX11-067。12/31 ユーザー指定）
+  const ikuEl = document.getElementById('pl-iku-slot');
+  const useIku = candidates.some(c => zoneOf(c) === 'nursery');
+  if (useIku && (!ikuEl || !ikuEl.offsetParent)) return false;
   const handHost = hw.closest('.scroll-wrap') || hw;
   if (!hw.offsetParent || !bRowEl.offsetParent) return false;
 
   if (!document.getElementById('_board-pick-style')) {
     const st = document.createElement('style');
     st.id = '_board-pick-style';
-    st.textContent = '#hand-wrap .h-card.hp-cand,#pl-battle-row .b-slot.hp-cand,#pl-tamer-row .tamer-slot.hp-cand{outline:2px solid #ffcc00;outline-offset:-2px;animation:bpPulse 0.9s ease-in-out infinite alternate;}'
+    st.textContent = '#hand-wrap .h-card.hp-cand,#pl-battle-row .b-slot.hp-cand,#pl-iku-slot.hp-cand,#pl-tamer-row .tamer-slot.hp-cand{outline:2px solid #ffcc00;outline-offset:-2px;animation:bpPulse 0.9s ease-in-out infinite alternate;}'
       + '#hand-wrap .h-card.hp-dim,#pl-battle-row .b-slot.hp-dim,#pl-tamer-row .tamer-slot.hp-dim{opacity:0.3;filter:grayscale(0.7);cursor:not-allowed;}'
-      + '#hand-wrap .h-card.hp-on,#pl-battle-row .b-slot.hp-on,#pl-tamer-row .tamer-slot.hp-on{outline:2px solid #00ff88;outline-offset:-2px;box-shadow:0 0 16px #00ff88 !important;animation:none;}'
+      + '#hand-wrap .h-card.hp-on,#pl-battle-row .b-slot.hp-on,#pl-iku-slot.hp-on,#pl-tamer-row .tamer-slot.hp-on{outline:2px solid #00ff88;outline-offset:-2px;box-shadow:0 0 16px #00ff88 !important;animation:none;}'
       + '@keyframes bpPulse{from{box-shadow:0 0 4px #ffcc0088;}to{box-shadow:0 0 14px #ffcc00;}}';
     document.head.appendChild(st);
   }
@@ -7229,7 +7233,7 @@ function _boardInPlacePick(candidates, opts) {
   btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
   const arrow = document.createElement('div');
   arrow.style.cssText = 'color:#ffcc00;font-size:12px;margin-top:4px;';
-  arrow.textContent = zg.length > 0 ? '▼ 光っている手札・場のカード、または場所（' + zg.map(z => z.label).join('・') + '）をタップして選んでください ▼'
+  arrow.textContent = opts.arrowText ? opts.arrowText : zg.length > 0 ? '▼ 光っている手札・場のカード、または場所（' + zg.map(z => z.label).join('・') + '）をタップして選んでください ▼'
     : '▼ 光っている手札・場のカードをタップして選んでください ▼';
   panel.append(tEl, sEl, btnRow, arrow);
   document.body.appendChild(panel);
@@ -7239,6 +7243,7 @@ function _boardInPlacePick(candidates, opts) {
   const tamerEls = () => (tRowEl ? Array.from(tRowEl.querySelectorAll('.tamer-slot')) : []);
   // 要素 → カード（テイマーの枠は空き（null）を描画しないので詰めた並び）
   const cardOfEl = (el) => {
+    if (useIku && el === ikuEl) return P.ikusei || null;
     let i = handEls().indexOf(el); if (i >= 0) return P.hand[i];
     i = battleEls().indexOf(el); if (i >= 0) return P.battleArea[i] || null;
     i = tamerEls().indexOf(el); if (i >= 0) return (P.tamerArea || []).filter(Boolean)[i] || null;
@@ -7252,7 +7257,7 @@ function _boardInPlacePick(candidates, opts) {
       if (!c || !candSet.has(c)) el.classList.add('hp-dim');
       else el.classList.add(picked.includes(c) ? 'hp-on' : 'hp-cand');
     };
-    handEls().forEach(mark); battleEls().forEach(mark); if (useTamer) tamerEls().forEach(mark);
+    handEls().forEach(mark); battleEls().forEach(mark); if (useTamer) tamerEls().forEach(mark); if (useIku) mark(ikuEl);
     tEl.innerText = opts.title || '🎯 カードを選んでください';
     sEl.innerText = (want > 1 || opts.upTo) ? ('選択中 ' + (picked.length + extra) + '/' + want + '枚' + (opts.upTo ? '（' + want + '枚まで）' : '')
       + (extra > 0 ? '（一覧から' + extra + '枚）' : '')) : '';
@@ -7261,7 +7266,7 @@ function _boardInPlacePick(candidates, opts) {
   const layout = () => {
     if (done) return;
     const W = window.innerWidth, H = window.innerHeight;
-    const holes = [handHost, bRowEl].concat(useTamer ? [tRowEl] : [], zg.map(z => z.el)).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+    const holes = [handHost, bRowEl].concat(useTamer ? [tRowEl] : [], useIku ? [ikuEl] : [], zg.map(z => z.el)).map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
     ov.style.clipPath = _holesClipPath(W, H, holes.map(r => ({ left: r.left - 4, top: r.top - 4, right: r.right + 4, bottom: r.bottom + 4 })));
   };
   const targetEl = (e) => {
@@ -7270,11 +7275,12 @@ function _boardInPlacePick(candidates, opts) {
     const h = t.closest('.h-card'); if (h && hw.contains(h)) return h;
     const s = t.closest('.b-slot'); if (s && bRowEl.contains(s)) return s;
     const ts = useTamer ? t.closest('.tamer-slot') : null; if (ts && tRowEl.contains(ts)) return ts;
+    if (useIku && ikuEl.contains(t)) return ikuEl;
     return null;
   };
   const inRegion = (e) => {
     const t = e.target;
-    return !!t && (hw.contains(t) || bRowEl.contains(t) || (useTamer && tRowEl.contains(t)));
+    return !!t && (hw.contains(t) || bRowEl.contains(t) || (useTamer && tRowEl.contains(t)) || (useIku && ikuEl.contains(t)));
   };
   const onClick = (e) => {
     const _z = !done && zoneAt(e.target);
@@ -7300,7 +7306,7 @@ function _boardInPlacePick(candidates, opts) {
   document.addEventListener('mousedown', block, true);
   document.addEventListener('touchstart', block, true);
   const mo = new MutationObserver(() => { paint(); layout(); });
-  [hw, bRowEl].concat(useTamer ? [tRowEl] : []).forEach(el => mo.observe(el, { childList: true }));
+  [hw, bRowEl].concat(useTamer ? [tRowEl] : [], useIku ? [ikuEl] : []).forEach(el => mo.observe(el, { childList: true }));
   // 手札を広げる・しまう（battle-screen の hand-open）と場所が変わるので、穴も合わせ直す
   { const _sc = document.getElementById('battle-screen'); if (_sc) mo.observe(_sc, { attributes: true, attributeFilter: ['class'] }); }
   const onResize = () => { layout(); paint(); };
@@ -7321,7 +7327,7 @@ function _boardInPlacePick(candidates, opts) {
     window.removeEventListener('resize', onResize);
     window.removeEventListener('scroll', onResize, true);
     [ov, panel].forEach(o => { if (o.parentNode) o.parentNode.removeChild(o); });
-    handEls().concat(battleEls(), tamerEls()).forEach(el => el.classList.remove('hp-cand', 'hp-dim', 'hp-on'));
+    handEls().concat(battleEls(), tamerEls(), useIku ? [ikuEl] : []).forEach(el => el.classList.remove('hp-cand', 'hp-dim', 'hp-on'));
     zg.forEach(z => z.el.classList.remove('zp-cand'));
     if (_bdWas && _bd) _bd.style.display = 'block';
     if (_online) {
@@ -7533,9 +7539,22 @@ function _pickZonesFor(candidates) {
   if (!zones.every(z => vis(z.el))) return null;
   return zones;
 }
-function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts) {
-  const glow = () => {
+// 盤面の場所（トラッシュ・バトルエリア・育成エリア・セキュリティ・手札など）を光らせて、押した場所を選ばせる共通の部品。
+// spec: { title, sub, areas:[{ el, … }], buttons:[{ label, bg?, fn }], holdRemote（選んでいる間、相手画面のポップアップを閉じない）, guardMs }
+// onPick(押した area)
+function _areaGlow(spec, onPick) {
     let done = false;
+    const areas = spec.areas;
+    const shownAt = Date.now();
+    // バトル演出の黒背景・相手の画面から届いた「相手が効果を確認中…」の全面の表示は、選んでいる間だけ隠す（手札を選ぶ画面と同じ）
+    const _bd = document.getElementById('_combat-backdrop');
+    const _bdWas = !!(_bd && _bd.style.display !== 'none');
+    if (_bdWas) _bd.style.display = 'none';
+    const _waitOvs = Array.from(document.body.children).filter(el => el && el.style && el.style.display !== 'none'
+      && (el.id === '_remote-effect-announce' || el.id === '_reaction-delegate-wait-overlay'
+        || (el.style.position === 'fixed' && (parseInt(el.style.zIndex, 10) || 0) < 62000 && /相手が効果を(確認|処理)中/.test(el.textContent || ''))));
+    const _waitPrev = _waitOvs.map(el => el.style.display || '');
+    _waitOvs.forEach(el => { el.style.display = 'none'; });
     if (!document.getElementById('_zone-pick-style')) {
       const st = document.createElement('style');
       st.id = '_zone-pick-style';
@@ -7550,24 +7569,31 @@ function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts
     panel.style.cssText = 'position:fixed;left:50%;top:6%;transform:translateX(-50%);z-index:62001;width:max-content;max-width:94vw;box-sizing:border-box;background:rgba(0,15,25,0.95);border:1px solid #ffcc00aa;border-radius:10px;padding:8px 12px;text-align:center;box-shadow:0 0 18px #ffcc0055;';
     const tEl = document.createElement('div');
     tEl.style.cssText = 'color:#ffcc00;font-size:13px;font-weight:bold;text-shadow:0 0 6px #ffcc00;';
-    tEl.innerText = title || '🎯 カードを選んでください';
+    tEl.innerText = spec.title || '🎯 カードを選んでください';
     const sEl = document.createElement('div');
-    sEl.style.cssText = 'color:#ddd;font-size:11px;margin-top:3px;';
-    sEl.innerText = '▼ 光っている場所（' + zones.map(z => z.label + ' ' + z.cands.length + '枚').join('・') + '）をタップして選んでください ▼'
-      + ((want > 1 || upTo) ? '\n選択中 ' + picked.length + '/' + want + '枚' + (upTo ? '（' + want + '枚まで）' : '') : '');
+    sEl.style.cssText = 'color:#ddd;font-size:11px;margin-top:3px;white-space:pre-line;';
+    sEl.innerText = spec.sub || '';
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px;';
     panel.append(tEl, sEl, btnRow);
     document.body.appendChild(panel);
-    const els = zones.map(z => z.el);
+    const els = areas.map(z => z.el);
     els.forEach(el => el.classList.add('zp-cand'));
     const layout = () => {
       if (done) return;
       const W = window.innerWidth, H = window.innerHeight;
       ov.style.clipPath = _holesClipPath(W, H, els.map(el => el.getBoundingClientRect()).filter(r => r.width > 0).map(r => ({ left: r.left - 5, top: r.top - 5, right: r.right + 5, bottom: r.bottom + 5 })));
     };
-    const zoneOfTarget = (t) => zones.find(z => z.el && t && z.el.contains(t));
-    const _online = !!(window._isOnlineMode && window._isOnlineMode());
+    // 押した場所。上に別の表示が重なっていて要素を直接押せないときは、押した位置で判定する（選べずに止まらないように）
+    const zoneOfTarget = (e) => {
+      const t = e.target;
+      if (t && panel.contains(t)) return null;
+      const hit = areas.find(z => z.el && t && z.el.contains(t));
+      if (hit) return hit;
+      const p = (e.touches && e.touches[0]) || e;
+      return areas.find(z => { const r = z.el.getBoundingClientRect(); return r.width > 0 && p.clientX >= r.left && p.clientX <= r.right && p.clientY >= r.top && p.clientY <= r.bottom; }) || null;
+    };
+    const _online = !!(spec.holdRemote && window._isOnlineMode && window._isOnlineMode());
     if (_online) window._skipFxEffectClose = true;
     _effectUiOpen++;
     const finish = () => {
@@ -7581,16 +7607,20 @@ function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts
       window.removeEventListener('scroll', layout, true);
       [ov, panel].forEach(o => { if (o.parentNode) o.parentNode.removeChild(o); });
       els.forEach(el => el && el.classList.remove('zp-cand'));
+      if (_bdWas && _bd) _bd.style.display = 'block';
+      _waitOvs.forEach((el, i) => { if (el.parentNode) el.style.display = _waitPrev[i]; });
       if (_online) window._skipFxEffectClose = false;
     };
     const onClick = (e) => {
-      const z = !done && zoneOfTarget(e.target);
+      const z = !done && zoneOfTarget(e);
       if (!z) return;
       e.stopPropagation(); e.preventDefault();
+      // 前の画面のボタンを押した指・クリックの続きで、出たばかりの場所を選んだことにしない
+      if (spec.guardMs && Date.now() - shownAt < spec.guardMs) return;
       finish();
-      openList(z);
+      onPick(z);
     };
-    const block = (e) => { if (!done && zoneOfTarget(e.target)) e.stopPropagation(); };
+    const block = (e) => { if (!done && zoneOfTarget(e)) e.stopPropagation(); };
     document.addEventListener('click', onClick, true);
     document.addEventListener('mousedown', block, true);
     document.addEventListener('touchstart', block, true);
@@ -7603,13 +7633,56 @@ function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts
       bt.onclick = () => { finish(); fn(); };
       btnRow.appendChild(bt);
     };
-    if (upTo && picked.length > 0) mkBtn('✅ 選んだカードで決定', '#00aa66', () => callback(picked.slice()));
-    if (picked.length > 0) mkBtn('↺ 選び直す', '#224466', () => { picked.length = 0; glow(); });
-    if (opts.onBack) mkBtn('↩ 戻る', '#224466', () => opts.onBack());
-    if (optional) mkBtn(opts.skipLabel || '⏭ 使わない', '#555', () => callback([]));
-    (Array.isArray(opts.extraButtons) ? opts.extraButtons : []).forEach((x) => { if (x && x.label && typeof x.fn === 'function') mkBtn(x.label, x.bg || '#224466', () => x.fn()); });
+    (Array.isArray(spec.buttons) ? spec.buttons : []).forEach((x) => { if (x && x.label && typeof x.fn === 'function') mkBtn(x.label, x.bg || '#224466', x.fn); });
     if (!btnRow.children.length) btnRow.style.display = 'none';
     layout();
+}
+// 効果で「どの場所にするか」を選ぶ（登場させるエリア・どちらのセキュリティか・手札かセキュリティか 等）: ボタンではなく、
+// 盤面のその場所を光らせて選ぶ（12/31 ユーザー指定）。areas: [{ label, el }]、cb(選んだ番号)。
+// 場所が見えない（VS画面の途中・チュートリアル・バトル画面の外）ときは false（呼び出し側はボタンで選ぶ）
+function _areaInPlacePick(areas, title, cb, opts) {
+  opts = opts || {};
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  if (window._tutorialRunner && window._tutorialRunner.active) return false;
+  if (_vsScreenHides()) return false;
+  const sc = document.getElementById('battle-screen');
+  if (!sc || !sc.getClientRects().length) return false;
+  // PC・スマホ横向き: 広げた手札が場所に重なるので、しまってから光らせる
+  if (typeof window._landscapeHandOpen === 'function') { try { window._landscapeHandOpen(false); } catch (_) {} }
+  const vis = (el) => { if (!el || !el.getClientRects().length) return false; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth; };
+  if (!areas.every(a => a && vis(a.el))) return false;
+  _areaGlow({
+    title, areas, guardMs: 300, buttons: opts.buttons,
+    sub: '▼ 光っている場所（' + areas.map(a => a.label).join('・') + '）をタップして選んでください ▼' + (opts.note ? '\n' + opts.note : ''),
+  }, (a) => cb(areas.indexOf(a)));
+  return true;
+}
+// 場所の要素。battle=自分のバトルエリア / nursery=自分の育成エリア / hand=自分の手札 / security・oppSecurity=自分・相手のセキュリティ
+function _boardAreaEl(key) {
+  if (typeof document === 'undefined') return null;
+  const wrapOf = (id) => { const e = document.getElementById(id); return e ? (e.closest('.scroll-wrap') || e) : null; };
+  return key === 'battle' ? wrapOf('pl-battle-row') : key === 'hand' ? wrapOf('hand-wrap')
+    : document.getElementById(key === 'nursery' ? 'pl-iku-slot' : key === 'security' ? 'pl-sec-area' : 'ai-sec-area');
+}
+// 「最もセキュリティ枚数が多いプレイヤー」が同数のとき、どちらのセキュリティかを選ぶ。cb(true=自分)
+function _askWhichSecurity(cb) {
+  const title = '🛡 セキュリティの枚数が同じです。どちらのセキュリティを破棄しますか？';
+  if (_areaInPlacePick([{ label: '自分のセキュリティ', el: _boardAreaEl('security') }, { label: '相手のセキュリティ', el: _boardAreaEl('oppSecurity') }], title, (k) => cb(k !== 1))) return;
+  showAltActionChoice(['自分のセキュリティ', '相手のセキュリティ'], (ci) => cb(ci !== 1), title);
+}
+function _zoneGlowRun(zones, want, upTo, picked, optional, title, callback, opts) {
+  const glow = () => {
+    const buttons = [];
+    if (upTo && picked.length > 0) buttons.push({ label: '✅ 選んだカードで決定', bg: '#00aa66', fn: () => callback(picked.slice()) });
+    if (picked.length > 0) buttons.push({ label: '↺ 選び直す', fn: () => { picked.length = 0; glow(); } });
+    if (opts.onBack) buttons.push({ label: '↩ 戻る', fn: () => opts.onBack() });
+    if (optional) buttons.push({ label: opts.skipLabel || '⏭ 使わない', bg: '#555', fn: () => callback([]) });
+    (Array.isArray(opts.extraButtons) ? opts.extraButtons : []).forEach((x) => { if (x && x.label && typeof x.fn === 'function') buttons.push({ label: x.label, bg: x.bg, fn: () => x.fn() }); });
+    _areaGlow({
+      title, areas: zones, buttons, holdRemote: true,
+      sub: '▼ 光っている場所（' + zones.map(z => z.label + ' ' + z.cands.length + '枚').join('・') + '）をタップして選んでください ▼'
+        + ((want > 1 || upTo) ? '\n選択中 ' + picked.length + '/' + want + '枚' + (upTo ? '（' + want + '枚まで）' : '') : ''),
+    }, (z) => openList(z));
   };
   const openList = (z) => {
     const avail = z.cands.filter(c => !picked.includes(c));
@@ -19010,11 +19083,26 @@ function _handSecuritySplits(n, hand, sec) {
   for (let h = Math.min(total, hand); h >= Math.max(0, total - sec); h--) out.push(h);
   return { total, list: out };
 }
-function _askHandSecuritySplit(n, hand, sec, title, cb) {
+// mine: 破棄するのがこの画面の持ち主（自分）の手札・セキュリティか。自分のものなら、手札とセキュリティを光らせて1枚ずつ場所を選ぶ
+// （12/31 ユーザー指定。相手の手札は盤面に無いので、相手の分を選ぶときはボタン）
+function _askHandSecuritySplit(n, hand, sec, title, cb, mine) {
   const { total, list } = _handSecuritySplits(n, hand, sec);
   if (list.length <= 1) { cb(list.length ? list[0] : 0); return; }
-  showAltActionChoice(list.map((h) => (h === total ? '🃏 手札から' + h + '枚' : h === 0 ? '🛡 セキュリティの上から' + total + '枚'
+  let _h = 0, _s = 0;
+  const _next = () => {
+    const left = total - _h - _s;
+    if (left <= 0) { cb(_h); return; }
+    // 片方がもう残っていなければ、残りは全てもう片方から
+    if (hand - _h <= 0 || sec - _s <= 0) { cb(hand - _h > 0 ? _h + left : _h); return; }
+    const ok = _areaInPlacePick([{ label: '手札', el: _boardAreaEl('hand') }, { label: 'セキュリティの上', el: _boardAreaEl('security') }],
+      title + (total > 1 ? '（' + (_h + _s + 1) + '/' + total + '枚目）' : ''), (k) => { if (k === 1) _s++; else _h++; _next(); },
+      { note: total > 1 ? '選択中: 手札' + _h + '枚・セキュリティ' + _s + '枚' : '',
+        buttons: _h + _s > 0 ? [{ label: '↺ 選び直す', fn: () => { _h = 0; _s = 0; _next(); } }] : null });
+    if (!ok) _byButtons();
+  };
+  const _byButtons = () => showAltActionChoice(list.map((h) => (h === total ? '🃏 手札から' + h + '枚' : h === 0 ? '🛡 セキュリティの上から' + total + '枚'
     : '🃏 手札から' + h + '枚 ＋ 🛡 セキュリティの上から' + (total - h) + '枚')), (k) => cb(list[k]), title);
+  if (mine) _next(); else _byButtons();
 }
 // セキュリティを何枚破棄するか（1〜max枚）を選ぶ。cb(枚数)
 function _askSecurityDiscardCount(max, cb) { _askDiscardCount('🛡 セキュリティを何枚破棄しますか？（' + max + '枚まで）', max, cb); }
@@ -19084,13 +19172,14 @@ export function runDelegatedHandDiscard(req, bs, ctxBase, done) {
     // 2枚以上は、手札とセキュリティを混ぜて選べる（ルーチェモン：サタンモード EX14-062）
     if (n >= 2) {
       _askHandSecuritySplit(n, bs.player.hand.length, bs.player.security.length, '🗑 相手の効果' + (r.cardName ? '「' + r.cardName + '」' : '') + ': どこから' + n + '枚破棄しますか？',
-        (h) => finish({ count: 0, names: [], zone: 'split', handN: h }));
+        (h) => finish({ count: 0, names: [], zone: 'split', handN: h }), true);
       return;
     }
     if (bs.player.hand.length === 0) { finish({ count: 0, names: [], zone: 'security' }); return; }
     if (bs.player.security.length === 0) { finish({ count: 0, names: [], zone: 'hand' }); return; }
-    showAltActionChoice(['🃏 手札から' + n + '枚破棄', '🛡 セキュリティの上から' + n + '枚破棄'], (k) => finish({ count: 0, names: [], zone: k === 0 ? 'hand' : 'security' }),
-      '🗑 相手の効果' + (r.cardName ? '「' + r.cardName + '」' : '') + ': 手札とセキュリティ、どちらから破棄しますか？');
+    _askHandSecuritySplit(1, bs.player.hand.length, bs.player.security.length,
+      '🗑 相手の効果' + (r.cardName ? '「' + r.cardName + '」' : '') + ': 手札とセキュリティ、どちらから' + n + '枚破棄しますか？',
+      (h) => finish({ count: 0, names: [], zone: h > 0 ? 'hand' : 'security' }), true);
     return;
   }
   if (r.mode === 'return_deck_blind') {
@@ -20991,6 +21080,12 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
       const f = _withImpliedTargetType(c, _srcCardFilterOf(c) || {});
       const gate = _stepHasCondGate(c);
       const pool = [...(zs.includes('hand') ? (me.hand || []) : []), ...(zs.includes('trash') ? (me.trash || []) : [])];
+      // 「トラッシュかこのデジモンの進化元から〜を登場させることで」（ルーチェモン：サタンモード EX14-062）: 進化元のカードでも払える
+      // （以前はトラッシュだけを見ていて、進化元にしか候補が無いと発動の確認も出なかった。12/31）
+      if (zs.includes('evo_source')) {
+        if (c.evo_source_owner !== 'self') return false; // 他のデジモンの進化元も候補になる指定は、実行時の判定に任せる
+        pool.push(...((carrier && carrier.stack) || []));
+      }
       return !pool.some(x => x && cardMatchesFilter(x, f, bs, side, carrier) && (!gate || _evalStepConditionGate(c, x, bs, side)));
     }
     // 「自分のセキュリティを上からN枚破棄することで」等: セキュリティがN枚に足りなければ払えない（確認も出さない）。
@@ -22460,6 +22555,9 @@ function _summonCardFromEffect(c, ctx, opts, done) {
     const _brOn = opts.includeBreed !== undefined ? !!opts.includeBreed
       : !!(_brStep && /^summon/.test(String(_brStep.action || '')) && Array.isArray(_brStep.options) && _brStep.options.includes('include_breed'));
     if (_brOn && ctx.side === 'player') {
+      const _brTitle = '🌟 「' + c.name + '」を登場させる場所を選んでください';
+      if (_areaInPlacePick([{ label: 'バトルエリア', el: _boardAreaEl('battle') }, { label: '育成エリア', el: _boardAreaEl('nursery') }], _brTitle,
+        (k) => _summonCardFromEffect(c, ctx, Object.assign({}, opts, { toBreed: k === 1 }), done))) return;
       showEffectChoicePanels(['バトルエリアに登場', '育成エリアに登場'], (ci) => {
         _summonCardFromEffect(c, ctx, Object.assign({}, opts, { toBreed: ci === 1 }), done);
       }, '🌟 「' + c.name + '」を登場させるエリアを選んでください', c);
@@ -24466,7 +24564,7 @@ function executeRecipeStep(step, ctx, store, callback) {
             _esCands.push(c); _esZoneOf.set(c, z);
           });
         });
-        if (_esCands.length === 0) { ctx.addLog && ctx.addLog('💨 登場できるカードがありません'); callback(); break; }
+        if (_esCands.length === 0) { ctx.addLog && ctx.addLog('💨 登場できるカードがありません'); callback(_COST_STEP_SET.has(step) ? false : undefined); break; }
         // 【パーティション】（partition_groups。カオスモン P-221）: 指定のカードが進化元に1枚ずつあるときだけ、
         // それぞれ1枚ずつ（同じカードを2つの指定に使わない）コストを支払わずに登場させる。一部だけは登場させない（16-29-4）
         if (Array.isArray(step.partition_groups) && step.partition_groups.length > 0) {
@@ -25029,9 +25127,21 @@ function executeRecipeStep(step, ctx, store, callback) {
       const _evoCostFor = (c, slot) => step.cost_free ? 0
         : !isNaN(_evoFixed) ? Math.max(0, _evoFixed)
         : Math.max(0, _effectEvolveBaseCost(c, _evoBaseAt(slot), ctx.bs, ctx.side) + (parseInt(step.value, 10) || 0));
-      // 進化させるデジモンを選ぶ。育成エリアのデジモン（-1）が候補に入っているときは、場所と名前のボタンで選ぶ
-      // （場の上で直接選ぶ画面はバトルエリアだけを扱うため）。cb(null) は戻る/使わない
-      const _evoChooseBase = (bases, label, cb, cancelLabel) => {
+      // 進化させるデジモンを選ぶ: 盤面のデジモン（育成エリアのデジモン＝-1 も）を光らせてその場で選ぶ（12/31 ユーザー指定。以前は育成エリアの
+      // デジモンが候補に入ると「バトルエリアの〜／育成エリアの〜」のボタンだった）。cb(null) は戻る/使わない。盤面が見えないときは従来の選び方
+      const _evoChooseBase = (bases, label, cb, cancelLabel, title) => {
+        const _bcs = bases.map(_evoBaseAt);
+        const _bTut = typeof window !== 'undefined' && window._tutorialRunner && window._tutorialRunner.active;
+        const _bBack = cancelLabel === '↩ 戻る';
+        // オンライン: 選んでいる間、相手の画面に「相手が対象を選択中...」を出す（盤面で対象を選ぶときと同じ）
+        const _bSend = (type, more) => { if (window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) { try { window._onlineSendCommand(Object.assign({ type }, more || {})); } catch (_) {} } };
+        const _cb0 = cb;
+        const _bEnd = (v) => { _bSend('fx_targetSelectEnd'); _cb0(v); };
+        if (ctx.side === 'player' && !_bTut && _bcs.every(Boolean) && _boardInPlacePick(_bcs, {
+          title: title || ('⬆ 進化させるデジモンを選んでください' + label), wantCount: 1, arrowText: '▼ 光っているデジモンをタップして選んでください ▼',
+          onBack: _bBack ? () => _bEnd(null) : null, optional: !!cancelLabel && !_bBack, skipLabel: cancelLabel || undefined, onSkip: () => _bEnd(null),
+          onPicked: (p) => _bEnd(bases[_bcs.indexOf(p[0])]),
+        })) { _bSend('fx_targetSelectStart', { label: '（進化させるデジモン）' }); return; }
         if (!bases.includes(-1)) {
           showTargetSelection(ctx.side === 'player' ? 'pl' : 'ai', bases, null, '#00fbff', (idx) => cb(idx === undefined ? null : idx), label);
           return;
@@ -25101,24 +25211,35 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 手札からの進化（プレイヤー）: 先に手札の上で進化先を選ぶ。進化させたいデジモンの上へドラッグして離しても進化できる
       // （ドラッグ中は、そのカードが進化できるデジモンだけ光る）。タップで選んだときは、進化できるデジモンが
       // 2体以上なら続けてどのデジモンを進化させるか選ぶ
+      const _basesFor = (c) => _evoBaseIdxs.filter(i => _evoOk(c, i));
+      const _evoAfterCard = (c, again) => {
+        const bases = _basesFor(c);
+        if (bases.length === 1) { _doEvolveWith(c, bases[0]); return; }
+        _evoChooseBase(bases, '（「' + c.name + '」に進化させるデジモン）', (idx) => {
+          if (idx === null || idx === undefined) { again(); return; }
+          _doEvolveWith(c, idx);
+        }, '↩ 戻る', '⬆ 「' + c.name + '」に進化させるデジモンを選んでください');
+      };
       if (effectiveSide !== 'ai' && step.evolve_into !== 'self_card' && _evoCands.every(c => player.hand.includes(c))) {
-        const _basesFor = (c) => _evoBaseIdxs.filter(i => _evoOk(c, i));
         const _handEvo = () => _handInPlacePick(_evoCands, {
           title: '⬆ 進化させるカードを選んでください', wantCount: 1,
           optional: _evoOptional || _evoIsCost, onSkip: () => _doEvolveWith(null),
           drag: { mode: 'evolve', slots: (c) => _basesFor(c).filter(i => i >= 0) },
           onDropped: (c, slot) => _doEvolveWith(c, slot),
-          onPicked: (p) => {
-            const c = p[0];
-            const bases = _basesFor(c);
-            if (bases.length === 1) { _doEvolveWith(c, bases[0]); return; }
-            _evoChooseBase(bases, '（「' + c.name + '」に進化させるデジモン）', (idx) => {
-              if (idx === null || idx === undefined) { _handEvo(); return; }
-              _doEvolveWith(c, idx);
-            }, '↩ 戻る');
-          },
+          onPicked: (p) => _evoAfterCard(p[0], _handEvo),
         });
         if (_handEvo()) break;
+      }
+      // 手札/トラッシュからの進化で、進化させるデジモンの候補が2体以上: 手札・トラッシュを見て進化先のカードを先に選び、続けて
+      // 進化させるデジモンを盤面で選ぶ（12/31 ユーザー指定。或馬読尊 EX11-067。以前は先にどのデジモンを進化させるかを選んでいた）
+      if (_evoBaseIdxs.length > 1 && effectiveSide !== 'ai' && step.evolve_into !== 'self_card') {
+        const _cardFirst = () => showTrashCardPicker(_evoCands, 1, _pickOptional(ctx, step, _evoOptional) || _evoIsCost, '⬆ 進化させるカードを選んでください', (picked) => {
+          const c = picked && picked[0];
+          if (!c) { _doEvolveWith(null); return; }
+          _evoAfterCard(c, _cardFirst);
+        }, _evoCands);
+        _cardFirst();
+        break;
       }
       // 進化元を選ぶ（候補1体・CPU・対象確定済みなら自動）
       if (_evoBaseIdxs.length === 1 || effectiveSide === 'ai') {
@@ -29912,11 +30033,11 @@ function executeRecipeStep(step, ctx, store, callback) {
       // （ムラサメモン＆豪ノ斬・叢時雨 BT26-031。以前は同数だと必ず自分のセキュリティだった）。CPU は自分のセキュリティ
       if (_stsTgtStr.startsWith('most_security_player') && player.security.length === opponent.security.length
           && player.security.length > 0 && ctx.side === 'player') {
-        showAltActionChoice(['自分のセキュリティ', '相手のセキュリティ'], (ci) => {
-          const st2 = Object.assign({}, step, { target: ci === 1 ? 'opponent:1' : 'own:1' });
+        _askWhichSecurity((own) => {
+          const st2 = Object.assign({}, step, { target: own ? 'own:1' : 'opponent:1' });
           if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(st2);
           executeRecipeStep(st2, ctx, store, callback);
-        }, '🛡 セキュリティの枚数が同じです。どちらのセキュリティを破棄しますか？');
+        });
         break;
       }
       const owner = _stsTgtStr.startsWith('most_security_player')
@@ -31250,7 +31371,7 @@ function executeRecipeStep(step, ctx, store, callback) {
               }
             }
             const _hoAsk2 = () => _askHandSecuritySplit(_hoN, _hoHand, _hoSec, '🗑 ' + (_hoOwn ? '' : _hoChooserSide === 'player' && ctx.side === 'ai' ? '相手の効果' + (ctx.card ? '「' + ctx.card.name + '」' : '') + ': ' : '【相手の確認】')
-              + 'どこから' + _hoN + '枚破棄しますか？', _hoSplit);
+              + 'どこから' + _hoN + '枚破棄しますか？', _hoSplit, _hoOwnerSide === 'player');
             if (ctx.side === 'ai') _cpuAfterFx(_hoAsk2); else _hoAsk2();
             break;
           }
@@ -31269,8 +31390,10 @@ function executeRecipeStep(step, ctx, store, callback) {
             _hoGo(_hoHand <= 1 && _hoSec >= 4 ? 'security' : 'hand');
             break;
           }
-          showAltActionChoice(['🃏 手札から' + _hoN + '枚破棄', '🛡 セキュリティの上から' + _hoN + '枚破棄'], (k) => _hoGo(k === 0 ? 'hand' : 'security'),
-            '🗑 ' + (_hoChooserSide === 'ai' ? '【相手の確認】' : _hoChooserSide === _hoOwnerSide && !_hoOwn ? '相手の効果' + (ctx.card ? '「' + ctx.card.name + '」' : '') + ': ' : '') + '手札とセキュリティ、どちらから破棄しますか？');
+          const _hoAsk1 = () => _askHandSecuritySplit(1, _hoHand, _hoSec,
+            '🗑 ' + (_hoChooserSide === 'ai' ? '【相手の確認】' : _hoChooserSide === _hoOwnerSide && !_hoOwn ? '相手の効果' + (ctx.card ? '「' + ctx.card.name + '」' : '') + ': ' : '') + '手札とセキュリティ、どちらから破棄しますか？',
+            (h) => _hoGo(h > 0 ? 'hand' : 'security'), _hoOwnerSide === 'player');
+          if (ctx.side === 'ai') _cpuAfterFx(_hoAsk1); else _hoAsk1();
           break;
         }
       }

@@ -29404,7 +29404,13 @@ function executeRecipeStep(step, ctx, store, callback) {
       // ある場合（ケルビモン BT26-078 の［トラッシュ］効果のコスト等）はそのゾーンから、テイマーエリア/
       // バトルエリアにある場合（御園公介 BT26-096「このテイマーをデッキの下に戻すことで」）は場から
       // 自分のデッキへ戻す（下のカード・進化元・リンクカードはトラッシュ。オンラインは state_sync で同期）
-      if ((step.target === 'self_card' || step.target === 'self') && !step.card && !step.from && ctx.card) {
+      // 「🎯 このカード」＋「どこから: トラッシュ」（［トラッシュ］の効果「このカードをデッキの下に戻すことで」パラダイスロスト EX10-071・
+      // BT12-110・BT19-094）も、その場所にあるこのカード自身。以前は「トラッシュから1枚選ぶ」になり、どのカードでも戻せてしまっていた。
+      // 取得元カードの条件（from_filter）があるものと、このカードがその場所に無いもの（場のカードの効果）は、従来どおり選ぶ
+      const _rsFromZ = Array.isArray(step.from) ? step.from : (step.from ? [step.from] : []);
+      const _rsIsSelf = _rsFromZ.length === 0
+        || (!step.from_filter && step.from_owner !== 'opponent' && _rsFromZ.some((z) => ['trash', 'hand', 'security'].includes(z) && (player[z] || []).includes(ctx.card)));
+      if ((step.target === 'self_card' || step.target === 'self') && !step.card && _rsIsSelf && ctx.card) {
         const _rsc = ctx.card;
         const _rsZone = player.trash.includes(_rsc) ? 'trash' : player.hand.includes(_rsc) ? 'hand'
           : (player.security || []).includes(_rsc) ? 'security'

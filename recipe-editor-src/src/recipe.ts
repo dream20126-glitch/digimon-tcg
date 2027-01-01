@@ -2385,7 +2385,7 @@ export function applyCardLevelSettings(recipe: Record<string, any>, settings: Ca
 // セキュリティ/デッキに置く（🎯置くカード＝手札・トラッシュのカード。LM-023「手札の〜をセキュリティの上に置ける」）も同じ扱い
 export const ZONE_SOURCE_ACTIONS = new Set(['return_hand', 'return_deck', 'discard', 'place_on_security_top', 'place_on_deck']);
 const ZONE_SOURCE_ZONES = new Set(['hand', 'trash', 'deck']);
-const ZONE_SOURCE_TARGET_BASES = new Set(['own_hand', 'opp_hand', 'opponent_hand', 'both_hand', 'own_trash', 'opp_trash', 'own_deck', 'opp_deck']);
+const ZONE_SOURCE_TARGET_BASES = new Set(['own_hand', 'opp_hand', 'opponent_hand', 'both_hand', 'own_trash', 'opp_trash', 'own_deck', 'opp_deck', 'opponent_deck']);
 // 選ぶカードの条件ではなく、位置・状態の指定なので「対象の条件」側に残すもの
 const ZONE_SOURCE_KEEP_IN_TARGET = new Set(['cond_target_stack', 'cond_target_evo_source', 'cond_self_rest', 'cond_self_active', 'cond_face_down', 'cond_face_up']);
 export function isZoneSourceEffect(action: string | undefined, target: string | undefined, fromZones: string[] | undefined, targetFilter?: ConditionPair[]): boolean {

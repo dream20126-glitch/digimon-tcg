@@ -4584,7 +4584,7 @@ const COST_DISCARD_ZONES = [
 // 場所ごとに選べる「誰の」（エンジンが扱えるものだけ）
 const COST_DISCARD_WHO_OF_ZONE: Record<string, string[]> = {
   hand: ['own', 'opp', 'both'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], stacked: ['self'],
-  battle_area: ['own', 'opp', 'both'], linked: ['self'], deck: ['own', 'both'], security: ['own', 'opp', 'both', 'most'],
+  battle_area: ['own', 'opp', 'both'], linked: ['self'], deck: ['own', 'opp', 'both'], security: ['own', 'opp', 'both', 'most'],
 };
 const COST_DISCARD_POS_ZONES = new Set(['evo_source', 'tamer', 'stacked', 'security']);
 const COST_DISCARD_FACE_ZONES = new Set(['evo_source', 'tamer']);
@@ -4675,7 +4675,7 @@ export function composeCostDiscard<T extends CostDiscardStepLike>(c: T, s: CostD
   const vOrT = (tgt: string) => (s.upTo ? { target: tgt + ':' + cnt } : { target: tgt, value: n });
   switch (s.zone) {
     case 'hand': return { ...base, action: 'discard', target: side(s.who) + '_hand:' + cnt };
-    case 'deck': return { ...base, action: 'discard', target: (s.who === 'both' ? 'both' : 'own') + '_deck:' + cnt };
+    case 'deck': return { ...base, action: 'discard', target: side(s.who) + '_deck:' + cnt };
     case 'battle_area': return { ...base, action: 'discard', fromZones: ['battle_area'], target: side(s.who) + '_option:' + cnt };
     case 'security': return { ...base, action: 'security_trash_' + pos, target: (s.who === 'most' ? 'most_security_player' : s.who === 'opp' ? 'opponent_security' : s.who === 'both' ? 'both_security' : 'own_security') + ':' + cnt };
     case 'evo_source': return { ...base, action: 'evo_discard_' + pos, ...vOrT(s.who === 'own' ? 'own' : s.who === 'opp' ? 'opponent' : 'self') };
@@ -4715,7 +4715,7 @@ function DiscardTypeRow({ types, onChange }: { types: string[]; onChange: (types
 function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: CostDiscardState; onChange: (s: CostDiscardState) => void; types?: string[]; onTypesChange?: (t: string[]) => void }) {
   const whoAllowed = COST_DISCARD_WHO_OF_ZONE[state.zone] || [];
   // 自分・相手・お互いを選べる場所は、効果の「破棄」と同じく〔自分〕〔相手〕を両方押してお互いにする
-  // （「お互いのセキュリティを上から1枚破棄することで」BT19-043。12/28 ユーザー要望）。デッキは相手だけを選べないので〔お互い〕のまま
+  // （「お互いのセキュリティを上から1枚破棄することで」BT19-043。12/28 ユーザー要望）。デッキも同じ（1/1 ユーザー要望）
   const whoToggle = ['own', 'opp', 'both'].every((w) => whoAllowed.includes(w));
   const whoOpts = COST_DISCARD_WHO.filter((o) => whoAllowed.includes(o.code) && !(whoToggle && o.code === 'both'));
   const whoVals = whoToggle && state.who === 'both' ? ['own', 'opp'] : state.who ? [state.who] : [];
@@ -4741,6 +4741,7 @@ function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: C
       {state.zone && row('誰の:', whoToggle
         ? <><MultiButtonGroup options={whoOpts} values={whoVals} onToggle={toggleWho} accentColor="#b76e00" /><span style={{ fontSize: 10, color: '#888' }}>自分＋相手＝お互い</span></>
         : <ButtonGroup options={whoOpts} value={state.who} onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v }); }} accentColor="#b76e00" />)}
+      {state.zone === 'deck' && state.who === 'opp' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 相手のデッキだけの破棄はまだ動きません</div>}
       {state.zone === 'security' && state.who === 'both' && <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>枚数は「それぞれから何枚か」です</div>}
       {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
       {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'both', label: '上か下' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
@@ -4773,7 +4774,7 @@ const EFF_DISCARD_ZONES = [
   { code: '__other', label: 'その他（今までの選び方）' },
 ];
 const EFF_DISCARD_WHO_OF_ZONE: Record<string, string[]> = {
-  hand: ['own', 'opp', 'both'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], deck: ['own', 'both'], security: ['own', 'opp'],
+  hand: ['own', 'opp', 'both'], evo_source: ['self', 'own', 'opp'], tamer: ['own', 'opp'], deck: ['own', 'opp', 'both'], security: ['own', 'opp'],
 };
 // 「どこから」を複数選んだとき（state.zone は 'hand+security' のように + でつなぐ）。保存は target <誰の>_hand_or_security:N
 // （場所は下の並び順で _or_ でつなぐ。「相手は自身の手札/セキュリティを選んで1枚破棄する」）。⚠ エンジン未対応
@@ -4932,7 +4933,7 @@ export function composeEffectDiscard(e: EffDiscardLike, s: EffDiscardState): Rec
   if (s.zone.includes('+')) return { ...common, target: (s.who === 'both' ? 'both' : side(s.who)) + '_' + _edZoneList(s.zone).join('_or_') + ':1', targetFilter: tfBase };
   switch (s.zone) {
     case 'hand': return { ...common, target: side(s.who) + '_hand:1', targetFilter: tfBase };
-    case 'deck': return { ...common, target: (s.who === 'both' ? 'both' : 'own') + '_deck:1', targetFilter: tfBase };
+    case 'deck': return { ...common, target: side(s.who) + '_deck:1', targetFilter: tfBase };
     case 'security': return { ...common, target: (s.who === 'opp' ? 'opp' : 'own') + '_security:1', targetFilter: [...tfBase, { base: 'cond_target_stack', value: 'top' }] };
     case 'evo_source': return { ...common, value: 1, target: s.who === 'self' ? 'self' : side(s.who) + ':1', targetFilter: withFace([...tfBase, { base: 'cond_target_evo_source', value: 'top' }]) };
     case 'tamer': return { ...common, value: 1, target: side(s.who) + '_tamer:1', targetFilter: withFace([...tfBase, { base: 'cond_target_evo_source', value: 'bottom' }]) };
@@ -4983,7 +4984,7 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
           );
         })())}
         {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
-        {(state.who === 'opp' || state.who === 'both') && state.zone !== '__other' && row('選ぶ人:', (
+        {(state.who === 'opp' || state.who === 'both') && state.zone !== '__other' && (state.zone !== 'deck' || state.who === 'both' || !!state.chooser) && row('選ぶ人:', (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <ButtonGroup options={[{ code: '', label: '指定なし' }, { code: 'owner', label: state.who === 'both' ? 'それぞれの持ち主' : '相手（自身で選ぶ）' }, { code: 'self', label: '効果を発揮した側' }]}
               value={state.chooser || ''} onChange={(v) => { if (v !== (state.chooser || '')) onChange({ ...state, chooser: v }); }} accentColor="#b76e00" />
@@ -4995,6 +4996,7 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
         {state.zone.includes('+') && (state.zone === 'hand+security' && state.who !== 'both'
           ? (state.n >= 2 && <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>手札とセキュリティを混ぜて、合わせて{state.n}枚を選べます</div>)
           : <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 複数の場所を合わせて選ぶ破棄はまだ動きません</div>)}
+        {state.zone === 'deck' && state.who === 'opp' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 相手のデッキだけの破棄はまだ動きません</div>}
         {state.who === 'both' && !state.zone.includes('+') && state.zone !== 'hand' && state.zone !== 'deck' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: お互い</div>}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
           <ButtonGroup options={[{ code: 'one', label: '1体' }, { code: 'all', label: '全て（それぞれから）' }, { code: 'pool', label: '体を決めずに合わせて選ぶ' }]}
@@ -5020,11 +5022,11 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
     </div>
   );
 }
-// コストの「破棄」で🎯対象に出す場所（エンジンの汎用 discard が扱えるもの: own/opponent/both_hand・own/both_deck）
+// コストの「破棄」で🎯対象に出す場所（エンジンの汎用 discard が扱えるもの: own/opponent/both_hand・own/both_deck。opponent_deck はエンジン未対応）
 // セキュリティ（自分/相手）も対象で選ぶ（「自分のセキュリティを上から1枚破棄することで」→ security_trash_top ＋ target own_security）
-const COST_DISCARD_TGT_ZONES: Record<string, string[]> = { own: ['hand', 'deck', 'security'], opp: ['hand', 'security'], both: ['hand', 'deck'] };
+const COST_DISCARD_TGT_ZONES: Record<string, string[]> = { own: ['hand', 'deck', 'security'], opp: ['hand', 'deck', 'security'], both: ['hand', 'deck'] };
 const COST_DISCARD_ZONE_OF_TARGET: Record<string, string> = {
-  own_hand: 'hand', opponent_hand: 'hand', both_hand: 'hand', own_deck: 'deck', both_deck: 'deck',
+  own_hand: 'hand', opponent_hand: 'hand', both_hand: 'hand', own_deck: 'deck', opponent_deck: 'deck', both_deck: 'deck',
 };
 // 汎用の discard（バトルエリア）は含めない（効果側の「その他」一覧から消さないため）
 const DISCARD_ACTION_CODES = new Set(DISCARD_ZONE_MAP.map((z) => z.action).filter((a) => a !== 'discard'));

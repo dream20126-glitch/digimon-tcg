@@ -20653,6 +20653,18 @@ function _emptyEvoAltHeadText(steps, side) {
     return (pm ? pm[1] : '') + alt.display_text.trim();
   } catch (_) { return null; }
 }
+// 「この効果で破棄したセキュリティ1枚ごとに、この効果で消滅させる対数-1」（per_count_mode:'step'・直前の効果で処理した枚数を数える）で、
+// 数えた数が届かず何も変わらないときは、その文を効果発動ポップアップから外す（ルーチェモン：サタンモード EX14-062 で、相手が手札だけを
+// 破棄したときにも出ていた）。文を外すと何も残らないときは元のまま
+function _textWithoutIdlePerCount(step, text, ctx) {
+  try {
+    if (!step || step.per_count_mode !== 'step' || !step.per_count || !(step.ref_zone || step.ref === 'last_action_count')) return text;
+    const ref = step.ref_zone && (!step.ref || step.ref === 'last_action_count') ? 'last_action_zone:' + [].concat(step.ref_zone).join('+') : _refWithCountMode(step);
+    const n = getRefSourceCountDirect(ref, ctx.card, ctx.bs, ctx.side, step.ref_filter, step.ref_state);
+    if (Math.floor(n / step.per_count) > 0) return text;
+    return text.replace(/この効果で[^。\n]*ごとに[^。\n]*。?/g, '').trim() || text;
+  } catch (e) { console.error('[textWithoutIdlePerCount]', e); return text; }
+}
 function _announceTextByMemoryGate(steps, text, card, bs, side) {
   try {
     if (Array.isArray(steps) && steps.length === 1) {
@@ -22438,7 +22450,7 @@ function runRecipe(steps, ctx, callback) {
     if (idx > 1 && step && typeof step.display_text === 'string' && step.display_text.trim() && !step.no_announce
         && !_priorAllSkipped && _stepCondsPassNow(step, ctx)) {
       const _evoSrc = (ctx._sourceCard && ctx._sourceCard !== ctx.card) ? ctx._sourceCard : undefined;
-      showEffectAnnounce(ctx.card, step.display_text.trim(), ctx.side, () => _execStep(step, nextStep), _evoSrc);
+      showEffectAnnounce(ctx.card, _textWithoutIdlePerCount(step, step.display_text.trim(), ctx), ctx.side, () => _execStep(step, nextStep), _evoSrc);
       return;
     }
     _execStep(step, nextStep);

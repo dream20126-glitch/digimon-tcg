@@ -21302,6 +21302,8 @@ function recipeWillExecuteAnything(recipe, ctx) {
     if (step && Array.isArray(step.cost) && step.cost.length > 0) _prevCostBlocked = true;
     // trigger_conditions: 発火元カードへのフィルタ（NG なら次の step）
     if (!checkStepTriggerConditions(step, ctx)) continue;
+    // アタック中の「アタックできる」は行えない（_attackUnderway）ので、それだけの効果なら確認も出さない
+    if (step.action === 'attack' && ctx && _attackUnderway(ctx.bs) && !(Array.isArray(step.cost) && step.cost.length > 0 && recipe.length > 1)) continue;
     // limit 到達済みの step はスキップ（2回目/3回目のアタック等で効果説明ポップアップを出さないため）
     const _lMax = getLimitMaxUses(step);
     if (_lMax > 0 && ctx.bs && ctx.bs._usedLimits) {
@@ -22804,6 +22806,43 @@ function _resolveAttackerRefs(filter, atkCard) {
   });
   return out;
 }
+// アタック中か（自分・CPU のアタック、オンラインの相手のアタック、宣言して止めているアタック、アタック終了時の処理中）。アタック中は新たに
+// アタック宣言できない（公式ルール 11-2-4。公式Q&A Q3123 等）。効果の「アタックできる」だけを行わず、その効果の残りや他の効果は発揮する
+function _attackUnderway(bs) {
+  if (typeof window !== 'undefined' && window._isAttackInProgress && window._isAttackInProgress()) return true;
+  return !!(bs && (bs._oppAttackInProgress || bs._attackClosing || (Array.isArray(bs._heldAttackResumes) && bs._heldAttackResumes.length > 0)));
+}
+// 【ターン終了時】の効果でアタックを宣言したとき: まだ発揮していない他の【ターン終了時】の効果を、アタック宣言のタイミング（【アタック時】等の
+// 派生誘発の後・カウンタータイミングの前）で発揮する（公式ルール 11-1-4・15-4-5-2）。以前は発揮せずに終わらせていた
+let _turnEndHeld = null;
+function _holdTurnEndEntries(ctx) {
+  const isTE = (e) => { const tc = e && e.status === 'waiting' && e.block && e.block.trigger && e.block.trigger.code; return !!tc && /turn_end$/.test(String(tc)); };
+  const entries = _effectQueue.filter(isTE);
+  if (entries.length === 0) return;
+  entries.forEach((e) => _effectQueue.splice(_effectQueue.indexOf(e), 1));
+  _turnEndHeld = { entries, bs: ctx.bs, addLog: ctx.addLog };
+  ctx.addLog && ctx.addLog('⏳ 他の【ターン終了時】の効果は、アタック宣言のタイミングで発揮します');
+}
+// アタックが宣言のタイミングまで進まなかった（成立しなかった等）ときは、発揮待ちに戻す
+function _restoreTurnEndEntries() {
+  const h = _turnEndHeld; _turnEndHeld = null;
+  if (h && h.bs === window._lastBattleState) h.entries.forEach((e) => { if (e.status === 'waiting' && !_effectQueue.includes(e)) _effectQueue.push(e); });
+}
+if (typeof window !== 'undefined') window._runHeldTurnEndEffects = (cb) => {
+  const h = _turnEndHeld; _turnEndHeld = null;
+  if (!h || h.bs !== window._lastBattleState) { cb && cb(); return; }
+  const outer = _effectQueue;
+  _queueStack.push(outer);
+  _effectQueue = h.entries;
+  const ctx = _buildBaseCtx(null, h.bs);
+  if (h.addLog) ctx.addLog = h.addLog;
+  processQueue(ctx, () => {
+    const i = _queueStack.lastIndexOf(outer); if (i !== -1) _queueStack.splice(i, 1);
+    _effectQueue = outer;
+    try { _hudSyncQueue(ctx); } catch (_) {}
+    cb && cb();
+  });
+};
 function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
   opts = opts || {};
   const finish = (v, pre) => { try { done && done(v, pre); } catch (_) {} };
@@ -22845,18 +22884,6 @@ function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
     // 「この効果では、アクティブ状態の相手のデジモンにもアタックできる」: アタック先を確定する判定（canAttackDigimonTarget）に伝える。
     // 以前は対象選びでは選べたのに、アタックを始めるところで「アクティブ状態のデジモンにはアタックできません」と止まっていた（ED01-10）
     if (allowActive && !isExecute && ctx.bs && targetType === 'digimon') ctx.bs._effectAttackAllowActive = atkCard;
-    // 【自分のターン終了時】の効果（≪急襲≫≪エグゼキュート≫等）でアタックした時点で「ターン終了時」のタイミングは
-    // 過ぎるので、まだ発揮していない他の【ターン終了時】の効果は発揮しない（もう1体の急襲等でアタックはできない）
-    if (waitResolve) {
-      _effectQueue.forEach((e) => {
-        const tc = e && e.status === 'waiting' && e.block && e.block.trigger && e.block.trigger.code;
-        if (!tc || !/turn_end$/.test(String(tc))) return;
-        e.status = 'completed';
-        const _n = (e.block._recipeCard && e.block._recipeCard !== e.card) ? e.block._recipeCard.name : (e.card && e.card.name);
-        ctx.addLog && ctx.addLog('💨 アタックしたので「ターン終了時」のタイミングが過ぎ、「' + _n + '」の効果は発揮しない');
-      });
-      try { _hudSyncQueue(ctx); } catch (_) {}
-    }
     // 効果でのアタックが始まったら、相手の画面の「相手が効果を発動中…」（全面の表示）を閉じる。
     // 閉じないとアタック中の相手の操作（セキュリティ効果の対象選択・ブロック等）が表示の下に隠れて押せなかった
     // （≪急襲≫でアタック → 相手のセキュリティのソローブルー ST2-14 の対象選択）
@@ -22864,13 +22891,14 @@ function _confirmAndDeclareEffectAttack(atkCard, step, ctx, done, opts) {
     window.startAttack(atkCard, slotIdx, (ok) => {
       if (!ok) { delete atkCard._executeAttacking; if (ctx.bs && ctx.bs._effectAttackAllowActive === atkCard) delete ctx.bs._effectAttackAllowActive; finish(false); return; }
       if (waitResolve) {
+        _holdTurnEndEntries(ctx);
         if (!Array.isArray(ctx.bs._effectAttackResolveCbs)) ctx.bs._effectAttackResolveCbs = [];
         // アタックの間、アタックさせた効果は「処理の途中」と数えない（ルールチェック＝DP0 の消滅・【消滅時】等の「〜したとき」は、ふつうの
         // アタックと同じく【アタック時】等の効果1つごとに行う。公式ルール 17-1-2・11-1-4）。数えたままだと、【アタック時】で消滅させた
         // デジモンの【消滅時】や DP0 にしたデジモンの消滅が、アタックが全て終わるまで後回しになっていた。アタックが終わったら戻す
         const _ebOuter = _effectBodyDepth;
         _effectBodyDepth = 0;
-        ctx.bs._effectAttackResolveCbs.push(() => { _effectBodyDepth += _ebOuter; delete atkCard._executeAttacking; finish(true); });
+        ctx.bs._effectAttackResolveCbs.push(() => { _effectBodyDepth += _ebOuter; delete atkCard._executeAttacking; _restoreTurnEndEntries(); finish(true); });
         window.resolveAttackTarget(targetType, targetIdx);
         return;
       }
@@ -30283,30 +30311,26 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 通常と同じようにアタックする（以前は印を付けるだけでアタックせず、ダンテモン BT26-086 /
       // BT26-080 の「レストせずアタックできる」が発動しなかった）。印は startAttack で使い切る
       const _withoutRest = Array.isArray(step.options) && step.options.includes('without_rest');
+      // アタック中は新たにアタックできない（公式ルール 11-2-4）。この「アタックできる」だけを行わず、続きの効果へ進む
+      if (_attackUnderway(ctx.bs)) {
+        ctx.addLog('⚠ アタック中なので、新たにアタックできない（「アタックできる」だけ行わず、他の効果は発揮する）');
+        callback();
+        break;
+      }
       // AI対戦の CPU: アタックできる候補を同じ条件で出し、アタック（先の選び方・バトル）は CPU のアタックの処理で行う
       // （battle-combat.js window._aiEffectAttack。≪急襲≫・【ディレイ】の「〜でアタックできる」等）。終わってから callback
       if (ctx.side === 'ai' && typeof window !== 'undefined' && typeof window._aiEffectAttack === 'function' && window._aiBattleActive) {
         const _aiCands = _cpuEffectAttackCands(step, ctx);
         if (_aiCands.length === 0) { ctx.addLog('💨 アタックできるデジモンがいません'); callback(); break; }
-        // 【自分のターン終了時】の効果（≪急襲≫等）でアタックした時点で「ターン終了時」は過ぎるので、まだ発揮していない
-        // 他の【ターン終了時】の効果は発揮しない（プレイヤーの効果のアタックと同じ）
         const _aiTrig = ctx.block && ctx.block.trigger && ctx.block.trigger.code;
         const _onDeclare = () => {
-          if (!/turn_end$/.test(String(_aiTrig || ''))) return;
-          _effectQueue.forEach((e) => {
-            const tc = e && e.status === 'waiting' && e.block && e.block.trigger && e.block.trigger.code;
-            if (!tc || !/turn_end$/.test(String(tc))) return;
-            e.status = 'completed';
-            const _n = (e.block._recipeCard && e.block._recipeCard !== e.card) ? e.block._recipeCard.name : (e.card && e.card.name);
-            ctx.addLog && ctx.addLog('💨 アタックしたので「ターン終了時」のタイミングが過ぎ、「' + _n + '」の効果は発揮しない');
-          });
-          try { _hudSyncQueue(ctx); } catch (_) {}
+          if (/turn_end$/.test(String(_aiTrig || ''))) _holdTurnEndEntries(ctx);
         };
         // アタックの間は、アタックさせた効果を「処理の途中」と数えない（プレイヤーの効果のアタックの _ebOuter と同じ。数えたままだと、
         // 【アタック時】の消滅をルーチェモン：ラルバ EX14-065 の移動で防いだときの【移動時】が、バトルの後まで発揮されなかった）
         const _ebOuterAi = _effectBodyDepth;
         _effectBodyDepth = 0;
-        window._aiEffectAttack(_aiCands, step, () => { _effectBodyDepth += _ebOuterAi; callback(); }, _onDeclare);
+        window._aiEffectAttack(_aiCands, step, () => { _effectBodyDepth += _ebOuterAi; _restoreTurnEndEntries(); callback(); }, _onDeclare);
         break;
       }
       if (ctx.side !== 'player' || typeof window.startAttack !== 'function' || typeof window.resolveAttackTarget !== 'function') {
@@ -30335,27 +30359,6 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (!_atkCard || player.battleArea.indexOf(_atkCard) === -1) { callback(); break; }
       if (_withoutRest) _atkCard._attackWithoutRest = true;
       const _clearWr = () => { if (_withoutRest && _atkCard) delete _atkCard._attackWithoutRest; };
-      // 別のデジモンのアタック中（アタック時効果やバトル中の誘発で「そのデジモンでアタックできる」
-      // が発揮された）なら、今のアタックが終わってから行う（ブテンモン BT26-015。以前は startAttack が
-      // アタック中を理由に断り、アタックできないまま終わっていた）。アタック終了時（battle-combat.js の
-      // checkPendingTurnEnd）に runPendingEffectAttack が取り出して確認・宣言する
-      if (typeof window._isAttackInProgress === 'function' && window._isAttackInProgress()) {
-        if (!Array.isArray(ctx.bs._pendingEffectAttacks)) ctx.bs._pendingEffectAttacks = [];
-        // アタックするか（アタックするデジモン）とアタック対象の選択＝アタック宣言は、この効果の処理の中で行い、
-        // 実際のアタック（バトル）だけを今のアタックが終わった後に行う（宣言済みなので確認は出さない）。
-        // ワーガルルモンのアタック中に天ノ河宙→シリウスモン＆プラネイトナックル EX12-018 のオプション側「その後、
-        // 自分のデジモンでアタックできる」で、対象を選ぶ前に元のアタックが進み、後から発動確認が出ていた
-        const _pend = { card: _atkCard, step, turn: ctx.bs.turn, ctx: { bs: ctx.bs, side: ctx.side, card: ctx.card, addLog: ctx.addLog, renderAll: ctx.renderAll } };
-        _confirmAndDeclareEffectAttack(_atkCard, step, ctx, (ok, pre) => {
-          if (!ok || !pre) { _clearWr(); callback(); return; }
-          _pend.preTarget = pre;
-          _applyDeclaredAttackImmunity(_atkCard, ctx);
-          ctx.bs._pendingEffectAttacks.push(_pend);
-          ctx.addLog('⏳ 「' + _atkCard.name + '」のアタックは、今のアタックが終わった後に行います');
-          callback();
-        }, { preselect: true });
-        break;
-      }
       // キューの効果を解決中（同時誘発した他の効果や保留中の「〜したとき」反応がまだ残っている）なら、
       // その場でアタックを始めると後続の効果処理とバトルが並行して進んでしまう（ブテンモン BT26-015 が
       // 2体並んで「デッキが増えたとき」が同時誘発 → 1体目がすぐアタックし、2体目・ピョコモンの進化元効果が

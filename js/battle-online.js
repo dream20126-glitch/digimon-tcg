@@ -8,7 +8,7 @@
 import { bs } from './battle-state.js';
 import { addLog, showScreen } from './battle-ui.js';
 import { renderAll, updateMemGauge, updatePhaseBadge, cardImg } from './battle-render.js';
-import { rtdb, ref, set, onValue, remove } from './firebase-config.js';
+import { rtdb, ref, set, onValue, remove, onChildAdded } from './firebase-config.js';
 import { applyBattleBuffs, removeBattleBuffs } from './battle-combat.js';
 import { hasRecipeTrigger as _hasRecipeTrigger } from './effect-engine.js';
 
@@ -34,16 +34,6 @@ let _lastSeqBySender = {};
 
 // commands ノード（送信者ごとにネストされた {fromKey: {seq: cmd}} 構造）を
 // フラットなコマンド配列に変換する
-function _flattenCommandsSnapshot(bySender) {
-  const all = [];
-  if (!bySender) return all;
-  Object.keys(bySender).forEach((fromKey) => {
-    const cmdsForSender = bySender[fromKey];
-    if (!cmdsForSender) return;
-    Object.values(cmdsForSender).forEach((cmd) => { if (cmd) all.push(cmd); });
-  });
-  return all;
-}
 let _pendingBlockCallback = null;
 let _pendingBlockResponse = null;
 let _pendingSecEffectCallback = null;
@@ -422,20 +412,25 @@ export function startOnlineListener() {
   const startTime = Date.now();
   _lastSeqBySender = Object.assign({}, _resumeLastSeq || {});
   _resumeLastSeq = null;
-  _onlineCmdListener = onValue(ref(rtdb, `rooms/${_onlineRoomId}/commands`), (snap) => {
-    const bySender = snap.val();
-    if (!bySender) return;
-    _flattenCommandsSnapshot(bySender)
-      .filter(cmd => cmd.from !== _onlineMyKey)
-      .sort((a, b) => a.seq - b.seq)
-      .forEach(cmd => {
-        const lastSeq = _lastSeqBySender[cmd.from] || 0;
-        if (cmd.seq <= lastSeq) return;
-        if (cmd.time && cmd.time < startTime) return;
-        _lastSeqBySender[cmd.from] = cmd.seq;
-        _lastRemoteCmdAt = Date.now();
-        onRemoteCommand(cmd);
-      });
+  // 相手が書き込む場所だけを、増えた1件ずつ受け取る。以前はルームの全コマンド（自分の送った分も）を1件届くたびに全部読み直していて、
+  // ターンが進むほど重くなり、メモリーも増え続けていた（長い対戦でカクカクする・iPhone がメモリ不足で読み込み直す）
+  const oppKey = _onlineMyKey === 'player1' ? 'player2' : 'player1';
+  const basePath = `rooms/${_onlineRoomId}/commands/${oppKey}`;
+  let prevKey = null;
+  _onlineCmdListener = onChildAdded(ref(rtdb, basePath), (snap) => {
+    const key = snap.key;
+    const cmd = snap.val();
+    // 処理済みの1つ前のコマンドは消す（最後の1件は残す: 読み込み直して戻るときに、相手・自分の最後の番号を読むため）
+    if (prevKey !== null && prevKey !== key) { remove(ref(rtdb, `${basePath}/${prevKey}`)).catch(() => {}); }
+    prevKey = key;
+    if (!cmd || cmd.from === _onlineMyKey) return;
+    const lastSeq = _lastSeqBySender[cmd.from] || 0;
+    if (cmd.seq <= lastSeq) return;
+    if (cmd.time && cmd.time < startTime) return;
+    _lastSeqBySender[cmd.from] = cmd.seq;
+    _lastRemoteCmdAt = Date.now();
+    if (cmd.type === 'blocked_effect_done') _onBlockedEffectDone(cmd);
+    onRemoteCommand(cmd);
   });
 }
 
@@ -459,7 +454,7 @@ function _resetOnlineLeftovers() {
   _nonTurnPlayerReactionDraining = false;
   if (_deferStuckWatchdog) { clearTimeout(_deferStuckWatchdog); _deferStuckWatchdog = null; }
   _recentlyEvoModified = []; _recentlySuspendChanged = []; _recentlyExpiredBuffs = [];
-  _blkSubjSides = []; _blkBattleCards = null; _pendingIdleChecks.clear();
+  _blkSubjSides = []; _blkBattleCards = null; _pendingIdleChecks.clear(); _blockedDoneWaiter = null; _blockedDoneEarly = null;
   if (_oppTurnEndCleanup) _oppTurnEndCleanup();
 }
 
@@ -1106,7 +1101,7 @@ function onRemoteCommand(cmd) {
           // 「相手のターン終了」と「自分のターン開始」は1回の表示にまとめる（12/26 テンポ改善）
           m.showYourTurn('自分のターン開始', '相手のターン終了', '#00fbff', () => {
             if (window._battleGen !== _etGen) return;
-            bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+            bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
             // 相手の端末のターンも切り替える（【自分のターン開始時】の効果等より先に届く）
             sendCommand({ type: 'turnStarted' });
             const afterStart = () => {
@@ -1861,13 +1856,15 @@ function onRemoteCommand(cmd) {
     case 'resync_request': {
       addLog('🔌 相手が対戦に戻りました');
       try { sendStateSync(); } catch (_) {}
-      sendCommand({ type: 'resync_info', turn: bs.turn, isPlayerTurn: !!bs.isPlayerTurn, phase: bs.phase, memory: bs.memory });
+      sendCommand({ type: 'resync_info', turn: bs.turn, turnNo: bs._turnNo, isPlayerTurn: !!bs.isPlayerTurn, phase: bs.phase, memory: bs.memory });
       break;
     }
     // （戻った側）相手から今のターン・フェイズ・メモリーを受け取って合わせる。相手の視点なので反転する
     case 'resync_info': {
       if (typeof cmd.turn === 'number') bs.turn = cmd.turn;
       bs.isPlayerTurn = !cmd.isPlayerTurn;
+      if (typeof cmd.turnNo === 'number') bs._turnNo = cmd.turnNo;
+      bs._turnSide = bs.isPlayerTurn;
       if (!bs.isPlayerTurn && cmd.phase) bs._oppPhase = cmd.phase;
       if (typeof cmd.memory === 'number') bs.memory = -cmd.memory;
       updateMemGauge();
@@ -3211,7 +3208,11 @@ function _askBlockAtkNow(cb) {
   _blockAtkNowWaiter = fin;
   sendCommand({ type: 'fx_blockAtkNowRequest' });
 }
+// 攻撃側の「ブロックされたとき」の効果が終わった合図（blocked_effect_done）。待ち始める前に届いたら取っておく
+let _blockedDoneWaiter = null, _blockedDoneEarly = null;
+function _onBlockedEffectDone(c) { if (_blockedDoneWaiter) _blockedDoneWaiter(c); else _blockedDoneEarly = c; }
 function resolveOnlineBlock(blockerIdx, cmd) {
+  _blockedDoneWaiter = null; _blockedDoneEarly = null;
   // ブロックのバトルの解決（ルールの処理）の間は、DP0 の消滅を保留する（相手のアタックの終了 attack_end で解除）
   bs._oppAttackInProgress = true;
   bs._collisionBlockPending = false;
@@ -3614,19 +3615,17 @@ function resolveOnlineBlock(blockerIdx, cmd) {
     } catch(_) {}
     startFn();
   };
-  unsubBlockedDone = onValue(ref(rtdb, `rooms/${_onlineRoomId}/commands`), (snap) => {
+  // このブロックの分の合図だけを待つ（以前はルームの全コマンドから探していて、2回目以降のブロックでは前のブロックの合図を拾い、
+  // 攻撃側の「ブロックされたとき」の効果が終わる前にバトルが始まることがあった）
+  const onDone = (found) => {
     if (battleStarted) return;
-    if (!unsubBlockedDone) return; // 初期化前の即時コールバックをスキップ
-    const bySender = snap.val();
-    if (!bySender) return;
-    const found = _flattenCommandsSnapshot(bySender)
-      .filter(c => c && c.type === 'blocked_effect_done' && c.from !== _onlineMyKey).pop();
-    if (found) {
-      // 攻撃側の「ブロックされたとき」等の効果が終わった時点のDP（この値が無い古い画面の相手なら null）
-      _atkNow = found.atkDp != null || found.atkGone ? { atkDp: found.atkDp, atkGone: !!found.atkGone } : null;
-      goResolution();
-    }
-  });
+    // 攻撃側の「ブロックされたとき」等の効果が終わった時点のDP（この値が無い古い画面の相手なら null）
+    _atkNow = found.atkDp != null || found.atkGone ? { atkDp: found.atkDp, atkGone: !!found.atkGone } : null;
+    goResolution();
+  };
+  unsubBlockedDone = () => { if (_blockedDoneWaiter === onDone) _blockedDoneWaiter = null; };
+  _blockedDoneWaiter = onDone;
+  if (_blockedDoneEarly) { const _e = _blockedDoneEarly; _blockedDoneEarly = null; onDone(_e); }
   // 時間切れは設けない（相手が「ブロックされたとき」の効果を選んでいる途中でバトルが始まってしまうため。2026-10-25）
 }
 

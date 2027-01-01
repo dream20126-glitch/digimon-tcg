@@ -4267,7 +4267,8 @@ function afterAtkEffect(atk, atkSlotIdx, callback) {
     }, _ready);
     return;
   }
-  _afterAtkEffectBody(atk, atkSlotIdx, callback);
+  // 発揮待ちにしていた他の【ターン終了時】の効果は、【アタック時】等の後・カウンタータイミングの前に発揮する（公式ルール 11-1-4）
+  _afterAtkEffectBody(atk, atkSlotIdx, () => (window._runHeldTurnEndEffects ? window._runHeldTurnEndEffects(callback) : callback()));
 }
 // 【アタック時】まで解決したアタックを止め、アタックさせた効果を完了させる（ready）。効果の処理が全て終わったら続ける（cont）
 // ブロックできる状態か（ブロックはデジモンをレストさせて行うので、「レストできない」デジモンはブロックできない。
@@ -6869,7 +6870,8 @@ function _aiAttackPhaseBody(callback) {
   ((_aiEffectAtkSet && _aiEffectAtkWithoutRest) ? _fireComboRestThen : _fireAttackRestThen)('ai', atk, () => {
 
   showPhaseAnnounce('⚔ AIアタック！', '#ff4444', () => {
-    const doAfterAtkEffect = (cb) => {
+    const doAfterAtkEffect = (cb0) => {
+      const cb = () => (window._runHeldTurnEndEffects ? window._runHeldTurnEndEffects(cb0) : cb0());
       // アタッカーの【アタック時】効果 → その後に防御側の
       // 「相手のデジモンがプレイヤーにアタックしたとき」誘発（ロゼモン BT1-082 等）
       const _afterKw = () => _fireAttackOppRests(() => {
@@ -8586,6 +8588,10 @@ function _aiReactSecurityLoss() {
     + (lost.length >= 3 ? '一度に' + lost.length + '枚も…！' : '') + 'めくれたのは' + shown + 'でした。' + feel);
 }
 async function _attackEndCommon() {
+  bs._attackClosing = true; // アタック終了時の処理が無くなるまでアタックは終わらない（公式ルール 11-6-2）: 新たなアタックはできない
+  try { await _attackEndCommonBody(); } finally { bs._attackClosing = false; }
+}
+async function _attackEndCommonBody() {
   try { _aiReactSecurityLoss(); } catch (_) {}
   // 保険: 後回しにした非ターンプレイヤー側の効果が残っていれば、アタックを終える前に発揮する
   if (typeof window !== 'undefined' && window._hasNonTurnDeferred && window._hasNonTurnDeferred()) {

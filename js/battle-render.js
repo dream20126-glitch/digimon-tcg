@@ -1849,8 +1849,9 @@ export function updateMemGauge() {
     lbl.style.color = bs.isPlayerTurn ? myColor : oppColor;
   }
   const tCount = document.getElementById('t-count');
-  if (tCount && tCount.innerText !== String(bs.turn)) {
-    tCount.innerText = bs.turn;
+  const _tn = bs._turnNo || bs.turn || 1;
+  if (tCount && tCount.innerText !== String(_tn)) {
+    tCount.innerText = _tn;
     // ターンが進んだらバッジを一度弾ませる（アニメーションを再始動）
     const badge = document.getElementById('turn-badge');
     if (badge) { badge.classList.remove('turn-pop'); void badge.offsetWidth; badge.classList.add('turn-pop'); }

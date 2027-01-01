@@ -55,7 +55,7 @@ function _rehydrate(v, makeCard, depth) {
   Object.keys(v).forEach(k => { const x = v[k]; if (x && typeof x === 'object') _rehydrate(x, makeCard, depth + 1); });
 }
 // 盤面のうち保存するもの（両側の場・手札・デッキ等と、ターン・フェイズ・メモリー・効果の記録）
-const BS_KEYS = ['turn', 'phase', 'isPlayerTurn', 'isFirstTurn', 'memory', '_usedLimits', '_securityBuffs', '_globalEffects',
+const BS_KEYS = ['turn', '_turnNo', '_turnSide', 'phase', 'isPlayerTurn', 'isFirstTurn', 'memory', '_usedLimits', '_securityBuffs', '_globalEffects',
   '_oppPhase', '_currentTurnAttackCount', '_skipUnsuspend', '_aiSecuritySynced'];
 function snapshotOf(bs) {
   const s = { savedAt: Date.now(), player: _clone(bs.player, new Set(), 0), ai: _clone(bs.ai, new Set(), 0) };

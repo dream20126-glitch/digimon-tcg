@@ -387,7 +387,7 @@ export function getOppTurnColor() {
 // ===== プレイヤーターン開始 =====
 
 export function startPlayerTurn(sub) {
-  bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+  bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
   showYourTurn('自分のターン開始', typeof sub === 'string' ? sub : '', '#00fbff', async () => {
     // チュートリアル: プレイヤーターンの AIスクリプト (block/select_target 意図セット)
     //   通算ターン番号 = 2 * bs.turn - 1 (プレイヤー N 回目 = 2N-1)
@@ -415,7 +415,7 @@ export function startPlayerTurn(sub) {
  */
 export function startFirstTurn() {
   console.log('[診断] startFirstTurn called @', new Date().toISOString(), 'runner=', !!window._tutorialRunner, 'opponentScriptRunner=', !!window._tutorialRunner?.opponentScriptRunner);
-  bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+  bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
   showYourTurn('自分のターン開始', '【先攻プレイヤー】', '#00fbff', async () => {
     console.log('[診断] startFirstTurn showYourTurn cb @', new Date().toISOString(), 'opponentScriptRunner=', !!window._tutorialRunner?.opponentScriptRunner);
     // チュートリアル: プレイヤーターンの AIスクリプト (block/select_target 意図セット)
@@ -778,7 +778,7 @@ function _armTurnPass() {
     if (_turnPassFn !== fn) return;
     _turnPassFn = null;
     if (bs._battleAborted || window._battleGen !== gen) return;
-    bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
+    bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
     // ターン中アタック回数のリセット
     bs._currentTurnAttackCount = 0;
     bs._evolveCountThisTurn = 0;
@@ -989,7 +989,7 @@ export function onEndTurn() {
     const _toAi = () => {
       bs._endingTurn = false;
       if (bs._battleAborted) return;
-      bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
+      bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
       setTimeout(() => aiTurn(), _gap(100, 500));
     };
     // 「自分のターン終了」はすぐ後の「相手のターン開始」とまとめる（12/26。チュートリアル中は今までどおり別々に出す）
@@ -1171,7 +1171,7 @@ export function checkAutoTurnEnd() {
       if (_turnStaysAtEnd()) { _continuePlayerTurn(); return; }
     }
     bs._autoTurnEnding = false;
-    bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
+    bs.isPlayerTurn = false; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn); bs._oppPhase = null; bs._usedLimits = {}; // 【ターンに1回】等の使用回数は相手のターンになったらリセット（オンラインでは相手のターン開始で自分の分がリセットされていなかった）
     // プレイヤーのターン終了。AI対戦では CPU のカードの「相手のターン終了時」効果を解決してから期間を切る
     // （公式ルール6-6-3。CPU が「次の相手のターン終了まで」与えた『【相手のターン終了時】〜』が先に消えないように。
     // ディルビットモンACE LM-013）
@@ -1598,7 +1598,7 @@ async function endAiTurn() {
   // 「相手のターン終了」は「自分のターン開始」とまとめて1回で出す（12/26。チュートリアル中は今までどおり別々）
   const _toPlayer = () => {
     if (bs._battleAborted) return;
-    bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
+    bs.isPlayerTurn = true; if (window._clearTurnLimitedDigixrossZones) window._clearTurnLimitedDigixrossZones(bs); if (window._countTurn) window._countTurn(bs.isPlayerTurn); if (window._matchTurnStart) window._matchTurnStart(bs.isPlayerTurn);
     // ターン中アタック回数のリセット
     bs._currentTurnAttackCount = 0;
     bs._evolveCountThisTurn = 0;

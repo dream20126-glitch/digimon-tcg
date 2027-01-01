@@ -2319,15 +2319,14 @@ export function fxJogressFusion(left, right, result, cost, callback) {
       '@keyframes jfOrb{0%{transform:translate(-50%,-50%) scale(0.2);opacity:0}25%{opacity:1}70%{transform:translate(-50%,-50%) scale(1.5)}100%{transform:translate(-50%,-50%) scale(1.1);opacity:0}}',
       '@keyframes jfPillar{0%{transform:translateX(-50%) scaleX(0.1) scaleY(0);opacity:0}20%{opacity:1;transform:translateX(-50%) scaleX(1) scaleY(1)}100%{transform:translateX(-50%) scaleX(0.3) scaleY(1);opacity:0}}',
       '@keyframes jfRise{0%{transform:translate(-50%,-30%) scale(0.3) rotateY(540deg);opacity:0;filter:brightness(4)}55%{transform:translate(-50%,-56%) scale(1.15) rotateY(0deg);opacity:1;filter:brightness(1.8)}100%{transform:translate(-50%,-50%) scale(1) rotateY(0deg);opacity:1;filter:brightness(1)}}',
-      '@keyframes jfTitle{0%{letter-spacing:30px;opacity:0;transform:translateX(-50%) scale(1.8)}55%{opacity:1}75%{transform:translateX(-50%) scale(0.95)}100%{letter-spacing:6px;opacity:1;transform:translateX(-50%) scale(1)}}',
-      '@keyframes jfGlow{0%,100%{box-shadow:0 0 30px #ffdd00,0 0 70px #ff8800,0 0 110px #ff4400}50%{box-shadow:0 0 50px #ffffff,0 0 100px #ffdd00,0 0 150px #ff8800}}',
+      '@keyframes jfTitle{0%{opacity:0;transform:translateX(-50%) scale(1.8)}55%{opacity:1}75%{transform:translateX(-50%) scale(0.95)}100%{opacity:1;transform:translateX(-50%) scale(1)}}',
+      '@keyframes jfGlow{0%,100%{opacity:0.45}50%{opacity:1}}',
       '@keyframes jfRays{0%{transform:translate(-50%,-50%) rotate(0deg) scale(0.3);opacity:0}15%{opacity:0.9}100%{transform:translate(-50%,-50%) rotate(90deg) scale(1.3);opacity:0}}',
       '@keyframes jfRaysSlow{0%{transform:translate(-50%,-50%) rotate(0deg)}100%{transform:translate(-50%,-50%) rotate(360deg)}}',
       '@keyframes jfCircle{0%{transform:translate(-50%,-50%) rotateX(68deg) rotateZ(0deg) scale(0.2);opacity:0}25%{opacity:1}100%{transform:translate(-50%,-50%) rotateX(68deg) rotateZ(240deg) scale(1);opacity:0.85}}',
       '@keyframes jfSheen{0%{transform:translateX(-160%) skewX(-20deg)}100%{transform:translateX(260%) skewX(-20deg)}}',
       '@keyframes jfBarIn{0%{transform:scaleY(0)}100%{transform:scaleY(1)}}',
       '@keyframes jfSub{0%{opacity:0;transform:translateX(-50%) translateY(10px)}100%{opacity:1;transform:translateX(-50%) translateY(0)}}',
-      '@keyframes jfAura{0%,100%{box-shadow:0 0 22px var(--c),0 0 48px var(--c)}50%{box-shadow:0 0 34px #fff,0 0 80px var(--c)}}',
     ].join('');
     document.head.appendChild(st);
   }
@@ -2351,22 +2350,32 @@ export function fxJogressFusion(left, right, result, cost, callback) {
   bar(true); bar(false);
 
   // キャンバス: 渦巻く集中線・稲妻・螺旋の光・火花・舞い上がる光の粒
+  // （全画面を毎コマ描くので、画素の細かさは等倍まで。光のにじみは重い shadowBlur を使わず、先に描いた光の玉の画像と太い半透明の線で見せる）
   const cv = document.createElement('canvas');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = 1;
   cv.width = W * dpr; cv.height = H * dpr;
   cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
   stage.appendChild(cv);
   const g = cv.getContext('2d');
-  if (g) g.scale(dpr, dpr);
+  const glowImgs = {};
+  const glowOf = (color) => {
+    if (glowImgs[color]) return glowImgs[color];
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const x = c.getContext('2d');
+    const gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.22, color); gr.addColorStop(0.45, color + '66'); gr.addColorStop(1, color + '00');
+    x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+    return (glowImgs[color] = c);
+  };
   const parts = []; // { x,y,vx,vy,life,max,size,color,grav,drag }
-  const addPart = (p) => { if (parts.length < 900) parts.push(p); };
+  const addPart = (p) => { if (parts.length < 400) parts.push(p); };
   let phase = 'enter'; // enter → spin → burst → reveal
   let aPos = null, bPos = null; // 2体の今の中心（稲妻用）
   let alive = true;
 
   const face = (card, color) => {
     const d = document.createElement('div');
-    d.style.cssText = 'position:absolute;width:' + CW + 'px;height:' + CH + 'px;border-radius:8px;overflow:hidden;border:2px solid ' + color + ';--c:' + color + ';animation:jfAura 0.6s ease-in-out infinite;background:#111;z-index:2;';
+    d.style.cssText = 'position:absolute;width:' + CW + 'px;height:' + CH + 'px;border-radius:8px;overflow:hidden;border:2px solid ' + color + ';left:0;top:0;box-shadow:0 0 28px ' + color + ';will-change:transform;background:#111;z-index:2;';
     const src = card ? (card.imgSrc || cardImg(card)) : '';
     d.innerHTML = (src ? '<img src="' + src + '" style="width:100%;height:100%;object-fit:cover;">' : '<div style="color:#fff;padding:8px;font-size:11px;">' + ((card && card.name) || '?') + '</div>')
       + '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.8);padding:2px;font-size:9px;text-align:center;color:#fff;">' + ((card && card.name) || '') + '</div>';
@@ -2375,8 +2384,7 @@ export function fxJogressFusion(left, right, result, cost, callback) {
   const a = face(left, '#00e5ff'), b = face(right, '#ff8a00');
   stage.appendChild(a); stage.appendChild(b);
   const place = (el, x, y, rot, sc, op) => {
-    el.style.left = (x - CW / 2) + 'px'; el.style.top = (y - CH / 2) + 'px';
-    el.style.transform = 'rotate(' + rot + 'deg) scale(' + sc + ')'; el.style.opacity = op;
+    el.style.transform = 'translate(' + (x - CW / 2) + 'px,' + (y - CH / 2) + 'px) rotate(' + rot + 'deg) scale(' + sc + ')'; el.style.opacity = op;
   };
 
   // 稲妻（2点の間をギザギザに）
@@ -2389,7 +2397,8 @@ export function fxJogressFusion(left, right, result, cost, callback) {
       g.lineTo(x1 + dx * t + nx * off, y1 + dy * t + ny * off);
     }
     g.lineTo(x2, y2);
-    g.strokeStyle = color; g.lineWidth = width; g.shadowColor = color; g.shadowBlur = 18; g.stroke();
+    g.strokeStyle = color; g.globalAlpha = 0.28; g.lineWidth = width * 4; g.stroke();
+    g.globalAlpha = 1; g.lineWidth = width; g.stroke();
     g.strokeStyle = '#ffffff'; g.lineWidth = Math.max(1, width * 0.4); g.stroke();
   };
 
@@ -2419,14 +2428,14 @@ export function fxJogressFusion(left, right, result, cost, callback) {
       const f = 1 - p.life / p.max;
       if (p.type === 'line') {
         p.r *= 1 - 0.06 * dt; p.r1 *= 1 - 0.06 * dt; p.ang += 0.02 * p.spin * dt;
-        g.strokeStyle = p.color; g.globalAlpha = f * 0.7; g.lineWidth = 1.6; g.shadowBlur = 0;
+        g.strokeStyle = p.color; g.globalAlpha = f * 0.7; g.lineWidth = 1.6;
         g.beginPath(); g.moveTo(cx + Math.cos(p.ang) * p.r, cy + Math.sin(p.ang) * p.r); g.lineTo(cx + Math.cos(p.ang + 0.05) * p.r1, cy + Math.sin(p.ang + 0.05) * p.r1); g.stroke();
       } else {
         p.vx *= p.drag || 0.97; p.vy = p.vy * (p.drag || 0.97) + (p.grav || 0) * dt;
         p.x += p.vx * dt; p.y += p.vy * dt;
         g.globalAlpha = Math.max(0, f);
-        g.fillStyle = p.color; g.shadowColor = p.color; g.shadowBlur = p.size * 3;
-        g.beginPath(); g.arc(p.x, p.y, Math.max(0.5, p.size * (0.4 + 0.6 * f)), 0, Math.PI * 2); g.fill();
+        const gr = Math.max(1.5, p.size * (0.4 + 0.6 * f)) * 3.4;
+        g.drawImage(glowOf(p.color), p.x - gr, p.y - gr, gr * 2, gr * 2);
       }
     }
     g.globalAlpha = 1;
@@ -2438,7 +2447,7 @@ export function fxJogressFusion(left, right, result, cost, callback) {
     if (phase === 'reveal' && Math.random() < 0.9) {
       for (let i = 0; i < 3; i++) addPart({ x: cx + (Math.random() - 0.5) * W * 0.8, y: H + 10, vx: (Math.random() - 0.5) * 0.6, vy: -(2 + Math.random() * 3.5), life: 0, max: 70 + Math.random() * 50, size: 1.5 + Math.random() * 2.5, color: Math.random() < 0.6 ? '#ffe27a' : '#ffffff', drag: 0.995 });
     }
-    g.globalCompositeOperation = 'source-over'; g.shadowBlur = 0;
+    g.globalCompositeOperation = 'source-over';
 
     // カードの動き: ① 左右から飛び込み → ② 螺旋（DNA）を描きながら中心へ
     if (phase === 'enter' || phase === 'spin') {
@@ -2515,8 +2524,12 @@ export function fxJogressFusion(left, right, result, cost, callback) {
     const res = face(result, '#ffdd00');
     res.style.width = (CW * 1.45) + 'px'; res.style.height = (CH * 1.45) + 'px';
     res.style.left = cx + 'px'; res.style.top = cy + 'px';
-    res.style.animation = 'jfRise 1s cubic-bezier(.2,.9,.3,1.2) forwards, jfGlow 1.2s ease-in-out 1s infinite';
-    res.style.zIndex = '3';
+    res.style.animation = 'jfRise 1s cubic-bezier(.2,.9,.3,1.2) forwards';
+    res.style.zIndex = '3'; res.style.boxShadow = '0 0 30px #ffdd00';
+    // 後ろの光の明滅（影の大きさを毎コマ変えると重いので、光だけの板の濃さを変える）
+    const halo = document.createElement('div');
+    halo.style.cssText = 'position:absolute;left:' + (cx - CW * 0.725) + 'px;top:' + (cy - CH * 0.725) + 'px;width:' + (CW * 1.45) + 'px;height:' + (CH * 1.45) + 'px;border-radius:8px;box-shadow:0 0 50px #ffdd00,0 0 110px #ff8800;opacity:0;will-change:opacity;z-index:2;animation:jfGlow 1.2s ease-in-out 1s infinite;';
+    stage.appendChild(halo);
     // ホログラムの光（斜めに走る）
     const sheen = document.createElement('div');
     sheen.style.cssText = 'position:absolute;top:-10%;bottom:-10%;width:45%;left:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.75),rgba(150,230,255,0.5),rgba(255,160,250,0.45),transparent);mix-blend-mode:screen;animation:jfSheen 0.9s ease-in-out 1s 2;';
@@ -2524,8 +2537,8 @@ export function fxJogressFusion(left, right, result, cost, callback) {
     stage.appendChild(res);
     const title = document.createElement('div');
     title.style.cssText = 'position:absolute;left:50%;top:' + Math.max(H * 0.1, cy - CH * 1.45 / 2 - 70) + 'px;transform:translateX(-50%);white-space:nowrap;font-size:' + Math.min(36, W * 0.075) + 'px;font-weight:900;font-style:italic;'
-      + 'background:linear-gradient(180deg,#ffffff 0%,#fff2a8 35%,#ffb300 60%,#ff7a00 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:1px rgba(255,255,255,0.6);'
-      + 'filter:drop-shadow(0 0 10px #ffb000) drop-shadow(0 0 26px #ff5a00);animation:jfTitle 1s ease-out forwards;z-index:6;';
+      + 'background:linear-gradient(180deg,#ffffff 0%,#fff2a8 35%,#ffb300 60%,#ff7a00 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:1px rgba(255,255,255,0.6);letter-spacing:6px;will-change:transform;'
+      + 'filter:drop-shadow(0 0 10px #ffb000);animation:jfTitle 1s ease-out forwards;z-index:6;';
     title.innerText = 'JOGRESS EVOLUTION';
     stage.appendChild(title);
     const jp = document.createElement('div');

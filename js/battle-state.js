@@ -74,6 +74,16 @@ export const MEM_MAX = 10;
 // バトルの基本の項目（これ以外の項目＝バトル中に付けた印は、次のバトルに持ち越さないよう全部消す）
 const _BS_BASE_KEYS = new Set(['turn', 'phase', 'isPlayerTurn', 'isFirstTurn', 'memory', 'player', 'ai', 'selHand', 'selSlot', 'attackingSlot',
   '_battleAborted', '_pendingTurnEnd', '_usedLimits', '_securityBuffs', '_turnEndMemoryShift', '_turnEndDelayed']);
+// ターンの持ち主が替わったら「TURN」を1つ進める（bs.isPlayerTurn を切り替える所が呼ぶ window._matchTurnStart から）。同じ側が続けて呼んでも数えない。
+// オンラインでは bs.turn（「このターンにアタックした」等の判定に使う番号）も進める（以前は AI のターンでしか増えず、ずっと1のままだった）
+export function countTurn(isPlayerTurn) {
+  const side = !!isPlayerTurn;
+  if (bs._turnSide === side) return;
+  bs._turnSide = side;
+  bs._turnNo = (bs._turnNo || 1) + 1;
+  if (typeof window !== 'undefined' && window._isOnlineMode && window._isOnlineMode()) bs.turn = bs._turnNo;
+}
+if (typeof window !== 'undefined') window._countTurn = countTurn;
 export function resetBattleState(playerFirst) {
   // 前のバトルで付いた印（全体にかかる効果 _globalEffects・アタック中の印・直前に選んだカード・保留中の反応等）を消す。
   // 以前は決まった項目だけ戻していて、前のバトルの状態が次のバトルに残っていた
@@ -83,6 +93,8 @@ export function resetBattleState(playerFirst) {
   if (typeof window !== 'undefined') window._battleGen = (window._battleGen || 0) + 1;
   try { if (typeof window !== 'undefined' && window._resetCombatLocks) window._resetCombatLocks(); } catch (_) {}
   bs.turn = 1;
+  bs._turnNo = 1;              // 画面の「TURN」: お互いのターンを通して数えた数（_countTurn）
+  bs._turnSide = !!playerFirst;
   bs.phase = 'standby';
   bs.isPlayerTurn = playerFirst;
   bs.isFirstTurn = true;

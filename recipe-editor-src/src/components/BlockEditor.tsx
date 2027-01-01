@@ -4821,7 +4821,6 @@ function CostDiscardPicker({ state, onChange, types, onTypesChange }: { state: C
       {state.zone && row('誰の:', whoToggle
         ? <><MultiButtonGroup options={whoOpts} values={whoVals} onToggle={toggleWho} accentColor="#b76e00" /><span style={{ fontSize: 10, color: '#888' }}>自分＋相手＝お互い</span></>
         : <ButtonGroup options={whoOpts} value={state.who} onChange={(v) => { if (v && v !== state.who) onChange({ ...state, who: v }); }} accentColor="#b76e00" />)}
-      {state.zone === 'deck' && state.who === 'opp' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 相手のデッキだけの破棄はまだ動きません</div>}
       {state.zone === 'security' && state.who === 'both' && <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>枚数は「それぞれから何枚か」です</div>}
       {onTypesChange && DISCARD_TYPE_ZONES.has(state.zone) && <DiscardTypeRow types={types || []} onChange={onTypesChange} />}
       {COST_DISCARD_POS_ZONES.has(state.zone) && row('位置:', <ButtonGroup options={[{ code: 'top', label: '上から' }, { code: 'bottom', label: '下から' }, { code: 'both', label: '上か下' }, { code: 'select', label: '選んで' }, { code: 'all', label: '全て' }]} value={state.pos || 'top'} onChange={(v) => { if (v && v !== (state.pos || 'top')) onChange({ ...state, pos: v }); }} accentColor="#b76e00" />)}
@@ -5076,7 +5075,6 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
         {state.zone.includes('+') && (state.zone === 'hand+security' && state.who !== 'both'
           ? (state.n >= 2 && <div style={{ fontSize: 10, color: '#888', marginTop: 2 }}>手札とセキュリティを混ぜて、合わせて{state.n}枚を選べます</div>)
           : <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 複数の場所を合わせて選ぶ破棄はまだ動きません</div>)}
-        {state.zone === 'deck' && state.who === 'opp' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 相手のデッキだけの破棄はまだ動きません</div>}
         {state.who === 'both' && !state.zone.includes('+') && state.zone !== 'hand' && state.zone !== 'deck' && <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: お互い</div>}
         {EFF_DISCARD_HOLDER_ZONES.has(state.zone) && state.who !== 'self' && row(state.zone === 'tamer' ? 'どのテイマー:' : 'どのデジモン:', (
           <ButtonGroup options={[{ code: 'one', label: '1体' }, { code: 'all', label: '全て（それぞれから）' }, { code: 'pool', label: '体を決めずに合わせて選ぶ' }]}
@@ -5102,7 +5100,7 @@ function EffectDiscardPicker({ state, onChange, part, types, onTypesChange }: { 
     </div>
   );
 }
-// コストの「破棄」で🎯対象に出す場所（エンジンの汎用 discard が扱えるもの: own/opponent/both_hand・own/both_deck。opponent_deck はエンジン未対応）
+// コストの「破棄」で🎯対象に出す場所（エンジンの汎用 discard が扱えるもの: own/opponent/both_hand・own/opponent/both_deck）
 // セキュリティ（自分/相手）も対象で選ぶ（「自分のセキュリティを上から1枚破棄することで」→ security_trash_top ＋ target own_security）
 const COST_DISCARD_TGT_ZONES: Record<string, string[]> = { own: ['hand', 'deck', 'security'], opp: ['hand', 'deck', 'security'], both: ['hand', 'deck'] };
 const COST_DISCARD_ZONE_OF_TARGET: Record<string, string> = {
@@ -9714,9 +9712,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
                     「〜なら、上限+N」は、下の「🎯 発動条件」に条件を入れます（条件を満たすときだけ増減）。
                   </div>
-                  {((editingAlt!.conditions || []).some((p) => p.base) || (editingAlt!.conditionsChain || []).some((e) => e.conditions.some((p) => p.base))) && editingAlt!.applyCostModToPrev && (
-                    <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 条件は保存されますが、対戦ではまだ条件を見ず、常に増減します</div>
-                  )}
                 </div>
               )}
             </div>
@@ -10274,9 +10269,6 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                   <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
                     「〜なら、上限+N」は、下の「🎯 発動条件」に条件を入れます（条件を満たすときだけ増減）。
                   </div>
-                  {((editingAlt!.conditions || []).some((p) => p.base) || (editingAlt!.conditionsChain || []).some((e) => e.conditions.some((p) => p.base))) && editingAlt!.applyCostModToPrev && (
-                    <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 条件は保存されますが、対戦ではまだ条件を見ず、常に増減します</div>
-                  )}
                 </>
               )}
             </div>

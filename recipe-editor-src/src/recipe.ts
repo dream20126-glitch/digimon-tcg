@@ -1696,7 +1696,7 @@ function embedPrevMods(headObj: any, seg: AltAction[], altObjs: any[]): any[] {
       if (refFilter) mod.ref_filter = refFilter;
     }
     // 発動条件（「相手のトラッシュが10枚以上なら、この効果のLv.上限+2」EX10-049）。条件を満たすときだけ増減する。
-    // 以前は「直前の効果に適用」にすると条件が保存で消えていた。⚠ エンジン未対応（今は条件を見ずに常に増減する）
+    // 以前は「直前の効果に適用」にすると条件が保存で消えていた
     Object.assign(mod, altConditionFields(a));
     // 直前の（まだ除去されていない）効果を探す
     let prevIdx = -1;

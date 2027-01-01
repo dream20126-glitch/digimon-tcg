@@ -2990,7 +2990,10 @@ export function doEvolveFromEffect(card, handIdx, slotIdx, cost, side, callback)
 //  - テイマーの進化元効果は得る／【セキュリティ】効果は得ない（進化元効果の読み取りがそうなっている）
 // レスト/アクティブは通常の進化と同じく引き継ぐ。
 // card: 進化先（手札）, tamer: 自分のテイマーエリアのテイマー, cost: 支払うコスト（軽減計算済み）, side: 'player'|'ai'
-export function doEvolveFromTamer(card, tamer, cost, side, callback) {
+// opts.byEffect: 効果による進化（「このテイマーをトラッシュの『デーモン』に進化できる」新田正貴 EX14-073）。ターン終了の判定・
+// 【進化時】の保留は doEvolveFromEffect と同じ（進化先は呼び出し元がトラッシュ等から取り出しておく）
+export function doEvolveFromTamer(card, tamer, cost, side, callback, opts) {
+  const byEffect = !!(opts && opts.byEffect);
   side = side === 'ai' ? 'ai' : 'player';
   const p = bs[side];
   const ti = (p.tamerArea || []).indexOf(tamer);
@@ -3014,7 +3017,7 @@ export function doEvolveFromTamer(card, tamer, cost, side, callback) {
   const _hi = p.hand.indexOf(card);
   if (_hi !== -1) p.hand.splice(_hi, 1);
   if (side === 'player') bs.selHand = null;
-  addLog('⬆ テイマー「' + tamer.name + '」→「' + evolved.name + '」進化！（コスト ' + cost + '）');
+  addLog('⬆ テイマー「' + tamer.name + '」→「' + evolved.name + '」進化！（' + (byEffect ? '効果・' : '') + 'コスト ' + cost + '）');
   if (side === 'player' && _onlineMode && _sendCommand) {
     try { _sendCommand({ type: 'evolve', cardName: evolved.name, baseName: tamer.name || '', cardImg: evolved.imgSrc || '', evolveCost: cost }); } catch (_) {}
   }
@@ -3025,8 +3028,16 @@ export function doEvolveFromTamer(card, tamer, cost, side, callback) {
     if (side === 'player') playerSpendMemory(cost, true);
     else aiSpendMemory(cost);
     doDraw(side, '進化ドロー', () => {
-      const finish = () => { delete evolved._evolvedFromTamer; renderAll(true); callback && callback(true); };
-      if (hasKeyword(evolved, '【進化時】') || _hasCostRestPending(bs)) _hooks.checkAndTriggerEffect(evolved, '【進化時】', finish, side);
+      const _end = () => { renderAll(true); if (byEffect && side === 'player') checkPlayerPendingTurnEnd({ noFlush: true }); callback && callback(true); };
+      const finish = () => { delete evolved._evolvedFromTamer; _end(); };
+      if (byEffect && hasKeyword(evolved, '【進化時】') && (bs._deferEvoTriggerDepth || 0) > 0) {
+        // 元の効果が全て終わってから発揮する（_evolvedFromTamer の印はその【進化時】のために残す）
+        if (!Array.isArray(bs._deferredEvoTriggers)) bs._deferredEvoTriggers = [];
+        bs._deferredEvoTriggers.push({ card: evolved, side });
+        addLog('⏳ 「' + evolved.name + '」の【進化時】は、元の効果の処理が終わってから発揮します');
+        if (typeof window._hudSetDeferredEvo === 'function') window._hudSetDeferredEvo(bs._deferredEvoTriggers);
+        _end();
+      } else if (hasKeyword(evolved, '【進化時】') || _hasCostRestPending(bs)) _hooks.checkAndTriggerEffect(evolved, '【進化時】', finish, side);
       else finish();
     }, { deferDismiss: false });
   });

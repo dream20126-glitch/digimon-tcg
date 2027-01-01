@@ -2730,7 +2730,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         if (ctx.bs) ctx.bs._lastActionCount = 1;
         _destroyWithFx(player, _dsIdx, ctx,
           (c, cb) => playEffect(action.code, { card: c, ctx }, cb, { visualType: action.visualType, frameColor: action.frameColor }),
-          (gone) => callback(gone));
+          (gone) => { if (gone) _noteDestroyed(ctx, _dsCard); callback(gone); });
         break;
       }
       // 自分と相手の両方（target_both）/ テイマーを含む相手のカード（filter.type_in にテイマー）:
@@ -2795,12 +2795,12 @@ function runOneAction(action, defaultTarget, ctx, callback) {
               const ti = (owner.tamerArea || []).indexOf(e.card);
               if (ti === -1) { _dbNext(); return; }
               _doDestroyTamer(owner, ti, ctx, () => {
-                if ((owner.tamerArea || []).indexOf(e.card) === -1) { _dbGone++; _dbFx(e.card, _dbNext); } else _dbNext();
+                if ((owner.tamerArea || []).indexOf(e.card) === -1) { _dbGone++; _noteDestroyed(ctx, e.card); _dbFx(e.card, _dbNext); } else _dbNext();
               });
             } else {
               const bi = owner.battleArea.indexOf(e.card);
               if (bi === -1) { _dbNext(); return; }
-              _destroyWithFx(owner, bi, ctx, _dbFx, (gone) => { if (gone) _dbGone++; _dbNext(); });
+              _destroyWithFx(owner, bi, ctx, _dbFx, (gone) => { if (gone) { _dbGone++; _noteDestroyed(ctx, e.card); } _dbNext(); });
             }
           };
           _dbNext();
@@ -2854,7 +2854,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         // CPU が2体以上から選ぶときは「相手が対象を選択中…」を出してから（オンラインの相手と同じ見え方）
         _cpuSelectPause(ctx, effectiveSide === 'ai' && !_dAuto && destroyTargets.length > 1, () => _destroyWithFx(tgtPlayer, di, ctx,
           (c, cb) => playEffect(action.code, { card: c, ctx }, cb, { visualType: action.visualType, frameColor: action.frameColor }),
-          (gone) => { if (ctx.bs) ctx.bs._lastActionCount = gone ? 1 : 0; callback(true); }));
+          (gone) => { if (gone) _noteDestroyed(ctx, card); if (ctx.bs) ctx.bs._lastActionCount = gone ? 1 : 0; callback(true); }));
         break;
       }
       ctx.addLog(isOwn ? '🎯 自分のデジモンから消滅させる対象を選んでください' : '🎯 消滅させる対象を選んでください');
@@ -2866,7 +2866,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           void card;
           _destroyWithFx(tgtPlayer, selectedIdx, ctx,
             (c, cb) => playEffect(action.code, { card: c, ctx }, cb, { visualType: action.visualType, frameColor: action.frameColor }),
-            (gone) => { if (ctx.bs) ctx.bs._lastActionCount = gone ? 1 : 0; callback(true); });
+            (gone) => { if (gone) _noteDestroyed(ctx, card); if (ctx.bs) ctx.bs._lastActionCount = gone ? 1 : 0; callback(true); });
         } else {
           if (ctx.bs) ctx.bs._lastActionCount = 0;
           // target_own は cost 用途とみなし、キャンセル時は callback(false) で後続中止
@@ -5734,6 +5734,7 @@ function _runCountOrChoice(base, wide, ctx, store, callback) {
   const fitsWide = (e) => cardMatchesFilter(e.card, wideFilter, ctx.bs, ctx.side, ctx.card);
   const picked = [];
   const apply = () => {
+    if (base.action === 'destroy') callback = _withDestroyLog(ctx, callback);
     if (picked.length === 0) { if (ctx.bs) ctx.bs._lastActionCount = 0; showEffectFailed(EFFECT_FAILED_NO_TARGET, () => callback && callback()); return; }
     const one = Object.assign({}, base, { _costsResolved: true });
     ['alt_actions', 'alt_actions_op', 'limit', 'trigger_conditions', 'filter'].forEach((k) => delete one[k]);
@@ -6037,6 +6038,7 @@ function _runSumBudgetSelection(step, ctx, store, callback) {
   const budgetLabel = () => budgets.map(b => ({ dp: 'DP', lv: 'Lv.', cost: '登場コスト' })[b.attr] + '合計 残り' + b.left).join('・');
   const take = (e) => { picked.push(e); budgets.forEach(b => { b.left -= _sumAttrOf(e.card, b.attr); }); };
   const apply = () => {
+    if (step.action === 'destroy') callback = _withDestroyLog(ctx, callback);
     if (picked.length === 0) {
       if (ctx.bs) ctx.bs._lastActionCount = 0;
       ctx.addLog && ctx.addLog('⚠ 合計の範囲内で選べる対象がいません');
@@ -6054,7 +6056,7 @@ function _runSumBudgetSelection(step, ctx, store, callback) {
       if (e.zone === 'tamerArea') {
         const ti = (owner.tamerArea || []).indexOf(e.card);
         if (ti === -1) { next(); return; }
-        _doDestroyTamer(owner, ti, ctx, () => { if ((owner.tamerArea || []).indexOf(e.card) === -1) done++; next(); });
+        _doDestroyTamer(owner, ti, ctx, () => { if ((owner.tamerArea || []).indexOf(e.card) === -1) { done++; _noteDestroyed(ctx, e.card); } next(); });
         return;
       }
       const idx = owner.battleArea.indexOf(e.card);
@@ -9133,6 +9135,8 @@ function _resolveFilterRefMarkers(filter, bs, side, src, snapshotOnly, deep) {
 // refCard: 数える元（「このデジモンの〜」＝発揮元のカード）。盤面が分からなければ修正しない
 function _applyLeMod(base, mod, bs, side, refCard) {
   if (!mod || typeof mod !== 'object' || !bs || !side || typeof base !== 'number') return base;
+  // 「〜なら、この効果の上限+N」（「相手のトラッシュが10枚以上なら、この効果のLv.上限+2」スカルサタモン EX10-049）: 条件を満たすときだけ増減する
+  if (_stepHasCondGate(mod) && !_evalStepConditionGate(mod, refCard, bs, side)) return base;
   let ref = mod.per_ref ? String(mod.per_ref) : '';
   // 数え方「色の種類の数」は「<参照>_colors」（getRefSourceCountDirect が色の種類で数える）
   if (ref && mod.ref_count === 'colors' && !/_colors$/.test(ref)) ref = ref + '_colors';
@@ -18675,7 +18679,7 @@ export function fireWhenHandDiscardTriggers(discardedSide, bs, ctxBase, done, on
 //    枚数は value（無ければ target の :N）。target はそのまま（どのデジモンの進化元か）
 //  - 相手のセキュリティ: target opp_security/opponent_security(:N)、位置 filter.target_stack_position
 //    → security_trash_top/bottom/select（枚数 = value か :N）
-//  - デッキ: target own_deck/both_deck(:N) → deck_trash_top（相手のデッキだけは対応する処理が無いため変換しない）
+//  - デッキ: target own_deck/opponent_deck/both_deck(:N) → deck_trash_top（target own/opponent/both）
 function _discardToLegacyStep(step) {
   if (!step || step.action !== 'discard') return null;
   const f = (step.filter && typeof step.filter === 'object') ? step.filter : null;
@@ -18683,7 +18687,7 @@ function _discardToLegacyStep(step) {
   // 対象なし＋取得元「デッキ」（from:'deck'・from_owner・deck_source_position。「自分のデッキの上から3枚破棄することで」
   // ブイドラモン ゼロ P-011）は「自分のデッキ（own_deck）」と同じ。以前は読めずに破棄しないままコストを払ったことになっていた
   if (!tgt && (step.from === 'deck' || (Array.isArray(step.from) && step.from.includes('deck')))) {
-    tgt = step.from_owner === 'both' ? 'both_deck' : 'own_deck';
+    tgt = step.from_owner === 'both' ? 'both_deck' : /^opp/.test(String(step.from_owner || '')) ? 'opponent_deck' : 'own_deck';
   }
   const tm = /^([a-z_]+?)(?::(all|up_to_\d+|until_\d+|\d+))?$/.exec(tgt);
   const zone = tm ? tm[1] : '';
@@ -18731,11 +18735,11 @@ function _discardToLegacyStep(step) {
     delete out.filter;
     return out;
   }
-  if (zone === 'own_deck' || zone === 'both_deck') {
+  if (zone === 'own_deck' || zone === 'both_deck' || zone === 'opponent_deck' || zone === 'opp_deck') {
     // 「3枚まで破棄できる」（own_deck:up_to_3。バアルモン BT10-081・インプモン EX2-039）: 枚数は deck_trash_top で選ぶ（_deckUpTo）
     // （以前は「まで」を読めず、いつも1枚だけ破棄していた）
     const upM = /^up_to_(\d+)$/.exec(suf);
-    const out = Object.assign(base, { action: 'deck_trash_top', value: hasVal ? step.value : (upM ? parseInt(upM[1], 10) : (sufN || 1)), target: zone === 'both_deck' ? 'both' : 'own',
+    const out = Object.assign(base, { action: 'deck_trash_top', value: hasVal ? step.value : (upM ? parseInt(upM[1], 10) : (sufN || 1)), target: zone === 'both_deck' ? 'both' : zone === 'own_deck' ? 'own' : 'opponent',
       _deckUpTo: !!upM || step.value_mode === 'up_to' || undefined });
     delete out.filter;
     return out;
@@ -21538,6 +21542,7 @@ function runWithAltActions(step, ctx, store, callback) {
         if (i >= alts.length) { _cbAfterSecShuffle(); return; }
         _restoreLA();
         const a = alts[i++];
+        if (_valueFromNothing(a, ctx)) { nextAlt(); return; } // 「消滅したデジモンのLv.の数値分」で消滅していない: ポップアップも出さない
         // alt 側の gate（「さらに、効果で減っていたなら」沢城キョウ BT26-089 の gate:'cond_effect' 等）は
         // AND（順次実行）でも、満たさないときはその alt だけを実行しない
         if (a && (a.gate || a.gate_when || (Array.isArray(a.gate_extra_conditions) && a.gate_extra_conditions.length > 0))) {
@@ -22785,6 +22790,19 @@ function _effectPlayBaseCost(c, bs, side) {
 }
 
 // 効果での登場コスト（登場コストの無いカードは cost 欄）
+// 「この効果で消滅したデジモンのLv.の数値分」（デーモン EX6-058）: 消滅の効果で実際に消滅したカードを覚える。
+// ctx._destroyLog に溜め、効果が終わったら bs._lastActionCards に入れる（「直前の効果で処理したカード」）
+function _noteDestroyed(ctx, card) { if (ctx && card && Array.isArray(ctx._destroyLog) && !ctx._destroyLog.includes(card)) ctx._destroyLog.push(card); }
+function _withDestroyLog(ctx, callback) {
+  if (!ctx || !ctx.bs || Array.isArray(ctx._destroyLog)) return callback; // 外側の消滅の効果がまとめて記録する
+  const log = ctx._destroyLog = [];
+  return (...a) => { delete ctx._destroyLog; ctx.bs._lastActionCards = log; callback && callback(...a); };
+}
+// 値の参照（value_from）が0の「〜の数値分、破棄する」（消滅しなかった等）は何もしない（以前は1枚だけ破棄していた）
+function _valueFromNothing(step, ctx) {
+  return !!(step && step.value_from && (step.action === 'discard' || step.action === 'deck_trash_top') && _resolveValueFrom(step.value_from, ctx) === 0);
+}
+
 function _cardPlayCostOf(c) {
   return parseInt(c && c.playCost != null ? c.playCost : ((c && c.cost) || 0), 10) || 0;
 }
@@ -24070,6 +24088,12 @@ function executeRecipeStep(step, ctx, store, callback) {
 
   // 値の参照（value_from）: 数値をコストで処理したカード・直前の効果で処理したカードから求める
   // （クティーラモン LM-006 value_from:{ref:'cost_card',attr:'cost',sign:'minus'}）。value を置き換えたコピーで続ける
+  if (_valueFromNothing(step, ctx)) {
+    if (ctx.bs) ctx.bs._lastActionCount = 0;
+    ctx.addLog && ctx.addLog('💨 参照する数値が0のため、破棄しない');
+    callback && callback(_COST_STEP_SET.has(step) ? false : undefined);
+    return;
+  }
   if (step.value_from && typeof step.value_from === 'object') {
     const _vf = _resolveValueFrom(step.value_from, ctx);
     if (_vf !== null) {
@@ -24957,7 +24981,8 @@ function executeRecipeStep(step, ctx, store, callback) {
           }
           // from_filter.cost_sum_le（「登場コスト合計Nまで」メルヴァモン BT26-081）: 合計コストの予算。
           // 予算を超えるカードは最初から候補に含めない
-          const _costSumLe = (_filter && _filter.cost_sum_le != null) ? (parseInt(_filter.cost_sum_le, 10) || 0) : null;
+          // 上限の修正（cost_le_mod。「相手のトラッシュ10枚ごとにこの効果の登場コスト上限+4」デーモンX抗体 BT24-078）は発揮した時点の数で決める
+          const _costSumLe = (_filter && _filter.cost_sum_le != null) ? _applyLeMod(parseInt(_filter.cost_sum_le, 10) || 0, _filter.cost_le_mod, ctx.bs, ctx.side, ctx.card) : null;
           if (_costSumLe != null) {
             _handCands = _handCands.filter(c => _cardPlayCostOf(c) <= _costSumLe);
             _trashCands = _trashCands.filter(c => _cardPlayCostOf(c) <= _costSumLe);
@@ -25188,7 +25213,9 @@ function executeRecipeStep(step, ctx, store, callback) {
       // --- 進化元の候補（battleArea の添字。-1 は育成エリアのデジモン） ---
       // 「育成エリアの」（breed_only）/「エリアの」（include_breed）なら育成エリアのデジモンも候補（_evoBreedMode）
       const _evoBrMode = _evoBreedMode(step);
-      const _evoBaseAt = (slot) => slot === -1 ? player.ikusei : player.battleArea[slot];
+      // -2 は「このテイマー」（「このテイマーをトラッシュの『デーモン』に〜進化できる」新田正貴 EX14-073）。テイマーエリアから進化する
+      const _evoSelfTamer = ctx.card && (player.tamerArea || []).includes(ctx.card) ? ctx.card : null;
+      const _evoBaseAt = (slot) => slot === -2 ? _evoSelfTamer : slot === -1 ? player.ikusei : player.battleArea[slot];
       let _evoBaseIdxs = [];
       if (ctx._forceTargetIdx !== undefined && _evoTgtBase === 'own') {
         // 「そのデジモン」に決まっていても、進化させるデジモンの条件（filter。from_filter と両方あるとき）は見る
@@ -25215,6 +25242,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       } else {
         const _si = ctx.card ? player.battleArea.indexOf(ctx.card) : -1;
         if (_si !== -1) _evoBaseIdxs = [_si];
+        else if (_evoSelfTamer && (_evoTgtBase === 'self_card' || _evoTgtBase === 'self')) _evoBaseIdxs = [-2];
       }
       if (_evoBaseIdxs.length === 0) { _evoFail('進化させるデジモンがいません'); break; }
       // --- 進化先の候補 ---
@@ -25270,7 +25298,9 @@ function executeRecipeStep(step, ctx, store, callback) {
         const _evoBase = _evoBaseAt(slotIdx);
         _applyEvolvingEffects(chosen, _evoBase, _evoCostFor(chosen, slotIdx), !!step.cost_free, ctx, (_cost) => {
         // その間に進化させるデジモンが場を離れていたら進化できない。並びが変わっていれば位置を取り直す
-        if (slotIdx !== -1) {
+        if (slotIdx === -2) {
+          if (!(player.tamerArea || []).includes(_evoBase)) { callback(_evoIsCost ? false : undefined); return; }
+        } else if (slotIdx !== -1) {
           slotIdx = player.battleArea.indexOf(_evoBase);
           if (slotIdx === -1) { callback(_evoIsCost ? false : undefined); return; }
         }
@@ -25290,10 +25320,12 @@ function executeRecipeStep(step, ctx, store, callback) {
             ? !((ctx.bs._deferEvoTriggerDepth || 0) > 0)
             : (step._andHead || (ctx._stepsLeft || 0) > 0)));
           if (_evoDefer) { ctx.bs._deferEvoTriggerDepth = (ctx.bs._deferEvoTriggerDepth || 0) + 1; ctx._evoRoot.pending = true; }
-          window.doEvolveFromEffect(chosen, _hIdx, slotIdx, _cost, ctx.side, () => {
+          const _evoDone = () => {
             if (_evoDefer) ctx.bs._deferEvoTriggerDepth = Math.max(0, (ctx.bs._deferEvoTriggerDepth || 1) - 1);
             callback();
-          });
+          };
+          if (slotIdx === -2) window.doEvolveFromTamer(chosen, _evoBase, _cost, ctx.side, _evoDone, { byEffect: true });
+          else window.doEvolveFromEffect(chosen, _hIdx, slotIdx, _cost, ctx.side, _evoDone);
         } else { callback(); }
         });
       };
@@ -25524,6 +25556,7 @@ function executeRecipeStep(step, ctx, store, callback) {
 
     // === 消滅（1体ずつ選択→演出） ===
     case 'destroy': {
+      callback = _withDestroyLog(ctx, callback);
       const targetData = step.card ? store[step.card] : null;
       if (targetData) {
         const targets = Array.isArray(targetData) ? targetData : [targetData];
@@ -25538,7 +25571,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           // 消滅時効果・「デジモンが消滅したとき」反応、オンライン同期は doDestroy 側で行う）
           doDestroy(opponent, t.idx, ctx, (removed) => {
             if (removed !== true) { destroyOneByOne(); return; } // 消滅しなかった
-            _destroyedCount++;
+            _destroyedCount++; _noteDestroyed(ctx, c);
             // 消滅演出（効果での消滅＝稲妻）→ 完了後に次の1体
             _effectDestroyFx(ctx, opponent, c, () => setTimeout(destroyOneByOne, window._destroyFxBatch ? 0 : 300));
           });
@@ -25598,7 +25631,7 @@ function executeRecipeStep(step, ctx, store, callback) {
                 }
                 doDestroy(opponent, i, ctx, (removed) => {
                   if (removed !== true) { _dnStep(); return; }
-                  _dnGone++;
+                  _dnGone++; _noteDestroyed(ctx, c);
                   _effectDestroyFx(ctx, opponent, c, () => setTimeout(_dnStep, window._destroyFxBatch ? 0 : 300));
                 });
               };
@@ -25676,6 +25709,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           matchedIdxs = matchedIdxs.filter(i => (parseInt(tgtPlayer.battleArea[i].level) || 0) === extreme);
         }
         if (matchedIdxs.length === 0) {
+          if (ctx.bs) ctx.bs._lastActionCount = 0; // 「この効果で消滅しなかったなら」が前の効果の枚数を見ないように（デーモン EX10-009）
           ctx.addLog('⚠ 条件に一致するカードがありません');
           callback();
           return;
@@ -25709,7 +25743,7 @@ function executeRecipeStep(step, ctx, store, callback) {
           // オンライン同期も doDestroy 側で送る＝ここでは送らない）
           doDestroy(tgtPlayer, idx, ctx, (removed) => {
             if (removed !== true) { destroyMatchingNext(); return; } // 消滅しなかった
-            _dmCount++;
+            _dmCount++; _noteDestroyed(ctx, c);
             // 効果での消滅＝稲妻（「全て」はまとめて落とす）
             _effectDestroyFx(ctx, tgtPlayer, c, () => setTimeout(destroyMatchingNext, window._destroyFxBatch ? 0 : 300));
           });
@@ -27965,10 +27999,13 @@ function executeRecipeStep(step, ctx, store, callback) {
     // === デッキの上からN枚破棄（自分側）1枚ずつ表示+カード移動演出 ===
     case 'deck_trash_top': {
       const n = step.value || 1;
+      // 「相手のデッキの上からN枚破棄する」（target: opponent。イビルモン BT24-069・デーモン EX10-009 等）: 破棄するのは相手のデッキだけ
+      const _dtOppOnly = /^opp/.test(String(step.target || ''));
+      const _dtDeck = (_dtOppOnly ? opponent.deck : player.deck) || [];
       // 「N枚まで」: 先に枚数（1〜N枚。デッキの残りまで）を選ぶ。使うかどうかは発揮の確認で選んでいるので0枚は出さない
       // （公式Q&A: 発揮したら必ず1枚は破棄する）。CPU は、デッキが5枚残る範囲でできるだけ多く
       if (step._deckUpTo && !step._deckCountChosen) {
-        const _duMax = Math.min(n, (player.deck || []).length);
+        const _duMax = Math.min(n, _dtDeck.length);
         if (_duMax <= 0) {
           if (ctx.bs) ctx.bs._lastActionCount = 0;
           ctx.addLog && ctx.addLog('💨 デッキのカードが無く、破棄できない');
@@ -27981,12 +28018,12 @@ function executeRecipeStep(step, ctx, store, callback) {
           executeRecipeStep(st2, ctx, store, callback);
         };
         if (_duMax === 1) _duGo(1);
-        else if (ctx.side !== 'player' || typeof document === 'undefined') _duGo(Math.max(1, Math.min(_duMax, player.deck.length - 5)));
-        else _askDiscardCount('🗑 デッキの上から何枚破棄しますか？（' + _duMax + '枚まで）', _duMax, _duGo);
+        else if (ctx.side !== 'player' || typeof document === 'undefined') _duGo(_dtOppOnly ? _duMax : Math.max(1, Math.min(_duMax, player.deck.length - 5)));
+        else _askDiscardCount('🗑 ' + (_dtOppOnly ? '相手の' : '') + 'デッキの上から何枚破棄しますか？（' + _duMax + '枚まで）', _duMax, _duGo);
         break;
       }
       // コスト（「デッキの上から3枚破棄することで」）はデッキが足りなければ支払えない
-      if (_COST_STEP_SET.has(step) && (player.deck || []).length < n) {
+      if (_COST_STEP_SET.has(step) && _dtDeck.length < n) {
         ctx.addLog && ctx.addLog('💨 デッキのカードが足りず、破棄できない');
         callback && callback(false);
         break;
@@ -27995,7 +28032,7 @@ function executeRecipeStep(step, ctx, store, callback) {
       // 何が破棄されたか、相手の分も両方の画面で見せる（以前オンラインでは、効果を使った側に相手の分が出ず、相手側では
       // お互いの分が重なって出ていた）。オンラインの相手のデッキの中身は相手の端末にしかないので、相手の端末に破棄してもらい、
       // 落ちたカードを返してもらう（_waitDeckTrashed）
-      const _dtMutual = /^both/.test(String(step.target || ''));
+      const _dtMutual = _dtOppOnly || /^both/.test(String(step.target || ''));
       const _dtMutualRemote = _dtMutual && _isMutualRemote(ctx);
       const _dtOppPre = ctx.side === 'player' ? '相手の' : '';
       const _dtShowOpp = (cards, done) => {
@@ -28028,6 +28065,13 @@ function executeRecipeStep(step, ctx, store, callback) {
         if (moved.length > 0) { _noteSelfDiscard(ctx, _flipSide(ctx.side), moved, 'deck'); _noteDeckDiscard(ctx, _flipSide(ctx.side)); }
         _dtShowOpp(moved, done);
       };
+      if (_dtOppOnly) {
+        const _dtN = Math.min(n, _dtDeck.length);
+        if (_dtN === 0) ctx.addLog && ctx.addLog('💨 ' + (ctx.side === 'player' ? '相手' : '自分') + 'のデッキのカードが無く、破棄できない');
+        // 破棄した枚数（「この効果で破棄した1枚ごとに」等）は、見せ終わってから記録する
+        _dtOpp(() => { if (ctx.bs) ctx.bs._lastActionCount = _dtN; ctx.renderAll && ctx.renderAll(); callback && callback(); });
+        break;
+      }
       const _dtCallback = callback;
       callback = (...a) => _dtOpp(() => _dtCallback(...a));
       // CPU のデッキは「相手のデッキ → 相手のトラッシュ」と出す（以前は自分のデッキのように出ていた）

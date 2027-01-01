@@ -3488,8 +3488,12 @@ function resolveOnlineBlock(blockerIdx, cmd) {
               sendStateSync();
               // ≪貫通≫: ブロッカーを撃破し atk が貫通を持つなら攻撃側に追加セキュリティチェックを要求
               // （その場合のアタック終了は、攻撃側のセキュリティチェックの終わりで行う）
-              _sendBlockBattleDone(atkHasPenetrate ? { penetrate: true } : null);
-              if (atkHasPenetrate) sendCommand({ type: 'penetrate_security_check', atkIdx: cmd.atkIdx });
+              // こちらのセキュリティが0枚なら、チェックするカードが無いので何もせずアタック終了へ（≪貫通≫はプレイヤーへのアタックではないので、
+              // 勝利にはならない。公式ルール 1-2-3-1・16-7-1。以前はここで頼んでしまい、ダイレクトアタックで勝ちになっていた）
+              const penCheck = atkHasPenetrate && (bs.player.security || []).length > 0;
+              if (atkHasPenetrate && !penCheck) addLog('🗡 【貫通】: セキュリティが0枚なので、チェックするカードが無い');
+              _sendBlockBattleDone(penCheck ? { penetrate: true } : null);
+              if (penCheck) sendCommand({ type: 'penetrate_security_check', atkIdx: cmd.atkIdx });
             };
             // ターンプレイヤー（攻撃側）の「バトルで相手のデジモンを消滅させたとき」等（攻撃側の端末に委譲）を先に、
             // そのあとブロッカーの【消滅時】（公式ルール 15-4-3-5。以前はブロッカーの【消滅時】が先だった）

@@ -970,6 +970,9 @@ export interface CostStep {
   altCosts?: CostStep[];
   // action:'evolve' 専用:「コストを支払わずに進化させる」。JSON では step.cost[].cost_free に serialize
   costFree?: boolean;
+  // action:'evolve' 専用: 進化先＝このカード（「そのデジモンをこのカードに進化させることで」BT24-078）。JSON では step.cost[].evolve_into
+  // 進化させるデジモン（①）の条件は containerFilter（cost[].filter）、進化先のカード（②）の条件は fromFilter（cost[].from_filter）
+  evolveInto?: 'self_card';
   // action:'evolve' 専用:「進化条件を無視して進化させる」。JSON では step.cost[].ignore_evolve_condition
   ignoreEvolveCondition?: boolean;
   // 登場/進化等の「進化コストNで進化できる」（増減ではなくコストそのものを指定）。JSON では fixed_cost:N。

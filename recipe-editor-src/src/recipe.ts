@@ -366,6 +366,7 @@ function buildCostArray(costs: CostStep[] | undefined): any[] | undefined {
     const dg = (c.designatedGroups || []).filter((g) => (g.conditions || []).some((p) => p.base) || (g.conditionChain || []).length > 0);
     if (dg.length > 0) cs.designated_groups = buildDesignatedGroupsFields(dg);
     if (c.ignoreEvolveCondition) cs.ignore_evolve_condition = true;
+    if (c.action === 'evolve' && c.evolveInto === 'self_card') cs.evolve_into = 'self_card';
     // 値の数え方（「2枚までを〜することで」＝up_to）
     if (c.valueMode) cs.value_mode = c.valueMode;
     if (c.blindPick) cs.blind_pick = true;
@@ -445,10 +446,20 @@ function buildCostArray(costs: CostStep[] | undefined): any[] | undefined {
   });
 }
 
+// 読込: コストの「進化させる」の condition 等は進化先のカードの条件（エンジンも同じ読み方）。画面では「② 進化先のカードの条件」
+// （from_filter）で編集するので移す（BT18-100・BT26-085）。from_filter が既にあるもの・「または」を含むものはそのまま
+function evolveCostCondsToFromFilter(c: any): any {
+  if (!c || c.action !== 'evolve' || !c.condition || c.from_filter || c.condition_chain || c.condition_op === 'or') return c;
+  const { condition, when, extra_conditions, ...rest } = c;
+  const pairs = [condition, when, ...(Array.isArray(extra_conditions) ? extra_conditions : [])].filter(Boolean).map((s: any) => stringToPair(String(s)));
+  const ff = buildFilterObject(pairs);
+  return ff ? { ...rest, from_filter: ff } : c;
+}
 // buildCostArray の逆変換。step.cost[] / alt_actionの.cost[] のどちらでも使う共通ロジック
 function parseCostArray(rawCost: any): CostStep[] {
   if (!Array.isArray(rawCost)) return [];
-  return rawCost.map((c: any) => {
+  return rawCost.map((c0: any) => {
+    const c = evolveCostCondsToFromFilter(c0);
     const condArr: ConditionPair[] = [];
     if (c?.condition) condArr.push(stringToPair(String(c.condition)));
     if (c?.when) condArr.push(stringToPair(String(c.when)));
@@ -505,6 +516,7 @@ function parseCostArray(rawCost: any): CostStep[] {
       designatedGroups: Array.isArray(c?.designated_groups) && c.designated_groups.length > 0
         ? parseDesignatedGroupsField({ designated_groups: c.designated_groups }) : undefined,
       ignoreEvolveCondition: !!c?.ignore_evolve_condition || undefined,
+      evolveInto: c?.evolve_into === 'self_card' ? 'self_card' as const : undefined,
     };
   });
 }

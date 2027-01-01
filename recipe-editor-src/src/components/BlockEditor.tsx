@@ -2587,23 +2587,11 @@ function CostListEditor({
             )}
           </>
         );
-        return (
-          <div key={i} style={{ marginBottom: 6, padding: 6, border: compactOr ? '1px dashed #e65100' : '1px solid #ffe0b2', borderRadius: 4, background: compactOr ? '#fffaf3' : '#fffbe6' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontSize: 11, color: compactOr ? '#e65100' : '#b76e00', fontWeight: 'bold' }}>{compactOr ? `OR（または）置き先${i + 2}` : `コスト${indexOffset + i + 1}${labelSuffix}`}</div>
-              <button
-                onClick={() => removeCost(i)}
-                style={{ padding: '0 8px', border: '1px solid #d33', color: '#d33', background: 'white', borderRadius: 3, cursor: 'pointer', fontSize: 11, height: 22 }}
-              >
-                ✕
-              </button>
-            </div>
-            {/* アクション（よく使うコストアクション + 破棄(場所) + デッキに戻す/セキュリティに置く(位置) + その他） */}
-            <div style={{ marginTop: 4 }}>
-              {/* 置き先2以降（②共通）は置き先の設定だけ出す: アクションのボタン列は出さない（〇〇に置くのまま） */}
-              {!compactOr && (<>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 2 }}>
-                <div style={{ fontSize: 10, color: '#555' }}>アクション</div>
+        // 進化させる: アクション欄の「進化」と同じ紫の枠で、① 進化させるデジモン → ② 進化先のカード の順に選ぶ（1/1 ユーザー要望）
+        const evolveBox = cAct === 'evolve';
+        // コストを支払わず・進化条件を無視して
+        const costFlagsJsx = (
+          <>
                 {/* action:'evolve' / 'summon': コストを支払わずに進化/登場させる */}
                 {(c.action === 'evolve' || c.action === 'summon') && (
                   <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap', fontWeight: 'normal' }}>
@@ -2625,6 +2613,227 @@ function CostListEditor({
                     進化条件を無視して
                   </label>
                 )}
+          </>
+        );
+        // 📥場所（どこから）と位置。進化させるでは②の枠の中に出す
+        const costFromJsx = (
+          <>
+              {/* 📥場所: 辞書の hasFromZones=true なアクション（例:「テイマーの下に置く」）
+                  選択時、および「進化させる」(evolve。登場/使用/リンクと同じくビルトインの
+                  取得元エリア持ちアクション。BUILTIN_FROM_ZONE_ACTIONS参照)選択時に表示。
+                  破棄ボタン(DISCARD_ZONE_MAP)とは独立した汎用機構。
+                  「〇〇に置く」(isPlaceActive)専用の📥場所パネルと辞書側hasFromZonesが
+                  両方満たされるアクション（place_on_security_top等）では二重表示になって
+                  しまうため、isPlaceActive中はこちらを出さない */}
+              {(() => {
+                // 破棄は専用の「📥 場所（どこから破棄するか）」で設定するので出さない（二重表示になる）
+                if (isPlaceActive || isDiscardActive || (!costActionHasFlag('hasFromZones') && c.action !== 'evolve' && c.action !== 'summon')) return null;
+                const zones = c.fromZones || [];
+                const op = c.fromZonesOp || 'or';
+                const toggleZone = (code: string) => {
+                  const next = zones.includes(code) ? zones.filter((z) => z !== code) : [...zones, code];
+                  updateCost(i, { ...c, fromZones: next });
+                };
+                return (
+                  <div style={{ marginTop: 4 }}>
+                    <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>{evolveBox ? (c.evolveInto === 'self_card' ? '📥 このカードがある場所' : '📥 どこから') : '📥 場所'}</div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {FROM_ZONES.map((z) => {
+                        const active = zones.includes(z.code);
+                        return (
+                          <button
+                            key={z.code}
+                            type="button"
+                            onClick={() => toggleZone(z.code)}
+                            style={{
+                              padding: '3px 9px', borderRadius: 5,
+                              border: active ? '2px solid #1a4f8a' : '1px solid #bbb',
+                              background: active ? '#1a4f8a' : '#f5f5f5',
+                              color: active ? '#fff' : '#333',
+                              fontWeight: active ? 'bold' : 'normal',
+                              cursor: 'pointer', fontSize: 11,
+                            }}
+                          >
+                            {z.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {c.action === 'evolve' && zones.some((z) => z !== 'hand' && z !== 'trash') && (
+                      <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>
+                        ⚠ エンジン未対応: 「進化させる」で使える場所は手札とトラッシュだけです（他は保存はできますが動作しません）
+                      </div>
+                    )}
+                    {zones.length >= 2 && (
+                      <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
+                        <span style={{ color: '#666' }}>結合:</span>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 2, cursor: 'pointer' }}>
+                          <input type="radio" name={`costFromZonesOp_${i}`} checked={op === 'or'} onChange={() => updateCost(i, { ...c, fromZonesOp: 'or' })} style={{ margin: 0 }} />
+                          OR（いずれか）
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 2, cursor: 'pointer' }}>
+                          <input type="radio" name={`costFromZonesOp_${i}`} checked={op === 'and'} onChange={() => updateCost(i, { ...c, fromZonesOp: 'and' })} style={{ margin: 0 }} />
+                          AND（全て）
+                        </label>
+                      </div>
+                    )}
+                    {c.evolveInto !== 'self_card' && zones.some((z) => z !== 'evo_source' && z !== 'stacked_cards' && z !== 'linked') && (
+                      <div style={{ marginTop: 4 }}>
+                        <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👤 誰の場所か</div>
+                        <ButtonGroup
+                          options={[{ code: '', label: 'どちらでも' }, { code: 'self', label: '自分' }, { code: 'opponent', label: '相手' }]}
+                          value={c.fromZoneOwner || ''}
+                          onChange={(v) => updateCost(i, { ...c, fromZoneOwner: (v || undefined) as 'self' | 'opponent' | undefined })}
+                          accentColor="#1a4f8a"
+                        />
+                      </div>
+                    )}
+                    {(zones.includes('evo_source') || zones.includes('stacked_cards')) && (
+                      <EvoSourceOwnerPicker label={zones.includes('stacked_cards') && !zones.includes('evo_source') ? '重ねられているカードの対象' : '進化元の対象'} owner={c.evoSourceOwner} zoneOwner={c.fromZoneOwner} cardType={c.evoSourceCardType} accent="#1a4f8a"
+                        onChange={(p) => updateCost(i, { ...c, ...p })}
+                        holder={{ pairs: c.evoHolderFilter, chain: c.evoHolderFilterChain, dict, onChange: (p) => updateCost(i, { ...c, ...p }) }}
+                        position={{ label: zones.includes('stacked_cards') ? '重ねられているカードの位置' : '進化元の位置', value: c.evoSourcePosition, onChange: (v) => updateCost(i, { ...c, evoSourcePosition: v }) }} />
+                    )}
+                    {zones.includes('linked') && (
+                      <div style={{ marginTop: 4 }}>
+                        <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>リンクカードの対象</div>
+                        <ButtonGroup
+                          options={[{ code: '', label: '指定なし' }, { code: 'self', label: 'このデジモン' }, { code: 'other', label: '他のデジモン' }]}
+                          value={c.linkedOwner || ''}
+                          onChange={(v) => updateCost(i, { ...c, linkedOwner: (v || undefined) as 'self' | 'other' | undefined })}
+                          accentColor="#1a4f8a"
+                        />
+                        {c.linkedOwner === 'other' && (
+                          <div style={{ marginTop: 4 }}>
+                            <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👤 自分/相手</div>
+                            <ButtonGroup
+                              options={[{ code: '', label: 'どちらでも' }, { code: 'self', label: '自分' }, { code: 'opponent', label: '相手' }]}
+                              value={c.fromZoneOwner || ''}
+                              onChange={(v) => updateCost(i, { ...c, fromZoneOwner: (v || undefined) as 'self' | 'opponent' | undefined })}
+                              accentColor="#1a4f8a"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              {/* 場所に「セキュリティ」/「進化元」/「重ねられているカード」を含む場合のみ:
+                  積み重ね順の上/下どちらから見るか（isPlaceActive中は901行目付近の専用パネルと
+                  二重表示になるためこちらは出さない） */}
+              {!isPlaceActive && ((c.fromZones || []).includes('security') || (c.fromZones || []).includes('evo_source') || (c.fromZones || []).includes('stacked_cards') || (c.fromZones || []).includes('deck')) && (
+                <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  {(c.fromZones || []).includes('deck') && (
+                    <div>
+                      <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 デッキの位置</div>
+                      <ButtonGroup
+                        options={[{ code: 'top', label: '上' }, { code: 'bottom', label: '下' }]}
+                        value={c.deckSourcePosition || ''}
+                        onChange={(v) => updateCost(i, { ...c, deckSourcePosition: (v || undefined) as 'top' | 'bottom' | undefined })}
+                        accentColor="#1a4f8a"
+                      />
+                    </div>
+                  )}
+                  {(c.fromZones || []).includes('security') && (
+                    <div>
+                      <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 セキュリティの位置</div>
+                      <ButtonGroup
+                        options={[{ code: 'top', label: '上' }, { code: 'bottom', label: '下' }]}
+                        value={c.securityPosition || ''}
+                        onChange={(v) => updateCost(i, { ...c, securityPosition: (v || undefined) as 'top' | 'bottom' | undefined })}
+                        accentColor="#1a4f8a"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+          </>
+        );
+        const hasEvoBaseCond = (pairs?: ConditionPair[], chain?: CostStep['containerFilterChain']) => (pairs || []).some((p) => p.base) || (chain || []).some((e) => e.conditions.some((p) => p.base));
+        // ①の条件だけで②の条件が空だと、エンジンは①の条件を進化先のカードの条件として読む。そのため①に条件を入れたとき、
+        // ②が空なら「タイプ：デジモン」を入れておく（BT7-111 と同じ形）
+        const updateEvoBase = (patch: Partial<CostStep>) => {
+          const n = { ...c, ...patch };
+          if (hasEvoBaseCond(n.containerFilter, n.containerFilterChain) && !hasEvoBaseCond(n.fromFilter, n.fromFilterChain)) n.fromFilter = [{ base: 'cond_type', value: 'デジモン' }];
+          updateCost(i, n);
+        };
+        const costEvolveJsx = evolveBox ? (
+          <div style={EVO_BOX_STYLE}>
+            <div style={EVO_BOX_TITLE_STYLE}>🟪 進化させる</div>
+            <div style={UNDER_SUB_BOX_STYLE}>
+              <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>① 進化させるデジモン（進化元になる側・数・条件）</div>
+              {costTargetJsx}
+              {cCurTgt.l1 === 'same_target' && (
+                <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>そのデジモン＝「〜したとき」のデジモン（アタックしたデジモン等）</div>
+              )}
+              {(cCurTgt.l1 !== 'self' || hasEvoBaseCond(c.containerFilter, c.containerFilterChain)) && (
+                <ConditionChainField
+                  chain={c.containerFilterChain}
+                  legacyPairs={[]}
+                  onChainChange={(next) => updateEvoBase({ containerFilterChain: next })}
+                  dict={dict}
+                  titleBase="進化させるデジモンの条件"
+                  theme="action"
+                  accentColor="#b76e00"
+                  extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: true }}
+                  commonConditions={c.containerFilter}
+                  onCommonConditionsChange={(next) => updateEvoBase({ containerFilter: next })}
+                />
+              )}
+            </div>
+            <div style={UNDER_SUB_BOX_STYLE}>
+              <div style={{ fontSize: 11, fontWeight: 'bold', color: '#6a1b9a' }}>② 進化先のカード（どこから・条件・コスト）</div>
+              <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 10, color: '#555' }}>進化先:</span>
+                <ButtonGroup
+                  options={[{ code: '', label: '取得元から選ぶ' }, { code: 'self_card', label: 'このカード' }]}
+                  value={c.evolveInto || ''}
+                  onChange={(v) => updateCost(i, { ...c, evolveInto: v === 'self_card' ? 'self_card' : undefined })}
+                  accentColor="#b76e00"
+                />
+              </div>
+              {costFromJsx}
+              {(c.evolveInto !== 'self_card' || hasEvoBaseCond(c.fromFilter, c.fromFilterChain)) && (
+                <ConditionChainField
+                  chain={c.fromFilterChain}
+                  legacyPairs={[]}
+                  legacyOp={c.fromFilterOp}
+                  onChainChange={(next) => updateCost(i, { ...c, fromFilterChain: next })}
+                  dict={dict}
+                  titleBase="進化先のカードの条件"
+                  theme="action"
+                  accentColor="#b76e00"
+                  extraProps={{ defaultSubject: '', showSubjectSelector: false, supportsMultiValue: true, showTypeInTargetFilter: true }}
+                  commonConditions={c.fromFilter}
+                  onCommonConditionsChange={(next) => updateCost(i, { ...c, fromFilter: next })}
+                />
+              )}
+              {/* 前の形（condition）で「または」を使ったもの等、②へ移せなかった条件が残っているときだけ出す */}
+              {((c.conditions || []).length > 0 || (c.conditionChain || []).length > 0) && costCondsJsx}
+              <div style={{ marginTop: 6, display: 'flex', gap: 12, flexWrap: 'wrap' }}>{costFlagsJsx}</div>
+              {(!c.costFree || (c.value !== undefined && c.value !== '') || c.fixedCost !== undefined) && costValueJsx}
+            </div>
+          </div>
+        ) : null;
+        return (
+          <div key={i} style={{ marginBottom: 6, padding: 6, border: compactOr ? '1px dashed #e65100' : '1px solid #ffe0b2', borderRadius: 4, background: compactOr ? '#fffaf3' : '#fffbe6' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontSize: 11, color: compactOr ? '#e65100' : '#b76e00', fontWeight: 'bold' }}>{compactOr ? `OR（または）置き先${i + 2}` : `コスト${indexOffset + i + 1}${labelSuffix}`}</div>
+              <button
+                onClick={() => removeCost(i)}
+                style={{ padding: '0 8px', border: '1px solid #d33', color: '#d33', background: 'white', borderRadius: 3, cursor: 'pointer', fontSize: 11, height: 22 }}
+              >
+                ✕
+              </button>
+            </div>
+            {/* アクション（よく使うコストアクション + 破棄(場所) + デッキに戻す/セキュリティに置く(位置) + その他） */}
+            <div style={{ marginTop: 4 }}>
+              {/* 置き先2以降（②共通）は置き先の設定だけ出す: アクションのボタン列は出さない（〇〇に置くのまま） */}
+              {!compactOr && (<>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 2 }}>
+                <div style={{ fontSize: 10, color: '#555' }}>アクション</div>
+                {!evolveBox && costFlagsJsx}
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {COMMON_COST_ACTIONS.map((a) => {
@@ -2936,137 +3145,7 @@ function CostListEditor({
                   )}
                 </div>
               )}
-              {/* 📥場所: 辞書の hasFromZones=true なアクション（例:「テイマーの下に置く」）
-                  選択時、および「進化させる」(evolve。登場/使用/リンクと同じくビルトインの
-                  取得元エリア持ちアクション。BUILTIN_FROM_ZONE_ACTIONS参照)選択時に表示。
-                  破棄ボタン(DISCARD_ZONE_MAP)とは独立した汎用機構。
-                  「〇〇に置く」(isPlaceActive)専用の📥場所パネルと辞書側hasFromZonesが
-                  両方満たされるアクション（place_on_security_top等）では二重表示になって
-                  しまうため、isPlaceActive中はこちらを出さない */}
-              {(() => {
-                // 破棄は専用の「📥 場所（どこから破棄するか）」で設定するので出さない（二重表示になる）
-                if (isPlaceActive || isDiscardActive || (!costActionHasFlag('hasFromZones') && c.action !== 'evolve' && c.action !== 'summon')) return null;
-                const zones = c.fromZones || [];
-                const op = c.fromZonesOp || 'or';
-                const toggleZone = (code: string) => {
-                  const next = zones.includes(code) ? zones.filter((z) => z !== code) : [...zones, code];
-                  updateCost(i, { ...c, fromZones: next });
-                };
-                return (
-                  <div style={{ marginTop: 4 }}>
-                    <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📥 場所</div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {FROM_ZONES.map((z) => {
-                        const active = zones.includes(z.code);
-                        return (
-                          <button
-                            key={z.code}
-                            type="button"
-                            onClick={() => toggleZone(z.code)}
-                            style={{
-                              padding: '3px 9px', borderRadius: 5,
-                              border: active ? '2px solid #1a4f8a' : '1px solid #bbb',
-                              background: active ? '#1a4f8a' : '#f5f5f5',
-                              color: active ? '#fff' : '#333',
-                              fontWeight: active ? 'bold' : 'normal',
-                              cursor: 'pointer', fontSize: 11,
-                            }}
-                          >
-                            {z.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {c.action === 'evolve' && zones.some((z) => z !== 'hand') && (
-                      <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>
-                        ⚠ 「進化させる」はエンジン側が取得元を常に手札固定で処理するため、手札以外の場所指定は
-                        保存はできますが動作しません
-                      </div>
-                    )}
-                    {zones.length >= 2 && (
-                      <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
-                        <span style={{ color: '#666' }}>結合:</span>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 2, cursor: 'pointer' }}>
-                          <input type="radio" name={`costFromZonesOp_${i}`} checked={op === 'or'} onChange={() => updateCost(i, { ...c, fromZonesOp: 'or' })} style={{ margin: 0 }} />
-                          OR（いずれか）
-                        </label>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 2, cursor: 'pointer' }}>
-                          <input type="radio" name={`costFromZonesOp_${i}`} checked={op === 'and'} onChange={() => updateCost(i, { ...c, fromZonesOp: 'and' })} style={{ margin: 0 }} />
-                          AND（全て）
-                        </label>
-                      </div>
-                    )}
-                    {zones.some((z) => z !== 'evo_source' && z !== 'stacked_cards' && z !== 'linked') && (
-                      <div style={{ marginTop: 4 }}>
-                        <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👤 誰の場所か</div>
-                        <ButtonGroup
-                          options={[{ code: '', label: 'どちらでも' }, { code: 'self', label: '自分' }, { code: 'opponent', label: '相手' }]}
-                          value={c.fromZoneOwner || ''}
-                          onChange={(v) => updateCost(i, { ...c, fromZoneOwner: (v || undefined) as 'self' | 'opponent' | undefined })}
-                          accentColor="#1a4f8a"
-                        />
-                      </div>
-                    )}
-                    {(zones.includes('evo_source') || zones.includes('stacked_cards')) && (
-                      <EvoSourceOwnerPicker label={zones.includes('stacked_cards') && !zones.includes('evo_source') ? '重ねられているカードの対象' : '進化元の対象'} owner={c.evoSourceOwner} zoneOwner={c.fromZoneOwner} cardType={c.evoSourceCardType} accent="#1a4f8a"
-                        onChange={(p) => updateCost(i, { ...c, ...p })}
-                        holder={{ pairs: c.evoHolderFilter, chain: c.evoHolderFilterChain, dict, onChange: (p) => updateCost(i, { ...c, ...p }) }}
-                        position={{ label: zones.includes('stacked_cards') ? '重ねられているカードの位置' : '進化元の位置', value: c.evoSourcePosition, onChange: (v) => updateCost(i, { ...c, evoSourcePosition: v }) }} />
-                    )}
-                    {zones.includes('linked') && (
-                      <div style={{ marginTop: 4 }}>
-                        <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>リンクカードの対象</div>
-                        <ButtonGroup
-                          options={[{ code: '', label: '指定なし' }, { code: 'self', label: 'このデジモン' }, { code: 'other', label: '他のデジモン' }]}
-                          value={c.linkedOwner || ''}
-                          onChange={(v) => updateCost(i, { ...c, linkedOwner: (v || undefined) as 'self' | 'other' | undefined })}
-                          accentColor="#1a4f8a"
-                        />
-                        {c.linkedOwner === 'other' && (
-                          <div style={{ marginTop: 4 }}>
-                            <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>👤 自分/相手</div>
-                            <ButtonGroup
-                              options={[{ code: '', label: 'どちらでも' }, { code: 'self', label: '自分' }, { code: 'opponent', label: '相手' }]}
-                              value={c.fromZoneOwner || ''}
-                              onChange={(v) => updateCost(i, { ...c, fromZoneOwner: (v || undefined) as 'self' | 'opponent' | undefined })}
-                              accentColor="#1a4f8a"
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-              {/* 場所に「セキュリティ」/「進化元」/「重ねられているカード」を含む場合のみ:
-                  積み重ね順の上/下どちらから見るか（isPlaceActive中は901行目付近の専用パネルと
-                  二重表示になるためこちらは出さない） */}
-              {!isPlaceActive && ((c.fromZones || []).includes('security') || (c.fromZones || []).includes('evo_source') || (c.fromZones || []).includes('stacked_cards') || (c.fromZones || []).includes('deck')) && (
-                <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  {(c.fromZones || []).includes('deck') && (
-                    <div>
-                      <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 デッキの位置</div>
-                      <ButtonGroup
-                        options={[{ code: 'top', label: '上' }, { code: 'bottom', label: '下' }]}
-                        value={c.deckSourcePosition || ''}
-                        onChange={(v) => updateCost(i, { ...c, deckSourcePosition: (v || undefined) as 'top' | 'bottom' | undefined })}
-                        accentColor="#1a4f8a"
-                      />
-                    </div>
-                  )}
-                  {(c.fromZones || []).includes('security') && (
-                    <div>
-                      <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 セキュリティの位置</div>
-                      <ButtonGroup
-                        options={[{ code: 'top', label: '上' }, { code: 'bottom', label: '下' }]}
-                        value={c.securityPosition || ''}
-                        onChange={(v) => updateCost(i, { ...c, securityPosition: (v || undefined) as 'top' | 'bottom' | undefined })}
-                        accentColor="#1a4f8a"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
+              {!evolveBox && costFromJsx}
               {/* 📍登場先:「トラッシュから『ルーチェモン：ラルバ』1枚を空いている自分の育成エリアに登場させることで」（BT18-101 / EX10-060）。
                   効果側の BreedAreaSelect と同じ c.options の 'breed_only'（育成エリア）／'include_breed'（エリア）に保存する */}
               {c.action === 'summon' && (
@@ -3150,9 +3229,10 @@ function CostListEditor({
                 </div>
               </div>
             )}
-            {!underBox && !cHideValue && costValueJsx}
-            {!underBox && !cHideTarget && costTargetJsx}
-            {!underBox && !cHideConds && costCondsJsx}
+            {costEvolveJsx}
+            {!underBox && !evolveBox && !cHideValue && costValueJsx}
+            {!underBox && !evolveBox && !cHideTarget && costTargetJsx}
+            {!underBox && !evolveBox && !cHideConds && costCondsJsx}
             {cLeftovers.map((lo) => (
               <div key={lo.label} style={{ marginTop: 4, fontSize: 11, color: '#946200', display: 'flex', alignItems: 'center', gap: 6 }}>
                 ⚠ このアクションでは使わない{lo.label}が残っています

@@ -21496,6 +21496,12 @@ function runWithAltActions(step, ctx, store, callback) {
   }
 
   if (op === 'and') {
+    // 「〜ごとに、A し、B」（1つの効果にまとめた B。bundle）: B の数値にも、A を始める時点で数えた回数を掛ける（デーモン BT8-111
+    // 「自分のトラッシュ10枚ごとに、相手のデッキを上から3枚破棄し、このデジモンをDP+3000」の DP が +3000 のままだった）
+    let _bundleTimes = null;
+    if (step.per_count && !step.per_count_mode && ctx.bs && alts.some((a) => a && a.bundle && !a.per_count && typeof a.value === 'number')) {
+      _bundleTimes = Math.floor(getRefSourceCountDirect(_refWithCountMode(step), ctx.card, ctx.bs, ctx.side, step.ref_filter, step.ref_state) / step.per_count);
+    }
     // メイン → alt 順次。メインがcallback(false)（例: 'delay'でプレイヤーが破棄を
     // 辞退した）で終わった場合は、alt（効果2以降）を一切実行せずそのまま終了する
     // （任意コストが支払われなかった扱い。executeCostAndActionsのcost失敗時と同じ考え方）
@@ -21541,7 +21547,11 @@ function runWithAltActions(step, ctx, store, callback) {
         if (i > 0) _laSnap = _snapLA();
         if (i >= alts.length) { _cbAfterSecShuffle(); return; }
         _restoreLA();
-        const a = alts[i++];
+        let a = alts[i++];
+        if (_bundleTimes != null && a && a.bundle && !a.per_count && typeof a.value === 'number') {
+          if (_bundleTimes <= 0) { nextAlt(); return; }
+          a = Object.assign({}, a, { value: a.value * _bundleTimes });
+        }
         if (_valueFromNothing(a, ctx)) { nextAlt(); return; } // 「消滅したデジモンのLv.の数値分」で消滅していない: ポップアップも出さない
         // alt 側の gate（「さらに、効果で減っていたなら」沢城キョウ BT26-089 の gate:'cond_effect' 等）は
         // AND（順次実行）でも、満たさないときはその alt だけを実行しない
@@ -27998,7 +28008,20 @@ function executeRecipeStep(step, ctx, store, callback) {
 
     // === デッキの上からN枚破棄（自分側）1枚ずつ表示+カード移動演出 ===
     case 'deck_trash_top': {
-      const n = step.value || 1;
+      // 「〜ごとに、デッキの上からN枚破棄」（per_count）は、数えた回数を掛けた枚数（デーモン BT8-111「相手のデジモン1体ごとに
+      // 2枚」「自分のトラッシュ10枚ごとに、相手のデッキを3枚」が、何体・何枚いても1回分しか破棄していなかった）
+      let n = step.value || 1;
+      if (step.per_count) {
+        const _dtCnt = getRefSourceCountDirect(_refWithCountMode(step), ctx.card, ctx.bs, ctx.side, step.ref_filter, step.ref_state);
+        const _dtTimes = Math.floor(_dtCnt / step.per_count);
+        ctx.addLog && ctx.addLog('📊 ' + _dtCnt + '（' + step.per_count + 'ごとに）→ ' + n + '枚×' + _dtTimes + ' = ' + (n * _dtTimes) + '枚');
+        n *= _dtTimes;
+        if (n <= 0) {
+          if (ctx.bs) ctx.bs._lastActionCount = 0; // 「この効果で〜枚破棄したとき」が前の効果の枚数を見ないように
+          callback && callback(_COST_STEP_SET.has(step) ? false : undefined);
+          break;
+        }
+      }
       // 「相手のデッキの上からN枚破棄する」（target: opponent。イビルモン BT24-069・デーモン EX10-009 等）: 破棄するのは相手のデッキだけ
       const _dtOppOnly = /^opp/.test(String(step.target || ''));
       const _dtDeck = (_dtOppOnly ? opponent.deck : player.deck) || [];
@@ -28014,6 +28037,7 @@ function executeRecipeStep(step, ctx, store, callback) {
         }
         const _duGo = (k) => {
           const st2 = Object.assign({}, step, { value: k, _deckCountChosen: true });
+          delete st2.per_count; // 枚数は掛けた後の数から選び済み
           if (_COST_STEP_SET.has(step)) _COST_STEP_SET.add(st2);
           executeRecipeStep(st2, ctx, store, callback);
         };

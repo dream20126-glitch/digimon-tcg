@@ -563,6 +563,20 @@ function chainNextOf(a: any): AltAction[] | undefined {
   return (Array.isArray(a?.alt_actions) && a.alt_actions.length > 0 && a.alt_actions_op === 'and')
     ? a.alt_actions.map((c: any) => stepObjectToAltAction(c)) : undefined;
 }
+// 効果2以降の発動条件（〜なら）を保存用の形（condition / when / extra_conditions / condition_op / condition_chain）にする
+function altConditionFields(a: AltAction): Record<string, any> {
+  const out: Record<string, any> = {};
+  const validC = expandRefExistsAttributeFilters(stripDpRefFilterMarker((a.conditions || []).filter((p) => p.base)));
+  if (a.conditionsChain && a.conditionsChain.length > 0) {
+    Object.assign(out, resolveCommonPlusChainTriple(validC, a.conditionsChain));
+  } else {
+    if (validC.length >= 1) out.condition = pairToString(validC[0]);
+    if (validC.length >= 2) out.when = pairToString(validC[1]);
+    if (validC.length >= 3) out.extra_conditions = validC.slice(2).map(pairToString);
+    if (validC.length >= 2 && a.conditionsOp === 'or') out.condition_op = 'or';
+  }
+  return out;
+}
 function altActionToStepObject(a: AltAction, keywordDict?: DictEntry[]): any {
   const out: any = { action: a.action };
   if (a.value !== undefined && a.value !== '' && a.value !== null) {
@@ -587,15 +601,7 @@ function altActionToStepObject(a: AltAction, keywordDict?: DictEntry[]): any {
   if (validGate.length >= 3) out.gate_extra_conditions = validGate.slice(2).map(pairToString);
   // 発動条件（〜なら）: 効果1と同じく「共通条件」(conditions)＋エディタの条件欄(conditionsChain)の両方を出す。
   // 以前は conditionsChain を出力しておらず、効果2以降の条件欄に入れた条件が保存で消えていた
-  const validC = expandRefExistsAttributeFilters(stripDpRefFilterMarker((a.conditions || []).filter((p) => p.base)));
-  if (a.conditionsChain && a.conditionsChain.length > 0) {
-    Object.assign(out, resolveCommonPlusChainTriple(validC, a.conditionsChain));
-  } else {
-    if (validC.length >= 1) out.condition = pairToString(validC[0]);
-    if (validC.length >= 2) out.when = pairToString(validC[1]);
-    if (validC.length >= 3) out.extra_conditions = validC.slice(2).map(pairToString);
-    if (validC.length >= 2 && a.conditionsOp === 'or') out.condition_op = 'or';
-  }
+  Object.assign(out, altConditionFields(a));
   if (Array.isArray(a.fromZones) && a.fromZones.length > 0) {
     const az = a.fromZones.filter((z) => !!z);
     if (az.length === 1) out.from = az[0];
@@ -1677,6 +1683,9 @@ function embedPrevMods(headObj: any, seg: AltAction[], altObjs: any[]): any[] {
       const refFilter = buildConditionChainFilter(a.perRefFilterChain, a.perRefFilter);
       if (refFilter) mod.ref_filter = refFilter;
     }
+    // 発動条件（「相手のトラッシュが10枚以上なら、この効果のLv.上限+2」EX10-049）。条件を満たすときだけ増減する。
+    // 以前は「直前の効果に適用」にすると条件が保存で消えていた。⚠ エンジン未対応（今は条件を見ずに常に増減する）
+    Object.assign(mod, altConditionFields(a));
     // 直前の（まだ除去されていない）効果を探す
     let prevIdx = -1;
     for (let k = i - 1; k >= 0; k--) { if (!removeIdx.includes(k)) { prevIdx = k; break; } }
@@ -3028,6 +3037,13 @@ function costModToAltAction(mod: any, key = 'cost_le_mod', prevAction = ''): Alt
       if (rf.chain) alt.perRefFilterChain = rf.chain;
     }
   }
+  const conds = [mod?.condition, mod?.when, ...(Array.isArray(mod?.extra_conditions) ? mod.extra_conditions : [])].filter(Boolean);
+  if (conds.length > 0) {
+    alt.conditions = collapseRefExistsAttributeFilters(conds.map((s: any) => stringToPair(String(s))));
+    if (mod.condition_op === 'or') alt.conditionsOp = 'or';
+  }
+  const condChain = parseConditionChainStrings(mod?.condition_chain);
+  if (condChain) alt.conditionsChain = condChain;
   return alt;
 }
 // step に埋め込まれた「直前の効果に適用」の修正（cost/dp/lv_le_mod）を、元の効果（AltAction）に戻したもの。複数あればその順

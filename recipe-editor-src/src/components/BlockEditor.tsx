@@ -5639,6 +5639,8 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
   const effectGateConditions = isEditingAlt ? (editingAlt!.gateConditions || []) : [];
   const effectConditionsOp: 'and' | 'or' = isEditingAlt ? (editingAlt!.conditionsOp || 'and') : (block.conditionsOp || 'and');
   const effectConditionsChain = isEditingAlt ? editingAlt!.conditionsChain : block.conditionsChain;
+  // 編集中の効果（効果2以降も含む）に入っている発動条件の数。欄を開いておくか・件数の表示に使う
+  const effectCondCount = effectConditions.filter((c) => c.base).length + (effectConditionsChain || []).reduce((n, e) => n + e.conditions.filter((c) => c.base).length, 0);
   const effectFromZones = isEditingAlt ? (editingAlt!.fromZones || []) : (block.fromZones || []);
   const effectFromZonesOp = isEditingAlt ? (editingAlt!.fromZonesOp || 'or') : (block.fromZonesOp || 'or');
   const effectFromZoneOwner = isEditingAlt ? editingAlt!.fromZoneOwner : block.fromZoneOwner;
@@ -9629,6 +9631,12 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     ONの場合、この効果は独立したステップにはならず、直前の効果（効果{editingEffect}）の
                     「登場/使用コスト◯以下」の閾値を、上の「値」「～ごとに（倍率設定）」の設定に応じて動的に増減させます。
                   </div>
+                  <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
+                    「〜なら、上限+N」は、下の「🎯 発動条件」に条件を入れます（条件を満たすときだけ増減）。
+                  </div>
+                  {((editingAlt!.conditions || []).some((p) => p.base) || (editingAlt!.conditionsChain || []).some((e) => e.conditions.some((p) => p.base))) && editingAlt!.applyCostModToPrev && (
+                    <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 条件は保存されますが、対戦ではまだ条件を見ず、常に増減します</div>
+                  )}
                 </div>
               )}
             </div>
@@ -10183,6 +10191,12 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
                     ONの場合、この効果は独立した効果にはならず、直前の効果（効果{editingEffect}）の「{attrLabel}◯以下」の上限を、
                     「値」「～ごとに（倍率設定）」の設定に応じて増減させます。
                   </div>
+                  <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>
+                    「〜なら、上限+N」は、下の「🎯 発動条件」に条件を入れます（条件を満たすときだけ増減）。
+                  </div>
+                  {((editingAlt!.conditions || []).some((p) => p.base) || (editingAlt!.conditionsChain || []).some((e) => e.conditions.some((p) => p.base))) && editingAlt!.applyCostModToPrev && (
+                    <div style={{ fontSize: 10, color: '#c62828', marginTop: 2 }}>⚠ エンジン未対応: 条件は保存されますが、対戦ではまだ条件を見ず、常に増減します</div>
+                  )}
                 </>
               )}
             </div>
@@ -11408,9 +11422,9 @@ export function BlockEditor({ block, index, dict, onChange, onRemove, onMoveUp, 
             バースト進化は専用の「進化元の条件」「コストの条件」欄を上の🔥バナー内に
             直接表示しているため、それぞれここでの二重表示は避ける */}
         {!COST_REDUCTION_TRIGGERS.has(block.trigger) && block.trigger !== BURST_EVOLVE_TRIGGER && (
-        <details className="field" style={{ marginTop: 8 }} open={conditions.length > 0 || !!block.perCount}>
+        <details className="field" style={{ marginTop: 8 }} open={effectCondCount > 0 || (!isEditingAlt && !!block.perCount)}>
           <summary style={{ cursor: 'pointer', fontWeight: 'bold', padding: '4px 0', color: '#1a4f8a' }}>
-            🎯 発動条件{conditions.length > 0 ? ` (${conditions.length})` : ''}
+            🎯 発動条件{effectCondCount > 0 ? ` (${effectCondCount})` : ''}
           </summary>
           <div style={{ fontSize: 10, color: '#666', marginBottom: 4 }}>
             このカード自身やゲーム状況を確認する条件。対象カードを色/タイプで絞る場合は「ターゲットフィルタ」を使用

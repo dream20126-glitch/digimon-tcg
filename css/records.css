@@ -458,6 +458,25 @@ body.rp-wide #rp-bar { right: auto; }
 #rp-ev .rp-ev-log { font-size: 12px; line-height: 1.6; max-width: min(520px, 90vw); border-color: #9fb3c8aa !important; }
 #rp-ev .rp-ev-log > div + div { border-top: 1px solid #0f3a4a; }
 
+/* 盤面が高さいっぱいに広がる配置（PC・タブレット・スマホ横向き）のとき。大きさは js/replay.js の fitBoard が決める（2027-01-02） */
+#battle-screen.rp-mode.rp-fill .battle-zone { transition: none; }
+#battle-screen.rp-mode #exit-gate-row, #battle-screen.rp-mode .turn-tools, #battle-screen.rp-mode .turn-settings-wrap { display: none !important; }
+#battle-screen.rp-mode .rotate-land-btn { display: none !important; }
+#battle-screen.rp-fill .phase-bar .my-name-ribbon { left: 66%; }
+#battle-screen.rp-fill.rp-one .battle-zone { --card-h: clamp(56px, calc(100cqh - var(--sub-h) - 56px), 150px); }
+#battle-screen.rp-fill.rp-one .ai-zone { --card-h: clamp(56px, calc(100cqh - var(--sub-h) - 68px), 150px); }
+#battle-screen.rp-fill.rp-one #pl-battle-row, #battle-screen.rp-fill.rp-one #ai-battle-row { min-height: var(--card-h); }
+#battle-screen.rp-fill #rp-opphand, #battle-screen.rp-fill #rp-myhand { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 3px 12px; }
+#battle-screen.rp-fill #rp-myhand { justify-content: flex-end; }
+#battle-screen.rp-fill .rp-oh-t { font-size: 11px; white-space: nowrap; }
+#battle-screen.rp-fill .rp-oh-row { min-width: 0; min-height: 46px; }
+#battle-screen.rp-fill .rp-oh-row img { width: 33px; height: 46px; }
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  #battle-screen.rp-fill .rp-oh-row { min-height: 30px; }
+  #battle-screen.rp-fill .phase-bar { display: none; } /* ターン・フェイズは下の操作バーに出ている */
+  #battle-screen.rp-fill .rp-oh-row img { width: 22px; height: 30px; }
+}
+
 /* デッキごと: 検索・選んでいるデッキの見出し */
 .rec-search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .rec-search input { flex: 1; min-width: 0; background: #05121a; color: var(--rec-ink); border: 1px solid #1d4552; border-radius: 10px; padding: 9px 12px; font-size: 14px; box-sizing: border-box; }

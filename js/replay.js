@@ -326,7 +326,14 @@ function enter() {
   const oppInfo = scr.querySelector('.opp-info-row');
   const strip = document.createElement('div');
   strip.id = 'rp-opphand';
-  if (oppInfo && oppInfo.parentNode) oppInfo.parentNode.insertBefore(strip, oppInfo.nextSibling); else scr.prepend(strip);
+  // 盤面の高さいっぱいに広げる配置（PC・タブレット・スマホ横向き）では、相手の盤面の中に入れると盤面が狭くなるので、盤面の上に置く
+  const aiZone = scr.querySelector('.ai-zone');
+  V.placeOppHand = () => {
+    if (isFillLayout() && aiZone && aiZone.parentNode) { if (strip.nextElementSibling !== aiZone) aiZone.parentNode.insertBefore(strip, aiZone); }
+    else if (oppInfo && oppInfo.parentNode) { if (oppInfo.nextElementSibling !== strip) oppInfo.parentNode.insertBefore(strip, oppInfo.nextSibling); }
+    else if (!strip.parentNode) scr.prepend(strip);
+  };
+  V.placeOppHand();
   // 自分の手札: 本番の手札の場所は操作バーに隠れるので、相手と同じ小さい並びにしてフェイズの帯の上（右寄せ）に置く
   const myStrip = document.createElement('div');
   myStrip.id = 'rp-myhand';
@@ -374,6 +381,11 @@ function enter() {
 function onResize() { if (V) { document.body.classList.toggle('rp-wide', isWide()); fitBoard(); drawEvents(); } }
 // 広い画面（横にカードの詳細のパネルを置ける幅）
 const isWide = () => window.innerWidth >= 900;
+// 本番の盤面が「画面の高さいっぱいに広がり、相手・自分の盤面が残りの高さを分け合う」配置か（css/battle.css の 12/13 の条件と同じ）
+const isPhoneLand = () => window.matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)').matches;
+const isFillLayout = () => isPhoneLand() || window.matchMedia('(min-width: 641px) and (min-height: 541px)').matches;
+const _WRAP_PROPS = ['transform', 'transform-origin', 'margin', 'margin-bottom', 'position', 'left', 'top', 'width', 'max-width', 'height', 'max-height', 'overflow'];
+const clearWrap = (wrap) => _WRAP_PROPS.forEach((k) => wrap.style.removeProperty(k));
 // 要素 → そのカードの記録（盤面・手札の並び・出来事の表示）
 function cardFromEl(t) {
   if (!V || !t || !t.closest) return null;
@@ -445,9 +457,34 @@ function fitBoard() {
   const wrap = V.scr.querySelector('.battle-wrap');
   const bar = document.getElementById('rp-bar');
   if (!wrap) return;
-  wrap.style.transform = ''; wrap.style.marginBottom = ''; wrap.style.position = ''; wrap.style.left = ''; wrap.style.top = '';
+  clearWrap(wrap);
+  if (V.placeOppHand) V.placeOppHand();
+  const fill = isFillLayout();
+  V.scr.classList.toggle('rp-fill', fill);
   const availH = window.innerHeight - (bar ? bar.offsetHeight : 0) - 6;
   const side = document.getElementById('rp-side'), ev = document.getElementById('rp-ev');
+  // 盤面が高さいっぱいに広がる配置: 中身の高さからは大きさを決められない（盤面が潰れて手札・メモリーと重なっていた）ので、
+  // 置ける場所（操作バーの上・詳細のパネルの左）の大きさを盤面に直接渡す。小さすぎるときは、並びが崩れない大きさで描いてから縮める
+  if (fill) {
+    const SIDE_W = isWide() ? Math.min(340, Math.round(window.innerWidth * 0.3)) : 0, GAP = SIDE_W ? 12 : 0, PAD = SIDE_W ? 8 : 0;
+    const boxW = Math.min(1280, window.innerWidth - SIDE_W - GAP - PAD * 2), boxH = availH;
+    const minW = isPhoneLand() ? 640 : Math.min(900, window.innerWidth), minH = isPhoneLand() ? 340 : 760;
+    const k = Math.min(1, boxW / minW, boxH / minH);
+    // 本番はデジモンを2段まで並べられるようカードを小さくしている。この対戦で一番多かった数が1段に並ぶなら、大きいカードで出す
+    // （コマごとに大きさが変わらないよう、対戦全体で決める）
+    if (V.maxBattle == null) V.maxBattle = V.states.reduce((n, st) => Math.max(n, (st['P.b'] || []).filter(Boolean).length, (st['A.b'] || []).filter(Boolean).length), 0);
+    V.scr.classList.toggle('rp-one', !isPhoneLand() && (V.maxBattle + 1) * 125 <= boxW / k - 240);
+    const total = boxW + GAP + SIDE_W, left = Math.max(PAD, (window.innerWidth - total) / 2);
+    const put = (prop, v) => wrap.style.setProperty(prop, v, 'important');
+    put('position', 'absolute'); put('margin', '0'); put('top', '0'); put('left', left + 'px');
+    put('width', (boxW / k) + 'px'); put('max-width', 'none'); put('height', (boxH / k) + 'px'); put('max-height', 'none'); put('overflow', 'hidden');
+    put('transform-origin', 'top left'); put('transform', k < 1 ? 'scale(' + k.toFixed(4) + ')' : 'none');
+    if (side && SIDE_W) { side.style.left = (left + boxW + GAP) + 'px'; side.style.top = '8px'; side.style.width = SIDE_W + 'px'; side.style.height = (boxH - 8) + 'px'; }
+    if (ev) ev.style.left = (left + boxW / 2) + 'px';
+    if (bar) { bar.style.left = left + 'px'; bar.style.width = total + 'px'; bar.style.maxWidth = 'none'; }
+    return;
+  }
+  if (bar) bar.style.maxWidth = '';
   if (isWide()) {
     // 盤面（幅を詰めたもの）を拡大し、そのすぐ右にカードの詳細のパネルを上から並べる。2つを1組にして画面の真ん中に置く
     const SIDE_W = 340, GAP = 12;
@@ -480,13 +517,13 @@ function leave() {
   stopPlay();
   if (V && V.scr) {
     ['click', 'pointerdown', 'mousedown', 'touchstart', 'contextmenu', 'dblclick'].forEach((tp) => V.scr.removeEventListener(tp, V.guard, true));
-    V.scr.classList.remove('rp-mode');
+    V.scr.classList.remove('rp-mode', 'rp-fill', 'rp-one');
   }
   window.removeEventListener('resize', onResize);
   if (V && V.hover) document.removeEventListener('mouseover', V.hover);
   document.body.classList.remove('rp-wide');
   const _wrap = V && V.scr && V.scr.querySelector('.battle-wrap');
-  if (_wrap) { _wrap.style.transform = ''; _wrap.style.transformOrigin = ''; _wrap.style.marginBottom = ''; _wrap.style.position = ''; _wrap.style.left = ''; _wrap.style.top = ''; }
+  if (_wrap) clearWrap(_wrap);
   ['rp-opphand', 'rp-myhand', 'rp-arrow', 'rp-ev', 'rp-bar', 'rp-pop', 'rp-logbox', 'rp-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.remove(); });
   window._replayViewing = false;
   window._sleeves = {};

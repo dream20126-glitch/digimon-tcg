@@ -1953,7 +1953,7 @@ function executeQueueEntry(entry, context, callback0) {
         if (_usNg) _underShort = true;
         const costNg = Array.isArray(st.cost) && st.cost.length > 0 && (_usNg || _costStepsInfeasible(st.cost, card, ctx.bs, actualSide)
           || _handDiscardCostShort(st.cost, _tcCtx));
-        return tcNg || costNg;
+        return tcNg || costNg || _selfFixedFilterFails(st, _tcCtx);
       }));
     } catch (_) { _allNg = false; }
     if (_allNg) {
@@ -14389,7 +14389,7 @@ function _reactionCanStillRun(r, side, bs, code) {
       if ((step.counter === true || step.also_counter === true) && bs._inCounterPass && bs._attackSeq && bs._counterUsedSeq === bs._attackSeq) return false;
       const lMax = getLimitMaxUses(step);
       if (lMax > 0 && bs._usedLimits && (bs._usedLimits[_stepLimitKey(src, r.card, step)] || 0) >= lMax) return false;
-      if (_costStepsInfeasible(step.cost, r.card, bs, side)) return false;
+      if (_costStepsInfeasible(step.cost, r.card, bs, side) || _selfFixedFilterFails(step, { card: r.card, bs, side })) return false;
       return true;
     }));
   } catch (_) { return true; }
@@ -21463,6 +21463,17 @@ function _selfStackTrashOk(step, ctx) {
   delete f.target_stack; delete f.target_stack_position;
   return Object.keys(f).length === 0 || cardMatchesFilter(c, f, ctx.bs, ctx.side, c);
 }
+// 対象が「〜を持つこのデジモン」（self_card ＋ filter）で、名称・特徴・記述の条件に合わない手順は何も起きない（executeRecipeStep の
+// 「条件に合わないため効果なし」と同じ）ので、確認・発動の表示も出さない。途中で変わりうる条件（DP・枚数・状態等）はここでは見ない
+// （ファスコモン EX14-027 進化元「「ベルフェモン」記述があるこのデジモンに変更できる」で、記述の無いデジモンでも確認が出ていた）
+const _SELF_FIXED_FILTER_KEYS = new Set(['name', 'name_contains', 'feature', 'feature_includes', 'description', 'description_contains']);
+function _selfFixedFilterFails(step, ctx) {
+  if (!step || !/^self(_card)?$/.test(String(step.target || '')) || step.from || !step.filter || typeof step.filter !== 'object' || Array.isArray(step.filter)) return false;
+  const keys = Object.keys(step.filter);
+  if (keys.length === 0 || !keys.every((k) => _SELF_FIXED_FILTER_KEYS.has(k))) return false;
+  const c = _currentFormOf(ctx && ctx.card, ctx && ctx.bs);
+  return !!c && !cardMatchesFilter(c, step.filter, ctx.bs, ctx.side, c);
+}
 function recipeWillExecuteAnything(recipe, ctx) {
   if (!recipe || !Array.isArray(recipe) || recipe.length === 0) return true;
   const _reactor = (ctx && ctx.card && ctx.card.name) || '?';
@@ -21498,6 +21509,7 @@ function recipeWillExecuteAnything(recipe, ctx) {
     if (step.action === 'attack' && ctx && _attackUnderway(ctx.bs) && !(Array.isArray(step.cost) && step.cost.length > 0 && recipe.length > 1)) continue;
     // 「このデジモンが「〜」なら、重ねられているカードを上から1枚破棄」で、条件を満たさないなら発動の表示も出さない
     if (_isSelfStackTrash(step) && !_selfStackTrashOk(step, ctx)) continue;
+    if (_selfFixedFilterFails(step, ctx)) { console.log('[recipeWillExecute] reactor=' + _reactor + ' このデジモンの条件に合わない → skip'); continue; }
     // limit 到達済みの step はスキップ（2回目/3回目のアタック等で効果説明ポップアップを出さないため）
     const _lMax = getLimitMaxUses(step);
     if (_lMax > 0 && ctx.bs && ctx.bs._usedLimits) {

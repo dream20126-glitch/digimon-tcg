@@ -23529,6 +23529,13 @@ function _cpuImmLast(arr, cardOf, ctx, effectAction) {
   return _cpuSortImmune(list, of, ctx, effectAction);
 }
 function executeRecipeStep(step, ctx, store, callback) {
+  // 前の手順で選んだカード（card:'A'）を使う手順なのに、1体も選ばれていない（候補がいない・選ぶのをやめた）なら何もしない。
+  // 以前は「対象の指定なし」として動き、条件に合わない相手のデジモンまで消滅させていた（ヒート・バイパー BT2-109 の
+  // 「Lv4以下」で Lv.6 が消滅。ギガデストロイヤー ST1-15 も同じ）
+  if (step && typeof step.card === 'string' && step.card && !(store && store[step.card])) {
+    callback && callback();
+    return;
+  }
   // AI対戦の CPU: 選ぶ余地のある手順は、オンラインの相手が選ぶ画面を開いたときと同じく「相手が対象を選択中…」を出してから進める。
   // この手順の中で入れ子に呼ばれる処理（コスト・形の変換等）では出さない（ctx._cpuPauseHold）
   if (step && ctx && !(ctx._cpuPauseHold > 0) && _cpuHeadless(ctx) && _cpuStepNeedsChoice(step, ctx)) {
@@ -24706,6 +24713,8 @@ function executeRecipeStep(step, ctx, store, callback) {
         showConfirmDialog(msg, () => doSelect(), () => finishSelectMulti());
       }
 
+      // 選べる対象が最初からいない: 「対象がいません」と知らせる（1体を選ぶ select と同じ）
+      if (getValidTargets().length === 0) { showEffectFailed(null, callback); break; }
       // N体まで効果: 1体目は確認なしで即対象選択へ。
       // 2体目以降は doSelect 内で isOptional 判定により askToSelect (「もう1体選びますか？」) が呼ばれる。
       doSelect();

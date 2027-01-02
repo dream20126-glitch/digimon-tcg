@@ -1920,19 +1920,25 @@ function executeQueueEntry(entry, context, callback0) {
   // 確認・発動のポップアップを出さずに終わる（メタルグレイモン：アルタウスモード P-072。全効果共通）
   if (!context.alreadyConfirmed && Array.isArray(_recipeStepsForLookup) && _recipeStepsForLookup.length > 0) {
     let _allNg = false;
+    let _underShort = false; // テイマーの下の（裏向きの）カードが足りずに払えない
     try {
       const _tcCtx = { card, bs: ctx.bs, side: actualSide, block };
       _allNg = _effectGroupsOf(_recipeStepsForLookup).every((g) => _leadTriggerFails(g[0], _tcCtx) || g.every((st, gi) => {
         if (!st || _tiedToCostLead(g, gi)) return true;
         const tcNg = Array.isArray(st.trigger_conditions) && st.trigger_conditions.length > 0
           && !checkStepTriggerConditions(st, _tcCtx);
-        const costNg = Array.isArray(st.cost) && st.cost.length > 0 && (_costStepsInfeasible(st.cost, card, ctx.bs, actualSide)
+        // 「自分のテイマーの下にある裏向きのカードを破棄することで」で、裏向きのカードが足りない: 確認で「はい」を選んだ後に
+        // 「対象がいませんでした」が出て、登場させるカードが無いように見えていた（スカージキロプモン BT26-075【消滅時】）
+        const _usNg = Array.isArray(st.cost) && st.cost.length > 0 && _tamerUnderCostShort(st.cost, _tcCtx);
+        if (_usNg) _underShort = true;
+        const costNg = Array.isArray(st.cost) && st.cost.length > 0 && (_usNg || _costStepsInfeasible(st.cost, card, ctx.bs, actualSide)
           || _handDiscardCostShort(st.cost, _tcCtx));
         return tcNg || costNg;
       }));
     } catch (_) { _allNg = false; }
     if (_allNg) {
-      ctx.addLog && ctx.addLog('💨 「' + card.name + '」の効果は条件を満たさない（またはコストを支払えない）ため発動しない');
+      ctx.addLog && ctx.addLog(_underShort ? '💨 テイマーの下に破棄できるカードが足りないため、「' + card.name + '」の効果は発動しない'
+        : '💨 「' + card.name + '」の効果は条件を満たさない（またはコストを支払えない）ため発動しない');
       callback && callback();
       return;
     }
@@ -3391,7 +3397,8 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         // 「この効果で破棄しなかったなら〜」のポップアップを先に出している（runWithAltActions の _headAlt）ときは、失敗の表示を出さずに続きへ
         if (ctx._quietNoTarget && !action._isCost) { callback(undefined); break; }
         // コストの場合は支払えない＝本体の効果も実行しない（callback(false)）
-        showEffectFailed(EFFECT_FAILED_NO_TARGET, () => callback(action._isCost ? false : undefined));
+        // コストで足りないのが何かを伝える（「対象がいませんでした」だと、効果の対象が無いように見える）
+        showEffectFailed(action._isCost ? (edAreaKey === 'tamerArea' ? 'テイマーの下に破棄できるカードがありません' : '破棄できる進化元がありません') : EFFECT_FAILED_NO_TARGET, () => callback(action._isCost ? false : undefined));
         break;
       }
       // 破棄する前の進化元（オンラインの相手に「どの位置のカードを破棄したか」を送るため）
@@ -16827,6 +16834,18 @@ function _runReactionEffect(reaction, side, bs, ctxBase, done0x, opts) {
       return;
     }
   } catch (e) { console.error('[reaction trigger_conditions]', e); }
+  // 「自分のテイマーの下にある裏向きのカードを破棄することで」が、カードが足りずに払えない効果だけなら、確認を出さずに終える
+  // （executeQueueEntry の確認前の判定と同じ。「はい」の後に「対象がいませんでした」が出て、トラッシュに登場できるカードが
+  //  無いように見えていた。スカージキロプモン BT26-075【消滅時】）
+  let _rrShort = false;
+  try { _rrShort = !!bs && _onlyTamerUnderShort(recipe, { card, bs, side, block: ctx.block }); } catch (e) { console.error('[reaction tamer under cost]', e); }
+  if (_rrShort) {
+    ctxBase && ctxBase.addLog && ctxBase.addLog('💨 テイマーの下に破棄できるカードが足りないため、「' + (sourceCard && sourceCard.name || card.name) + '」の効果は発動しない');
+    // 【消滅時】等（どれから発揮するかを自分で選ぶ効果）は、何も起きないように見えないよう理由を出す
+    if (side === 'player' && opts && opts.alwaysConfirm) { showEffectFailed('テイマーの下に破棄できるカードが足りないため、発揮できません', finish); return; }
+    finish();
+    return;
+  }
   if (opts && opts.trackLimitBySourceCard && isEvo) ctx._sourceCard = sourceCard;
   // 進化元効果の【ターンに1回】は進化元カード基準で数える（_fireSidedReactionTriggers の事前判定と同じキー）。
   // trackLimitBySourceCard 指定の呼び出し元は独自のキーで事前判定しているため対象外
@@ -21049,6 +21068,8 @@ function _tamerUnderCostShort(costSteps, ctx) {
   const me = ctx.side === 'player' ? ctx.bs.player : ctx.bs.ai;
   return costSteps.some((c) => {
     const a = String((c && c.action) || '');
+    // 「テイマーの下のカードか、セキュリティを破棄することで」（どちらかを選ぶコスト。クーガモン BT26-026）は、もう一方で払えるので見ない
+    if (c && Array.isArray(c.alt_actions) && c.alt_actions.length > 0 && c.alt_actions_op === 'or') return false;
     if (!/^evo_discard/.test(a) || !(/^evo_discard_tamer/.test(a) || /^own_tamer/.test(String(c.target || '')))) return false;
     const conds = c.condition ? parseRecipeCondition(String(c.condition)) : [];
     let n = 0;
@@ -21059,6 +21080,17 @@ function _tamerUnderCostShort(costSteps, ctx) {
     });
     return n < Math.max(1, parseInt(c.value, 10) || 1);
   });
+}
+// 使えるステップが1つも無く、その理由に「テイマーの下のカードが足りない」が含まれるか（確認を出す前の判定）
+function _onlyTamerUnderShort(recipe, tcCtx) {
+  if (!Array.isArray(recipe) || recipe.length === 0) return false;
+  let short = false;
+  const allNg = _effectGroupsOf(recipe).every((g) => _leadTriggerFails(g[0], tcCtx) || g.every((st, gi) => {
+    if (!st || _tiedToCostLead(g, gi)) return true;
+    if (Array.isArray(st.cost) && st.cost.length > 0 && _tamerUnderCostShort(st.cost, tcCtx)) { short = true; return true; }
+    return false;
+  }));
+  return allNg && short;
 }
 function _costStepsInfeasible(costSteps, carrier, bs, side) {
   if (!Array.isArray(costSteps) || !carrier) return false;

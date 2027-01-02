@@ -3950,6 +3950,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
       const _cdoDestroyIku = () => {
         if (!_cdoIku || player.ikusei !== _cdoIku) { callback(false); return; }
         if (ctx.bs) ctx.bs._lastCostDestroyed = _cdoIku;
+        if (Array.isArray(ctx._costDestroyedList)) ctx._costDestroyedList.push(_cdoIku);
         _destroyBreedWithFx(player, ctx, (gone) => callback(gone));
       };
       const doCostDestroy = (idx0) => {
@@ -3960,6 +3961,7 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         const tgt = _owner.battleArea[idx];
         if (!tgt) { callback(false); return; }
         if (ctx.bs) ctx.bs._lastCostDestroyed = tgt;
+        if (Array.isArray(ctx._costDestroyedList)) ctx._costDestroyedList.push(tgt);
         ctx.addLog('💀 コスト: 「' + tgt.name + '」を消滅');
         // 共通の doDestroy に委譲（オンライン同期・on_destroy連鎖・デコイ/スケープゴート判定を統一）。
         // 消滅しなかった（消滅されない効果・【分離】等）ときはコストを支払えていないので false
@@ -5470,7 +5472,7 @@ function _durLastTurn(dur, side, duringOwn, ticks, cur) {
   if (d === 'dur_until_attack_end' || d === 'dur_until_battle_end') return 0;
   if (d === 'dur_this_turn') return side == null ? 0 : at(duringOwn === false ? other : side);
   if (d === 'dur_next_opp_turn' || d === 'dur_next_opp_unsuspend') return at(other);
-  if (d === 'dur_next_own_turn') return at(side) + 2 * Math.max(0, (duringOwn === false ? 1 : 2) - (ticks || 0) - 1);
+  if (d === 'dur_next_own_turn') return at(side);
   if (d === 'dur_next_own_unsuspend') return side === cur ? 2 : 1;
   return Infinity; // 期間なし（場にいる間）・継続効果
 }
@@ -11305,9 +11307,7 @@ function _globalEffectExpires(g, timing, endingSide) {
   if (timing === 'dur_this_turn') return g._appliedDuringOwnTurn === false ? g._appliedSide !== endingSide : g._appliedSide === endingSide;
   if (timing === 'dur_next_opp_turn') return g._appliedSide !== endingSide;
   if (timing === 'dur_next_own_turn') {
-    if (g._appliedSide !== endingSide) return false;
-    g._ticks = (g._ticks || 0) + 1;
-    return g._ticks >= (g._appliedDuringOwnTurn === false ? 1 : 2);
+    return g._appliedSide === endingSide;
   }
   return false;
 }
@@ -11324,9 +11324,7 @@ function addBuffDirect(card, type, value, duration, ctx, extra) {
     appliedSide = ctx.bs.isPlayerTurn ? 'player' : 'ai';
   }
   // 付与時が自分のターンか相手のターンかを判定
-  // dur_next_own_turn の必要tick数判定に使用:
-  //   自分ターン中の付与（main使用）: 2tick必要（付与ターン終了 + 次の自分ターン終了）
-  //   相手ターン中の付与（security使用）: 1tick必要（次の自分ターン終了のみ）
+  // （dur_this_turn をどちらのターンの終わりに消すかの判定に使う）
   let appliedDuringOwnTurn = true;
   if (ctx && ctx.bs && appliedSide) {
     const turnSide = ctx.bs.isPlayerTurn ? 'player' : 'ai';
@@ -11490,7 +11488,9 @@ function recalcDp(card) {
 // 削除ルール（_appliedSide = 付与した本人の陣営）:
 // - dur_this_turn: 付与した本人のターンが終わる時に削除（付与本人ターン終了時）
 // - dur_next_opp_turn: 次に来る相手ターン（付与した本人から見て相手）が終わる時に削除
-// - dur_next_own_turn: 付与した本人の次のターン（付与本人ターンが2回目に終わる時）に削除
+// - dur_next_own_turn（エディタ〔ターン終了まで〕〔自分〕）: 次に付与した本人のターンが終わる時に削除。自分のターンに発揮したなら
+//   そのターンの終わり、相手のターンに発揮したなら次の自分のターンの終わり（「自分のターン終了まで」ベルフェモン：レイジモード
+//   EX14-057）。以前は自分のターンに発揮すると、その次の自分のターンまで残っていた
 //
 // 呼び出しタイミング: 各ターンの終了時。bs.isPlayerTurn = ちょうど終わろうとしているターンの陣営
 // expireBuffs(bs, timing, ownerSide, endingSide)
@@ -11596,13 +11596,9 @@ function _expireBuffsBody(bs, timing, ownerSide, endingSide) {
           else if (timing === 'dur_next_opp_turn') {
             shouldRemove = b._appliedSide !== endingSide;
           }
-          // dur_next_own_turn: 付与本人の次のターン終了で削除
+          // dur_next_own_turn（エディタ〔ターン終了まで〕〔自分〕）: 付与本人のターン終了で削除
           else if (timing === 'dur_next_own_turn') {
-            if (b._appliedSide !== endingSide) return true;
-            b._ticks = (b._ticks || 0) + 1;
-            const needed = b._appliedDuringOwnTurn === false ? 1 : 2;
-            shouldRemove = b._ticks >= needed;
-            if (!shouldRemove) return true;
+            shouldRemove = b._appliedSide === endingSide;
           }
           // dur_until_attack_end:「そのアタックの終了まで」（≪連携≫）。アタック終了時（checkPendingTurnEnd）に無条件削除
           else if (timing === 'dur_until_attack_end') {
@@ -11643,6 +11639,7 @@ function _expireBuffsBody(bs, timing, ownerSide, endingSide) {
         if (!g || g.duration !== timing) return true;
         if (timing === 'dur_this_turn') return g.side !== endingSide;
         if (timing === 'dur_next_opp_turn') return g.side === endingSide;
+        if (timing === 'dur_next_own_turn') return g.side !== endingSide;
         if (timing === 'permanent') return false;
         return false;
       };
@@ -11664,6 +11661,7 @@ function _expireBuffsBody(bs, timing, ownerSide, endingSide) {
       if (r.duration !== timing) return true;
       if (timing === 'dur_this_turn') return r.side !== endingSide;
       if (timing === 'dur_next_opp_turn') return r.side === endingSide;
+      if (timing === 'dur_next_own_turn') return r.side !== endingSide;
       return false;
     });
   }
@@ -11688,11 +11686,9 @@ function _expireBuffsBody(bs, timing, ownerSide, endingSide) {
       if (timing === 'dur_next_opp_turn') {
         return b.owner === endingSide;
       }
-      // dur_next_own_turn: 付与本人の次のターン終了で削除（tickベース）
+      // dur_next_own_turn（エディタ〔ターン終了まで〕〔自分〕）: 付与本人のターン終了で削除
       if (timing === 'dur_next_own_turn') {
-        if (b.owner !== endingSide) return true; // 相手側ターン終了はカウントしない
-        b._ticks = (b._ticks || 0) + 1;
-        return b._ticks < 2; // 2tick目で削除（付与ターン終了 + 次の自分ターン終了）
+        return b.owner !== endingSide;
       }
       // permanent も明示削除可
       if (timing === 'permanent') return false;
@@ -21452,6 +21448,21 @@ function _stepCondsPassNow(step, ctx) {
   return !!result;
 }
 
+// 「このデジモンに重ねられているカードを上からN枚破棄する」（discard ＋ target:self_card ＋ filter.target_stack。
+// ベルフェモン：レイジモード EX10-022・BT13-091 の進化元効果）。位置の指定が無ければ上から
+function _isSelfStackTrash(step) {
+  return !!(step && step.action === 'discard' && /^self(_card)?$/.test(String(step.target || ''))
+    && step.filter && typeof step.filter === 'object' && step.filter.target_stack && !step.filter.target_evo_source
+    && (!step.filter.target_stack_position || step.filter.target_stack_position === 'top'));
+}
+// filter の残り（名前等）は「このデジモンが〜なら」の条件。満たさない・重ねられているカードが無いなら行えない
+function _selfStackTrashOk(step, ctx) {
+  const c = _currentFormOf(ctx && ctx.card, ctx && ctx.bs);
+  if (!c || !Array.isArray(c.stack) || c.stack.length === 0) return false;
+  const f = Object.assign({}, step.filter);
+  delete f.target_stack; delete f.target_stack_position;
+  return Object.keys(f).length === 0 || cardMatchesFilter(c, f, ctx.bs, ctx.side, c);
+}
 function recipeWillExecuteAnything(recipe, ctx) {
   if (!recipe || !Array.isArray(recipe) || recipe.length === 0) return true;
   const _reactor = (ctx && ctx.card && ctx.card.name) || '?';
@@ -21485,6 +21496,8 @@ function recipeWillExecuteAnything(recipe, ctx) {
     if (!checkStepTriggerConditions(step, ctx)) continue;
     // アタック中の「アタックできる」は行えない（_attackUnderway）ので、それだけの効果なら確認も出さない
     if (step.action === 'attack' && ctx && _attackUnderway(ctx.bs) && !(Array.isArray(step.cost) && step.cost.length > 0 && recipe.length > 1)) continue;
+    // 「このデジモンが「〜」なら、重ねられているカードを上から1枚破棄」で、条件を満たさないなら発動の表示も出さない
+    if (_isSelfStackTrash(step) && !_selfStackTrashOk(step, ctx)) continue;
     // limit 到達済みの step はスキップ（2回目/3回目のアタック等で効果説明ポップアップを出さないため）
     const _lMax = getLimitMaxUses(step);
     if (_lMax > 0 && ctx.bs && ctx.bs._usedLimits) {
@@ -24342,6 +24355,18 @@ function executeRecipeStep(step, ctx, store, callback) {
   // 「このデジモンに重ねられているカードを上から1枚破棄」（【アーマー解除】のコスト: evo_discard_top + from:'stacked_cards' + このデジモン）。
   // 上から1枚＝このカード自身（公式ルール 16-19。マグナガルルモン P-153 と同じ数え方）。下のカードが同じデジモンとして残る。
   // 以前は進化元の一番上（2枚目）を破棄していた（バトルの【アーマー解除】は一番下の進化元を破棄していた）
+  if (_isSelfStackTrash(step) && ctx.bs) {
+    const _stCost = _COST_STEP_SET.has(step);
+    if (!_selfStackTrashOk(step, ctx)) { callback && callback(_stCost ? false : undefined); return; }
+    let _stN = Math.max(1, parseInt(step.value, 10) || 1);
+    ctx.card = _currentFormOf(ctx.card, ctx.bs);
+    const _stNext = () => {
+      if (_stN-- <= 0 || !ctx.card || !Array.isArray(ctx.card.stack) || ctx.card.stack.length === 0) { callback && callback(); return; }
+      executeRecipeStep({ action: 'evo_discard_top', from: 'stacked_cards', target: 'self_card', _stackTrash: true, _costsResolved: true }, ctx, store, _stNext);
+    };
+    _stNext();
+    return;
+  }
   if (step.action === 'evo_discard_top' && step.from === 'stacked_cards' && (!step.target || /^self/.test(String(step.target))) && ctx.card && ctx.bs) {
     const _apSrc = ctx.card;
     const _apIsCost = _COST_STEP_SET.has(step);
@@ -24358,14 +24383,16 @@ function executeRecipeStep(step, ctx, store, callback) {
     _apNext._permEffects = {};
     _apNext._usedEffects = Array.isArray(_apSrc._usedEffects) ? _apSrc._usedEffects.slice() : [];
     if (_apNext.baseDp == null) _apNext.baseDp = parseInt(_apNext.dp) || 0;
+    // 効果による破棄: 受けている効果（付与された効果・アタックできない等）も退化と同じく引き継ぐ
+    if (step._stackTrash) _carryDedigiState(_apSrc, _apNext);
     _apSrc.stack = []; _apSrc.linkedCards = []; _apSrc.buffs = []; _apSrc.suspended = false;
     _apP.battleArea[_apIdx] = _apNext;
     _apP.trash.push(_apSrc);
-    _apSrc._armorPurgedTo = _apNext; // 消滅回避の判定（「消滅しない」が付いたのは下のカード）と演出用
+    if (!step._stackTrash) _apSrc._armorPurgedTo = _apNext; // 消滅回避の判定（「消滅しない」が付いたのは下のカード）と演出用
     ctx.card = _apNext;
     try { recalcDp(_apNext); } catch (_) {}
     if (ctx.bs) ctx.bs._lastActionCount = 1;
-    ctx.addLog && ctx.addLog('🛡 「' + _apSrc.name + '」を破棄（「' + _apNext.name + '」が残る）');
+    ctx.addLog && ctx.addLog((step._stackTrash ? '🗑' : '🛡') + ' 「' + _apSrc.name + '」を破棄（「' + _apNext.name + '」が残る）');
     const _apMine = _apP === ctx.bs.player;
     if (_apMine && window._isOnlineMode && window._isOnlineMode() && ctx.side === 'player' && window._onlineSendCommand) {
       try {
@@ -27612,6 +27639,16 @@ function executeRecipeStep(step, ctx, store, callback) {
           const c = opponent.battleArea[t.idx];
           if (c) _applyCantState(c, true);
         });
+        ctx.renderAll();
+        _syncStateAfterCant();
+        callback();
+        break;
+      }
+      // 「このデジモンはアタックできず、〜」（target:self_card。ベルフェモン：スリープモード EX10-021・EX14-056・BT13-088）:
+      // このデジモン自身に付ける。以前は古い処理に任せていて、相手のデジモンを選ばせていた
+      if (/^self(_card)?$/.test(String(step.target || ''))) {
+        const _csCard = _currentFormOf(ctx.card, ctx.bs);
+        if (_csCard) _applyCantState(_csCard, false);
         ctx.renderAll();
         _syncStateAfterCant();
         callback();
@@ -33551,8 +33588,10 @@ function _getTriggerDiscountOptions(key, playCard, bs, side) {
         if (isOr) { amount = av; break; }
         amount += av;
       }
-      if (amount <= 0) continue;
-      out.push({ card, step, amount, restSelf, payCosts, limitKey });
+      // 「消滅したデジモンの登場コスト分」（value_from:{ref:'cost_card'}。倉田明宏 BT13-103）: 軽減量はコストを支払った後に決まる
+      const byCost = !!(payCosts && step.value_from && step.value_from.ref === 'cost_card');
+      if (amount <= 0 && !byCost) continue;
+      out.push({ card, step, amount, restSelf, payCosts, limitKey, byCost });
     }
   }
   return out;
@@ -33568,6 +33607,10 @@ function _triggerDiscountMsg(o, playCard) {
   const dt = String((o.step && o.step.display_text) || '');
   const m = dt.match(/とき、(.+?ことで)/);
   const head = m ? m[1] : ('「' + o.card.name + '」の効果のコストを支払うことで');
+  if (o.byCost) {
+    const _bm = dt.match(/ことで、(.+?分)、/);
+    return head + '、' + (_bm ? _bm[1] : 'そのカードのコスト分') + '、「' + playCard.name + '」の支払うコストをマイナスしますか？';
+  }
   return head + '、「' + playCard.name + '」の支払うコストを-' + o.amount + 'しますか？';
 }
 
@@ -33619,9 +33662,20 @@ function _checkTriggerDiscount(key, playCard, bs, side, callback, opts) {
       if (o.payCosts) {
         const ctx = Object.assign({ addLog: opts.addLog || (() => {}), renderAll: () => {} }, opts.context || {}, { card: o.card, side, bs });
         const items = o.payCosts;
+        ctx._costDestroyedList = [];
+        const _bcBefore = o.byCost ? _cardZoneSnapshot(bs) : null;
         let k = 0;
         const runItem = () => {
-          if (k >= items.length) { gain(); next(); return; }
+          if (k >= items.length) {
+            // コストで処理したカード（消滅したデジモン等）の値の分だけ軽減する
+            if (o.byCost) {
+              const _bcCards = ctx._costDestroyedList.length > 0 ? ctx._costDestroyedList : _cardsMovedSince(_bcBefore, bs);
+              o.amount = Math.abs(_resolveValueFrom(o.step.value_from, { _costCards: _bcCards }) || 0);
+            }
+            // コストで消滅したデジモンの【消滅時】等は、登場が終わった後に発揮する（battle-combat.js _afterPlayReactions）
+            if (Array.isArray(bs._pendingReactions) && bs._pendingReactions.length > 0) bs._drainAfterPlay = true;
+            gain(); next(); return;
+          }
           const item = items[k++];
           _COST_STEP_SET.add(item);
           executeRecipeStep(item, ctx, {}, (ok) => {

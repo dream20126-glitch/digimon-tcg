@@ -338,6 +338,42 @@ export function sendCommand(cmd) {
   set(ref(rtdb, path), payload).catch((e) => console.error('[sendCommand] 送信失敗', cmd && cmd.type, e));
 }
 
+// ===== 振り返り用の手札の記録 =====
+// 相手の手札の中身は対戦中は送らない（枚数だけ）。自分の手札の移り変わりを端末に残しておき、盤面の同期には「何番目の手札か」
+// だけを付け、決着した後に中身をまとめて相手へ送る（js/replay.js が振り返りの相手の手札に使う）
+const HAND_HIST_KEY = 'replayHandHist';
+let _handHist = null; // { room, ep, list: ['カードNo,カードNo', ...] }
+function _resetHandHist(roomId, keep) {
+  _handHist = null;
+  if (keep) { // 読み込み直して戻ったとき: 前の分の続きから
+    try { const h = JSON.parse(localStorage.getItem(HAND_HIST_KEY) || 'null'); if (h && h.room === roomId && Array.isArray(h.list)) _handHist = h; } catch (_) {}
+  }
+  if (!_handHist) _handHist = { room: roomId, ep: Date.now().toString(36), list: [] };
+}
+function _noteHand() {
+  if (!_handHist || !bs.player) return null;
+  const s = (bs.player.hand || []).map(c => (c && c.cardNo) || '?').join(',');
+  const l = _handHist.list;
+  if (l.length === 0 || l[l.length - 1] !== s) {
+    if (l.length >= 3000) return null;
+    l.push(s);
+    try { localStorage.setItem(HAND_HIST_KEY, JSON.stringify(_handHist)); } catch (_) {}
+  }
+  return _handHist.ep + ':' + (l.length - 1);
+}
+if (typeof window !== 'undefined') {
+  window._onlineNoteHand = () => { if (_onlineMode) _noteHand(); };
+  // 決着した: 手札の記録を相手へ送る（1回だけ）
+  window._onlineSendHandHist = () => {
+    if (!_onlineMode || !_onlineRoomId || !_handHist) return;
+    _noteHand();
+    const h = _handHist;
+    _handHist = null;
+    sendCommand({ type: 'replay_hand', ep: h.ep, list: h.list });
+    try { localStorage.removeItem(HAND_HIST_KEY); } catch (_) {}
+  };
+}
+
 export function sendStateSync() {
   if (!_onlineMode) return;
   // 読み込み直しても対戦に戻れるよう、盤面をこの端末にも保存する（online-resume.js。少し待ってまとめて保存）
@@ -380,6 +416,7 @@ export function sendStateSync() {
       tamerCount: (bs.player.tamerArea || []).filter(Boolean).length,
       ikusei: serializeCard(bs.player.ikusei),
       handCount: bs.player.hand.length,
+      handVer: _noteHand(),
       // 手札に今使える［手札］【カウンター】（ブラスト進化等）があるか。相手のアタック時にこちらへ反応を委譲するかの判断用
       handBlast: !!(window._handHasBlastCounter && window._handHasBlastCounter(bs.player)),
       tamaCount: bs.player.tamaDeck.length,
@@ -478,6 +515,7 @@ export async function initOnline(roomId, myKey) {
   _fxQueue = [];
   _fxRunning = false;
   _resetOnlineLeftovers();
+  _resetHandHist(roomId, false);
   await set(ref(rtdb, `rooms/${_onlineRoomId}/commands`), null);
   // 自分の「マリガンを終えた」印を消す（前の対戦の分が残らないように）
   try { await set(ref(rtdb, `rooms/${_onlineRoomId}/mulliganDone/${_onlineMyKey}`), null); } catch (_) {}
@@ -543,6 +581,7 @@ export async function resumeOnline(roomId, myKey) {
   }
   _onlineCmdSeq = myMax;
   _resumeLastSeq = others;
+  _resetHandHist(roomId, true);
 }
 
 // ===== コマンド受信 =====
@@ -554,6 +593,8 @@ function onRemoteCommand(cmd) {
   switch (cmd.type) {
     case 'mulligan': break;
     case 'acceptHand': break;
+    // 決着した後に届く、相手の手札の移り変わり（振り返り用）
+    case 'replay_hand': { try { if (window._replay) window._replay.onOppHand(cmd); } catch (e) { console.error('[replay_hand]', e); } break; }
     case 'security_init': {
       // 相手のセキュリティ実データを受信 → bs.ai.securityを正しいデータで上書き
       // セキュリティが0枚になったときは、空の配列が Firebase で消えて cards 無しで届く → 0枚として扱う
@@ -1965,6 +2006,7 @@ function onRemoteCommand(cmd) {
       if (st.deckCount !== undefined) adjustArr(bs.ai.deck, st.deckCount);
       if (st.handCount !== undefined) adjustArr(bs.ai.hand, st.handCount);
       bs.ai._handBlast = !!st.handBlast;
+      bs.ai._handVer = st.handVer || null; // 相手の何番目の手札か（振り返り用）
       if (st.tamaCount !== undefined) adjustArr(bs.ai.tamaDeck, st.tamaCount);
       if (st.trashCards) bs.ai.trash = toArray(st.trashCards).map(restoreCard);
       else if (st.trashCount !== undefined) adjustArr(bs.ai.trash, st.trashCount);

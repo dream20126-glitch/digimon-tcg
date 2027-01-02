@@ -1277,6 +1277,9 @@ if (typeof window !== 'undefined') window._showMichizureAnnounce = showMichizure
 function askMichizureOrder(card, cb, force) {
   let hasOnDestroy = false;
   try { hasOnDestroy = !!card && (_hasRecipeTrigger(card, 'on_destroy') || _hasEvoStackTrigger(card, 'on_destroy')); } catch (_) {}
+  // コストを支払えない【消滅時】だけなら、選択肢に出さない
+  const _unpay = (c) => !!(window._destroyCostUnpayable && window._destroyCostUnpayable(c, 'player', bs));
+  if (hasOnDestroy && _unpay(card)) hasOnDestroy = false;
   if (!hasOnDestroy && !force) { cb('michizure'); return; }
   // 同時に誘発した効果の順番は、通常の効果の順番選択の画面で選ぶ（ユーザー決定事項 2026-11-24。専用の画面は作らない）
   if (typeof window._showQueueOrderSelect === 'function') {
@@ -1289,8 +1292,8 @@ function askMichizureOrder(card, cb, force) {
       kinds.push('michizure');
       // このデジモンの【消滅時】（本体・進化元）
       try {
-        if (_hasRecipeTrigger(card, 'on_destroy')) { entries.push({ card, block: blk('on_destroy', { raw: card.effect || '' }) }); kinds.push('destroy'); }
-        (card.stack || []).forEach((src) => {
+        if (hasOnDestroy && _hasRecipeTrigger(card, 'on_destroy')) { entries.push({ card, block: blk('on_destroy', { raw: card.effect || '' }) }); kinds.push('destroy'); }
+        if (hasOnDestroy) (card.stack || []).forEach((src) => {
           if (src && !src._faceDown && _hasEvoStackTrigger({ stack: [src] }, 'on_destroy')) { entries.push({ card, block: blk('on_destroy', { _recipeCard: src }) }); kinds.push('destroy'); }
         });
       } catch (_) {}

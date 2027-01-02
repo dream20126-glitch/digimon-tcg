@@ -148,7 +148,7 @@ function resume(roomId) {
   try {
     const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     // 振り返りは読み込み直す前の分が消えているので、ここから記録し直す
-    if (s && s.mode === 'online' && s.roomId && s.roomId === roomId) { cur = s; try { if (window._replay) window._replay.start(cur.id); } catch (_) {} return true; }
+    if (s && s.mode === 'online' && s.roomId && s.roomId === roomId) { cur = s; try { if (window._replay) window._replay.start(cur.id, true); } catch (_) {} return true; }
   } catch (_) {}
   return false;
 }

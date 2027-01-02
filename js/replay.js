@@ -5,6 +5,8 @@
 //  - ログ（addLog）が出たり盤面を描き直したりしたら、少し待ってから盤面を1コマ記録する。前のコマと同じなら記録しない
 //  - 1コマは「変わった所だけ」（自分の手札・相手のバトルエリア等の場所ごと）。カードはカードNo・DP・レスト・進化元だけ
 //  - 相手の手札も記録する（振り返りでは表向きで見せる。2026-11-26 ユーザー決定）。セキュリティ・デッキは枚数だけ
+//    オンラインの相手の手札は中身が届かない（端末にあるのは仮の札）ので、対戦中は枚数と「何番目の手札か」（A.hv）だけを記録し、
+//    決着した後に相手の端末から届く手札の移り変わり（oh）で中身を出す。届かなかったものは裏向きのまま見せる（2027-01-02）
 // 保存（決着したとき）: Firebase Realtime Database
 //  - replayData/{ukey}/{記録ID} = 圧縮した記録（gzip → 文字）、replayMeta/{ukey}/{記録ID} = { at, fav, n }
 //  - ukey = 「名前＋パスワード」から作った推測できない文字（SHA-256）。ルールで replayData・replayMeta の一覧は読めない
@@ -65,13 +67,18 @@ function flatState(bs) {
   const P = sideC(bs.player), A = sideC(bs.ai);
   Object.keys(P).forEach((k) => { out['P.' + k] = P[k]; });
   Object.keys(A).forEach((k) => { out['A.' + k] = A[k]; });
+  if (window._isOnlineMode && window._isOnlineMode()) { out['A.h'] = A.h.map(() => '?'); out['A.hv'] = (bs.ai && bs.ai._handVer) || null; }
   return out;
 }
 
 // ===== 記録 =====
 let rec = null; // { id, frames, last, logs, timer, firstAt, t0 }
-function start(id) {
-  rec = { id, frames: [], last: {}, logs: [], timer: null, firstAt: 0, t0: Date.now(), slv: null };
+let _oppHand = null;  // 決着の直前に届いた相手の手札の記録
+let _lastSaved = null; // 保存したばかりの記録（後から届いた相手の手札を足す）
+function start(id, resumed) {
+  _oppHand = null; _lastSaved = null;
+  try { if (window._onlineNoteHand) window._onlineNoteHand(); } catch (_) {}
+  rec = { id, rs: resumed ? 1 : 0, frames: [], last: {}, logs: [], timer: null, firstAt: 0, t0: Date.now(), slv: null };
   // その対戦のスリーブ（振り返りの裏面に使う）。start は対戦の画面の準備の後に呼ばれる
   setTimeout(() => { if (rec && rec.id === id) rec.slv = window._sleeves || null; }, 0);
   setTimeout(() => capture(['対戦開始']), 0);
@@ -144,20 +151,55 @@ function discard() { if (rec && rec.timer) clearTimeout(rec.timer); rec = null; 
 
 // 決着した: 最後のコマを記録して保存
 async function finish() {
+  try { if (window._onlineSendHandHist) window._onlineSendHandHist(); } catch (e) { console.warn('[振り返り] 手札の記録を送れませんでした', e); }
   if (!rec) return;
   const r = rec;
   if (r.timer) { clearTimeout(r.timer); r.timer = null; }
   capture();
   rec = null;
   if (r.frames.length < 2) return;
+  const obj = { v: 1, f: r.frames, slv: r.slv || null };
+  if (r.rs) obj.rs = 1;
+  if (_oppHand) { obj.oh = _oppHand; _oppHand = null; }
+  const saved = { id: r.id, obj, p: null };
+  _lastSaved = saved;
+  saved.p = saveObj(saved);
+  await saved.p;
+}
+async function saveObj(s) {
   try {
     const k = await ukey();
     if (!k) return;
-    const data = await pack({ v: 1, f: r.frames, slv: r.slv || null });
-    await saveData(k, r.id, data, r.frames.length);
+    await saveData(k, s.id, await pack(s.obj), s.obj.f.length);
   } catch (e) {
     console.warn('[振り返り] 保存できませんでした', e);
   }
+}
+// オンラインの相手の手札の記録が届いた（決着の直後。こちらの保存の前にも後にも届く）
+async function onOppHand(d) {
+  if (!d || !d.ep || !Array.isArray(d.list)) return;
+  const oh = { ep: String(d.ep), list: d.list.map((x) => String(x == null ? '' : x).slice(0, 1000)) };
+  if (rec) { _oppHand = oh; return; }
+  const s = _lastSaved;
+  if (!s || s.obj.oh) return;
+  s.obj.oh = oh;
+  await s.p;
+  s.p = saveObj(s);
+  await s.p;
+}
+// 見るとき: オンラインの記録の相手の手札を、届いた中身に置き換える（分からないところは裏向き）
+function fixOppHand(data, states, online) {
+  if (!online) return;
+  const oh = data.oh;
+  states.forEach((st) => {
+    let s = null;
+    if (oh && Array.isArray(oh.list)) {
+      const m = /^(.*):(\d+)$/.exec(st['A.hv'] || '');
+      if (m) { if (m[1] === oh.ep) s = oh.list[+m[2]]; }
+      else if (!data.rs) s = oh.list[0]; // 最初の同期が届く前
+    }
+    st['A.h'] = typeof s === 'string' ? (s ? s.split(',') : []) : (st['A.h'] || []).map(() => '?');
+  });
 }
 async function saveData(k, id, data, n) {
   try {
@@ -294,6 +336,8 @@ async function open(id, record) {
       Object.entries(f.d || {}).forEach(([k, v]) => { if (k.indexOf('.') > 0) collectNos(v, nos); });
       (f.E || []).forEach((e) => collectNos(e, nos));
     });
+    fixOppHand(data, states, !!record && record.mode === 'online');
+    states.forEach((st) => collectNos(st['A.h'], nos));
     await loadCardsByNo([...nos].filter((n) => n && n !== '?'));
     // 名前しか届いていない出来事（オンラインの相手の効果）のカードも読む
     V = { states, frames: data.f, i: 0, timer: null, speed: 1, rec: record || {} };
@@ -608,7 +652,7 @@ function markChanges(st, pv) {
   });
 }
 function renderOppHand(st, pv) {
-  handStrip('rp-opphand', 'A.h', '相手の手札', '・振り返りだけ表向き', st, pv);
+  handStrip('rp-opphand', 'A.h', '相手の手札', (st['A.h'] || []).includes('?') ? '・中身の記録なし' : '・振り返りだけ表向き', st, pv);
   handStrip('rp-myhand', 'P.h', 'あなたの手札', '', st, pv);
 }
 function handStrip(id, key, title, note, st, pv) {
@@ -802,7 +846,7 @@ function popCard(c) {
 }
 window.replayPopNo = (no) => cardDetail({ n: no });
 
-window._replay = { start, finish, discard, listMeta, setFav, del, open, shareForReview, FAV_MAX, KEEP, isRecording: () => !!rec };
+window._replay = { start, finish, discard, onOppHand, listMeta, setFav, del, open, shareForReview, FAV_MAX, KEEP, isRecording: () => !!rec };
 window._replayOnLog = onLog;
 window._replayPoke = poke;
 window._replayOpenDest = (cardNo, to) => { try { onOpenDest(cardNo, to); } catch (_) {} };

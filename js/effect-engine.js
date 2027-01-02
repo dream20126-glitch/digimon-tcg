@@ -184,7 +184,7 @@ function _fireOnPlayOrdered(c, side, ctx, done) {
         _added.forEach((e) => { const k = _effectQueue.indexOf(e); if (k !== -1) _effectQueue.splice(k, 1); });
         _added.forEach((e) => {
           const _es = e.actualSide || side;
-          col.items.push({ card: e.card, side: _es, block: e.block, run: (k) => { _effectQueue.push(e); try { processQueue(ctx, () => k && k()); } catch (_) { k && k(); } } });
+          col.items.push({ card: e.card, side: _es, block: e.block, unpayable: () => _costUnpayableNow(_entryRecipeOf(e), { card: e.card, bs, side: _es, block: e.block }), run: (k) => { _effectQueue.push(e); try { processQueue(ctx, () => k && k()); } catch (_) { k && k(); } } });
         });
         cb && cb();
         return;
@@ -210,7 +210,7 @@ function _flushNonTurnDeferred(bs, cb) {
     try { item.fn(() => _flushNonTurnDeferred(bs, cb)); } catch (e) { console.error('[flushNonTurnDeferred]', e); _flushNonTurnDeferred(bs, cb); }
   };
   const _localCands = _ntpDeferred.map((it, i) => ({ it, i }))
-    .filter(x => x.it.card && x.it.side === 'player' && _cardHasDestroyTrigger(x.it.card));
+    .filter(x => x.it.card && x.it.side === 'player' && _cardHasDestroyTrigger(x.it.card) && !_destroyCostUnpayable(x.it.card, 'player', bs || window._lastBattleState));
   if (_localCands.length >= 2) {
     _chooseDestroyedCard(_localCands.map(x => x.it.card), (k) => _run(_localCands[k].i));
     return;
@@ -258,7 +258,10 @@ function _runDestroyChainsInChosenOrder(cards, runOne, done) {
   const rest = (cards || []).slice();
   const next = () => {
     if (rest.length === 0) { done && done(); return; }
-    const withEff = rest.filter(_cardHasDestroyTrigger);
+    const _unpay = (c) => _destroyCostUnpayable(c, 'player', typeof window !== 'undefined' ? window._lastBattleState : null);
+    const withEff = rest.filter((c) => _cardHasDestroyTrigger(c) && !_unpay(c));
+    // 支払えない【消滅時】は後に回す（先の効果で支払えるようになることがある）
+    if (withEff.length === 1 && _unpay(rest[0])) { const c = withEff[0]; rest.splice(rest.indexOf(c), 1); runOne(c, next); return; }
     if (withEff.length < 2) { const c = rest.shift(); runOne(c, next); return; }
     _chooseDestroyedCard(withEff, (k) => {
       const c = withEff[k];
@@ -302,6 +305,7 @@ if (typeof window !== 'undefined') {
         const col = b._reactionCollector;
         if (col && hasEff) {
           col.items.push({ card, side: 'player', block: { raw: card.effect || '', trigger: { code: 'on_destroy' }, actions: [], conditions: [] },
+            unpayable: () => _destroyCostUnpayable(card, 'player', b),
             run: (k) => { try { fire(() => k && k()); } catch (e) { console.error('[mergeOwnDestroy]', e); k && k(); } } });
           cb && cb();
           return;
@@ -551,8 +555,20 @@ function _entryNeedsUserInput(entry, ctx) {
 // ポップアップに紛れ込むのを防ぐ）
 function _entryWillExecute(entry, ctx) {
   if (!entry || !entry.card || !ctx || !ctx.bs) return true;
+  const recipe = _entryRecipeOf(entry);
+  if (!recipe) return true;
+  const recipeCard = (entry.block && entry.block._recipeCard) || entry.card;
+  const actualSide = entry.actualSide || (entry.side === 'turnPlayer'
+    ? (ctx.bs.isPlayerTurn ? 'player' : 'ai')
+    : (ctx.bs.isPlayerTurn ? 'ai' : 'player'));
+  // コストを今は支払えない効果も、選択肢・確認に出さない（他の効果の後で支払えるようになれば、また選べる）
+  if (!ctx.alreadyConfirmed && _costUnpayableNow(recipe, { card: entry.card, bs: ctx.bs, side: actualSide, block: entry.block })) return false;
+  return recipeWillExecuteAnything(recipe, { card: entry.card, bs: ctx.bs, side: actualSide, block: entry.block, _sourceCard: recipeCard });
+}
+// 発揮待ちの効果のレシピ（調べられなければ null）
+function _entryRecipeOf(entry) {
   const triggerCode = entry.block && entry.block.trigger && entry.block.trigger.code;
-  if (!triggerCode) return true;
+  if (!triggerCode) return null;
   const isEvoSource = !!(entry.block && entry.block._recipeCard);
   const recipeCard = (entry.block && entry.block._recipeCard) || entry.card;
   let recipe = entry.block && entry.block._grantedSteps;
@@ -568,11 +584,8 @@ function _entryWillExecute(entry, ctx) {
       }
     } catch(_) {}
   }
-  if (!recipe || !Array.isArray(recipe) || recipe.length === 0) return true;
-  const actualSide = entry.actualSide || (entry.side === 'turnPlayer'
-    ? (ctx.bs.isPlayerTurn ? 'player' : 'ai')
-    : (ctx.bs.isPlayerTurn ? 'ai' : 'player'));
-  return recipeWillExecuteAnything(recipe, { card: entry.card, bs: ctx.bs, side: actualSide, block: entry.block, _sourceCard: recipeCard });
+  if (!recipe || !Array.isArray(recipe) || recipe.length === 0) return null;
+  return recipe;
 }
 
 // キューの効果を解決中（executeQueueEntry 〜 その後の保留反応の処理完了まで）の深さ。
@@ -611,7 +624,14 @@ function processQueue(context, onComplete) {
   // 残った発揮待ちが全て発揮できないなら、それらはまとめて終える
   const _blockedNow = new Set(_effectQueue.filter(e => e.status === 'waiting' && !_entryWillExecute(e, context)));
   if (_blockedNow.size > 0 && _effectQueue.filter(e => e.status === 'waiting').every(e => _blockedNow.has(e))) {
-    _blockedNow.forEach((e) => { e.status = 'completed'; });
+    _blockedNow.forEach((e) => {
+      e.status = 'completed';
+      const _sd = e.actualSide || ((e.side === 'turnPlayer') === !!context.bs.isPlayerTurn ? 'player' : 'ai');
+      const _src = (e.block && e.block._recipeCard) || e.card;
+      if (_costUnpayableNow(_entryRecipeOf(e), { card: e.card, bs: context.bs, side: _sd, block: e.block })) {
+        context.addLog && context.addLog('💨 「' + (_src && _src.name || '') + '」の効果はコストを支払えないため発揮しない');
+      }
+    });
     _blockedNow.clear();
   }
   // 解決の順番（ターンプレイヤー優先・強制効果優先）に並べ替えてから処理する（以前は最初の1件目だけ積んだ順のままで、
@@ -14151,6 +14171,10 @@ function _collectPendingReactions(ctx, after) {
     const turnSide = bs.isPlayerTurn ? 'player' : 'ai';
     let cands = col.items.filter(it => it.side === turnSide);
     if (cands.length === 0) cands = col.items.slice();
+    // コストを今は支払えない効果は選択肢に出さず、支払える効果の後に回す（最後まで支払えなければ、何も出さずに終わる）
+    const _payable = cands.filter((it) => !(typeof it.unpayable === 'function' && it.unpayable()));
+    if (_payable.length > 0) cands = _payable;
+    else if (cands.length > 1) cands = cands.slice(0, 1);
     const pick = (it) => {
       const k = col.items.indexOf(it); if (k !== -1) col.items.splice(k, 1);
       try { it.run(runPool); } catch (e) { console.error('[collect run]', e); runPool(); }
@@ -16834,15 +16858,10 @@ function _runReactionEffect(reaction, side, bs, ctxBase, done0x, opts) {
       return;
     }
   } catch (e) { console.error('[reaction trigger_conditions]', e); }
-  // 「自分のテイマーの下にある裏向きのカードを破棄することで」が、カードが足りずに払えない効果だけなら、確認を出さずに終える
-  // （executeQueueEntry の確認前の判定と同じ。「はい」の後に「対象がいませんでした」が出て、トラッシュに登場できるカードが
-  //  無いように見えていた。スカージキロプモン BT26-075【消滅時】）
-  let _rrShort = false;
-  try { _rrShort = !!bs && _onlyTamerUnderShort(recipe, { card, bs, side, block: ctx.block }); } catch (e) { console.error('[reaction tamer under cost]', e); }
-  if (_rrShort) {
-    ctxBase && ctxBase.addLog && ctxBase.addLog('💨 テイマーの下に破棄できるカードが足りないため、「' + (sourceCard && sourceCard.name || card.name) + '」の効果は発動しない');
-    // 【消滅時】等（どれから発揮するかを自分で選ぶ効果）は、何も起きないように見えないよう理由を出す
-    if (side === 'player' && opts && opts.alwaysConfirm) { showEffectFailed('テイマーの下に破棄できるカードが足りないため、発揮できません', finish); return; }
+  // コストを支払えない効果だけなら、確認もお知らせも出さずに終える（ログにだけ残す。executeQueueEntry の確認前の判定と同じ。
+  // スカージキロプモン BT26-075【消滅時】で、テイマーの下に裏向きのカードが無いのに「発動しますか？」が出ていた）
+  if (_costUnpayableNow(recipe, { card, bs, side, block: ctx.block })) {
+    ctxBase && ctxBase.addLog && ctxBase.addLog('💨 「' + (sourceCard && sourceCard.name || card.name) + '」の効果はコストを支払えないため発揮しない');
     finish();
     return;
   }
@@ -17162,6 +17181,7 @@ function _fireSidedReactionTriggers(reactSide, recipeKey, bs, ctxBase, done, ste
         // （公式ルール 15-4-2-4: 発揮待ちのまま再び誘発した効果は2つになるが、先に発揮した方で使えなくなる）
         alive: () => (!(r.zone === 'trash' || r.zone === 'security') || _cardStillInZone(bs, reactSide, r.card, r.zone)) && _reactionStillValid(r, bs, recipeKey)
           && _reactionCanStillRun(r, reactSide, bs, recipeKey),
+        unpayable: () => _costUnpayableNow(r.recipe, { card: r.card, bs, side: reactSide }),
         run: (cb) => {
           if ((r.zone === 'trash' || r.zone === 'security') && !_cardStillInZone(bs, reactSide, r.card, r.zone)) { cb(); return; }
           if (!_reactionStillValid(r, bs, recipeKey)) { cb(); return; }
@@ -17211,6 +17231,7 @@ function _fireSidedReactionTriggers(reactSide, recipeKey, bs, ctxBase, done, ste
   // 効果は破棄された時点の判定（_snapshotHandDiscardConds）を使う
   const condOkNow = (r) => {
     if (!_reactionCanStillRun(r, reactSide, bs, recipeKey)) return false;
+    if (_costUnpayableNow(r.recipe, { card: r.card, bs, side: reactSide })) return false;
     if (r.zone === 'hand' && r.card && r.card._handDiscardCond === 'ok') return true;
     const rc = Array.isArray(r.recipe) ? r.recipe : [];
     return !(rc.length > 0 && rc.every(st => st && !_isEvoSourceSummonStep(st) && !_stepCondsPassNow(st, { card: r.card, bs, side: reactSide })));
@@ -20008,9 +20029,12 @@ function _fireSelfDestroyEffects(destroyedCard, destroyedSide, bs, ctxBase, done
       void names;
     }
     if (remaining.length === 0) { finish(); return; }
-    if (canChoose && remaining.length >= 2) {
+    // コストを今は支払えない効果は選択肢に出さず、支払える効果の後に回す
+    const usable = remaining.filter((r) => !_costUnpayableNow(r.recipe, { card: r.card, bs, side: destroyedSide }));
+    if (usable.length === 0) { runReaction(remaining.shift()); return; }
+    if (canChoose && usable.length >= 2) {
       hudUpdate(remaining);
-      const entries = remaining.map((r) => ({
+      const entries = usable.map((r) => ({
         card: r.card,
         block: {
           trigger: { code: triggerKey || 'on_destroy' },
@@ -20030,11 +20054,11 @@ function _fireSelfDestroyEffects(destroyedCard, destroyedSide, bs, ctxBase, done
           runOne();
           return;
         }
-        runReaction(remaining.splice(chosenIdx, 1)[0]);
+        runReaction(remaining.splice(remaining.indexOf(usable[chosenIdx]), 1)[0]);
       });
       return;
     }
-    runReaction(remaining.shift());
+    runReaction(remaining.splice(remaining.indexOf(usable[0]), 1)[0]);
   }
   runOne();
 }
@@ -21081,17 +21105,45 @@ function _tamerUnderCostShort(costSteps, ctx) {
     return n < Math.max(1, parseInt(c.value, 10) || 1);
   });
 }
-// 使えるステップが1つも無く、その理由に「テイマーの下のカードが足りない」が含まれるか（確認を出す前の判定）
-function _onlyTamerUnderShort(recipe, tcCtx) {
-  if (!Array.isArray(recipe) || recipe.length === 0) return false;
+// 今の盤面では、コストを支払えないために発揮できない効果か（使えるステップが1つも無く、その理由にコスト不足が含まれる）。
+// 支払えない効果は「発動しますか？」も「どの効果から？」の選択肢も出さない（2027-01-02 ユーザー決定。全効果共通）。
+// 同時に誘発した別の効果で支払えるようになることがあるので、誘発の判定（recipeWillExecuteAnything）ではなく、
+// 確認・選択の画面を出す直前に見る
+function _costUnpayableNow(recipe, tcCtx) {
+  if (!Array.isArray(recipe) || recipe.length === 0 || !tcCtx || !tcCtx.bs) return false;
   let short = false;
-  const allNg = _effectGroupsOf(recipe).every((g) => _leadTriggerFails(g[0], tcCtx) || g.every((st, gi) => {
-    if (!st || _tiedToCostLead(g, gi)) return true;
-    if (Array.isArray(st.cost) && st.cost.length > 0 && _tamerUnderCostShort(st.cost, tcCtx)) { short = true; return true; }
-    return false;
-  }));
-  return allNg && short;
+  try {
+    const allNg = _effectGroupsOf(recipe).every((g) => _leadTriggerFails(g[0], tcCtx) || g.every((st, gi) => {
+      if (!st || _tiedToCostLead(g, gi)) return true;
+      if (gi > 0 && st.requires_prev_cost) return true; // 前のコストを支払ったことが前提の続き
+      if (Array.isArray(st.cost) && st.cost.length > 0 && (_tamerUnderCostShort(st.cost, tcCtx) || _handDiscardCostShort(st.cost, tcCtx)
+          || _costStepsInfeasible(st.cost, tcCtx.card, tcCtx.bs, tcCtx.side))) { short = true; return true; }
+      return false;
+    }));
+    return allNg && short;
+  } catch (e) { console.error('[costUnpayableNow]', e); return false; }
 }
+// 消滅したカードの【消滅時】（本体・進化元）が、全て今はコストを支払えないか（どのカードの【消滅時】から発揮するかの選択に出さない）
+function _destroyCostUnpayable(card, side, bs) {
+  try {
+    if (!card || !bs) return false;
+    const list = [];
+    const own = _lookupTriggerSteps(parseRecipe(card.recipe) || {}, 'on_destroy', card);
+    if (Array.isArray(own) && own.length > 0) list.push(own);
+    (card.stack || []).forEach((src) => {
+      if (!src || src._faceDown) return;
+      const r = parseRecipe(src.recipe);
+      const st = r && r.evo_source && _lookupTriggerSteps(r.evo_source, 'on_destroy');
+      if (Array.isArray(st) && st.length > 0) list.push(st);
+    });
+    (card._grantedRecipes || card._leftGrantedRecipes || []).forEach((g) => {
+      const st = g && g.recipe && _lookupTriggerSteps(g.recipe, 'on_destroy');
+      if (Array.isArray(st) && st.length > 0) list.push(st);
+    });
+    return list.length > 0 && list.every((st) => _costUnpayableNow(st, { card, bs, side }));
+  } catch (e) { console.error('[destroyCostUnpayable]', e); return false; }
+}
+if (typeof window !== 'undefined') window._destroyCostUnpayable = _destroyCostUnpayable;
 function _costStepsInfeasible(costSteps, carrier, bs, side) {
   if (!Array.isArray(costSteps) || !carrier) return false;
   return costSteps.some((c) => {

@@ -25870,7 +25870,9 @@ function executeRecipeStep(step, ctx, store, callback) {
       //     「最もDPが低い/高い相手のデジモン全て」、filter.cost_extreme指定時は
       //     「最も登場コストが低い/高い相手のデジモン全て」、filter.lv_extreme指定時は
       //     「最もLvが低い/高い相手のデジモン全て」を対象にする。redirect_attackと同じ規約） ===
-      if ((step.target === 'opponent:all' || step.target === 'own:all') && (step.condition || (step.filter && (step.filter.dp_extreme || step.filter.cost_extreme || step.filter.lv_extreme || step.filter.evo_extreme)))) {
+      // 「全て」は条件の種類に関係なくここで全部消滅させる（以前は「最も〜の」か condition があるときだけで、
+      // 「Lv.5以下の相手のデジモン全て」filter.lv_le（ベルフェモン：レイジモード BT13-091）が1体を選んで消滅させるだけだった）
+      if (step.target === 'opponent:all' || step.target === 'own:all') {
         const isOwnAll = step.target === 'own:all';
         const tgtPlayer = isOwnAll ? player : opponent;
         const tgtSideTag = isOwnAll ? (ctx.side === 'player' ? 'player' : 'ai') : (ctx.side === 'player' ? 'ai' : 'player');

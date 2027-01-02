@@ -1750,6 +1750,8 @@ const _EVO_TOKENS = [
   { re: /^特徴に?「(.+?)」(?:を含[むみ]|の?記述(?:がある)?)/, fn: (m) => ({ kind: 'feature', test: (b) =>
     String(b.feature || '').split(/[\/／]/).some((x) => x.trim().includes(m[1])) }) },
   { re: /^特徴に?「(.+?)」(?:を持つ|を持ち)?/, fn: (m) => ({ kind: 'feature', test: (b) => _evoHasFeature(b, m[1]) }) },
+  // 「名称「ベルフェモンX抗体」以外の、名称「ベルフェモン」を含むLv.6」（BT23-070）。下の「名称「X」」より先に当てる
+  { re: /^(?:名称)?「([^「」]+)」(を?含む(?:カード)?)?以外の、?/, fn: (m) => ({ kind: 'notname', test: (b) => !_cardHasEvolveName(b, m[1], !m[2]) }) },
   // --- 色の数・色以外 ---
   { re: /^(\d+)色以外の/, fn: (m) => ({ kind: 'colorcount', test: (b) => _evoColorsOf(b).length !== Number(m[1]) }) },
   { re: /^(\d+)色(以上|以下)?の/, fn: (m) => ({ kind: 'colorcount', test: (b) => _evoCmp(_evoColorsOf(b).length, Number(m[1]), m[2]) }) },

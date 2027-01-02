@@ -5099,6 +5099,12 @@ if (typeof window !== 'undefined') window._fxPartitionSplit = fxPartitionSplit;
 // =====================================================
 function _boardSlotRect(slot) {
   if (!slot) return null;
+  // 育成エリア（BT13-080「育成エリアのLv.2の自分のデジモン1体を消滅させることで」）
+  if (slot.zone === 'iku') {
+    const ik = document.getElementById(slot.side === 'player' ? 'pl-iku-slot' : 'ai-iku-slot');
+    const ir = ik ? ik.getBoundingClientRect() : null;
+    return ir && ir.width && ir.height && ir.bottom >= 0 && ir.top <= window.innerHeight ? { el: ik, r: ir } : null;
+  }
   const row = document.getElementById(slot.side === 'player' ? 'pl-battle-row' : 'ai-battle-row');
   if (!row) return null;
   const all = row.querySelectorAll('.b-slot');

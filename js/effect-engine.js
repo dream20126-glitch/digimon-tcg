@@ -3924,17 +3924,20 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         return true;
       };
       const _ownTag = ctx.side, _oppTag = ctx.side === 'player' ? 'ai' : 'player';
+      // 「育成エリアの自分のデジモン」（breed_only。プロトギズモン BT13-080）/「エリアの自分のデジモン」（include_breed）
+      const _cdoBreed = _cdoCode !== 'target_self' ? _evoBreedMode(action) : null;
+      const _cdoIku = _cdoBreed && player.ikusei && _cdoOk(player.ikusei, _ownTag) ? player.ikusei : null;
       if (_cdoCode === 'target_self') {
         const _si = ctx.card ? player.battleArea.indexOf(ctx.card) : -1;
         if (_si !== -1) candidates.push(_si);
       } else {
-        player.battleArea.forEach((c, i) => {
+        if (_cdoBreed !== 'only') player.battleArea.forEach((c, i) => {
           if (!c) return;
           if (c === ctx.card && _cdoCode !== 'target_own' && !_cdoBoth) return;
           if (!_cdoOk(c, _ownTag)) return;
           candidates.push(_cdoBoth ? 100 + i : i);
         });
-        if (_cdoBoth) {
+        if (_cdoBoth && _cdoBreed !== 'only') {
           opponent.battleArea.forEach((c, i) => {
             if (!c) return;
             if (!_cdoOk(c, _oppTag)) return;
@@ -3943,7 +3946,12 @@ function runOneAction(action, defaultTarget, ctx, callback) {
           });
         }
       }
-      if (candidates.length === 0) { callback(false); return; }
+      if (candidates.length === 0 && !_cdoIku) { callback(false); return; }
+      const _cdoDestroyIku = () => {
+        if (!_cdoIku || player.ikusei !== _cdoIku) { callback(false); return; }
+        if (ctx.bs) ctx.bs._lastCostDestroyed = _cdoIku;
+        _destroyBreedWithFx(player, ctx, (gone) => callback(gone));
+      };
       const doCostDestroy = (idx0) => {
         // 両方から選ぶとき: 100以上＝自分のデジモン / それ未満＝相手のデジモン
         const _onOpp = _cdoBoth && idx0 < 100;
@@ -3962,6 +3970,26 @@ function runOneAction(action, defaultTarget, ctx, callback) {
         _destroyWithFx(_owner, idx, ctx, (typeof _showDE === 'function') ? _showDE : null, (gone) => callback(gone));
       };
       if (_cdoCode === 'target_self') { doCostDestroy(candidates[0]); break; }
+      if (_cdoIku && (effectiveSide === 'ai' || candidates.length === 0 && typeof document === 'undefined')) { _cdoDestroyIku(); break; }
+      // 育成エリアのデジモンも候補: 盤面の光っているデジモンをその場で選ぶ（「進化させるデジモン」の選び方と同じ）
+      if (_cdoIku) {
+        ctx.addLog('🎯 コスト: 消滅させるデジモンを選択');
+        const _cdoOwnIdx = candidates.filter(v => !_cdoBoth || v >= 100);
+        const _cdoOwnCards = _cdoOwnIdx.map(v => player.battleArea[_cdoBoth ? v - 100 : v]);
+        const _cdoOppIdx = _cdoBoth ? candidates.filter(v => v < 100) : [];
+        const _cdoSend = (type, more) => { if (window._isOnlineMode && window._isOnlineMode() && window._onlineSendCommand) { try { window._onlineSendCommand(Object.assign({ type }, more || {})); } catch (_) {} } };
+        const _cdoPicked = (c) => { _cdoSend('fx_targetSelectEnd'); if (c === _cdoIku) _cdoDestroyIku(); else doCostDestroy(_cdoOwnIdx[_cdoOwnCards.indexOf(c)]); };
+        const _cdoTut = window._tutorialRunner && window._tutorialRunner.active;
+        if (_cdoOppIdx.length === 0 && !_cdoTut && _boardInPlacePick([_cdoIku, ..._cdoOwnCards], {
+          title: '💀 消滅させるデジモンを選んでください', wantCount: 1, arrowText: '▼ 光っているデジモンをタップして選んでください ▼',
+          onPicked: (p) => _cdoPicked(p[0]),
+        })) { _cdoSend('fx_targetSelectStart', { label: '（消滅させるデジモン）' }); break; }
+        const _cdoAll = [_cdoIku, ..._cdoOwnCards, ..._cdoOppIdx.map(v => opponent.battleArea[v])];
+        showAltActionChoice(_cdoAll.map((c, k) => (k === 0 ? '🥚 育成エリアの「' : k <= _cdoOwnCards.length ? '⚔ バトルエリアの「' : '⚔ 相手の「') + c.name + '」'), (k) => {
+          if (k === 0) _cdoDestroyIku(); else doCostDestroy(k <= _cdoOwnCards.length ? _cdoOwnIdx[k - 1] : _cdoOppIdx[k - 1 - _cdoOwnCards.length]);
+        }, '💀 消滅させるデジモンを選んでください');
+        break;
+      }
       if (effectiveSide === 'ai' || ctx._forceTargetIdx !== undefined) {
         // CPU は相手（こちら）のデジモンを優先して消滅させる
         const _cpuPick = _cdoBoth ? (candidates.find(v => v < 100) ?? candidates[0]) : candidates[0];
@@ -4755,7 +4783,7 @@ function _fxBoltDestroySync(ctx, items, cb) {
     try {
       const img = (c) => c ? (c.imgSrc || (typeof getCardImageUrl === 'function' ? getCardImageUrl(c) : '') || c.imageUrl || '') : '';
       window._onlineSendCommand({ type: 'fx_boltDestroy', items: items.map(it => ({ name: it.card.name || '', imgSrc: img(it.card), remote: !it.remote,
-        slot: it.card._fxSlot ? { side: it.card._fxSlot.side === 'player' ? 'ai' : 'player', idx: it.card._fxSlot.idx } : null })) });
+        slot: it.card._fxSlot ? Object.assign({ side: it.card._fxSlot.side === 'player' ? 'ai' : 'player', idx: it.card._fxSlot.idx }, it.card._fxSlot.zone ? { zone: it.card._fxSlot.zone } : {}) : null })) });
     } catch (_) {}
   }
   window._fxBoltDestroy(items, done);
@@ -4981,6 +5009,51 @@ function _leaveCostMoved(p, snap, selfs) {
   return null;
 }
 
+// 育成エリアの自分のデジモンを消滅させる（「育成エリアのLv.2の自分のデジモン1体を消滅させることで」プロトギズモン BT13-080）。
+// カードと進化元はトラッシュへ。育成エリアのカードは、育成エリアを指定していない効果の誘発条件を満たさず、自身の効果も誘発しない
+// （公式ルール 3-4-7-4 / 3-4-7-6 / 4-15-2）ので、【消滅時】や「デジモンが消滅したとき」は発火しない
+function _destroyBreedWithFx(owner, ctx, done) {
+  const c = owner && owner.ikusei;
+  if (!c) { done && done(false); return; }
+  const side = (ctx.bs && owner === ctx.bs.ai) ? 'ai' : 'player';
+  _setFxSlot(c, side, 0, false, 'iku');
+  owner.ikusei = null;
+  owner.trash.push(c);
+  if (Array.isArray(c.stack)) c.stack.forEach(s => s && owner.trash.push(s));
+  if (Array.isArray(c.linkedCards)) c.linkedCards.forEach(s => s && owner.trash.push(s));
+  ctx.addLog && ctx.addLog('💀 育成エリアの「' + c.name + '」を消滅');
+  ctx.renderAll && ctx.renderAll();
+  // オンライン: 育成エリアとトラッシュの変化は state_sync で届く
+  if (ctx.side === 'player' && window._isOnlineMode && window._isOnlineMode() && window._onlineSendStateSync) {
+    try { window._onlineSendStateSync(); } catch (_) {}
+  }
+  _effectDestroyFx(ctx, owner, c, () => done && done(true));
+}
+// コスト「自分のデジモン1体を消滅させることで」（cost_destroy_other）に使えるデジモンがいるか。
+// 候補の数え方は runOneAction の case 'cost_destroy_other' と同じ
+function _costDestroyPayable(step, carrier, bs, side) {
+  const me = bs && bs[side];
+  if (!me) return false;
+  const t = String(step.target || '');
+  const brM = _evoBreedMode(step);
+  const cond = String(step.condition || '');
+  if (/^self/.test(t) || cond === 'cond_designated_name') return true; // 実行時の判定に任せる
+  const nameM = /cond_name:(.+)/.exec(cond);
+  const conds = cond && !nameM ? parseRecipeCondition(cond) : [];
+  const oppSide = side === 'player' ? 'ai' : 'player';
+  const ok = (c, sd) => {
+    if (!c) return false;
+    if (step.or_token && c._isToken && sd === side) return true;
+    if (nameM && String(c.name || '') !== nameM[1].trim()) return false;
+    if (step.filter && !cardMatchesFilter(c, step.filter, bs, side, carrier)) return false;
+    return !(conds.length > 0 && !checkConditions(conds, c, bs, sd));
+  };
+  const both = /^both/.test(t);
+  if (brM && ok(me.ikusei, side)) return true;
+  if (brM === 'only') return false;
+  if ((me.battleArea || []).some(c => (c !== carrier || /^own(:|$)/.test(t) || both) && ok(c, side))) return true;
+  return both && ((bs[oppSide] || {}).battleArea || []).some(c => ok(c, oppSide));
+}
 function doDestroy(targetSide, slotIdx, ctx, callback, causeType) {
   // callback(実際に消滅させたか)。オンラインでは相手のカードが state_sync で別オブジェクトに置き換わるため、
   // 呼び出し側が「同じオブジェクトがまだその位置にいるか」で判定すると、離れなかったのに消滅扱いになる
@@ -21165,6 +21238,8 @@ function _costStepsInfeasible(costSteps, carrier, bs, side) {
         && ((c.or_token && d._isToken) || (_conds.length > 0 && checkConditions(_conds, d, bs, side))));
       if (!_any && (_conds.length > 0 || c.or_token)) return true;
     }
+    // 「（育成エリアの）自分のデジモン1体を消滅させることで」: 消滅させられるデジモンがいなければ払えない
+    if (c.action === 'cost_destroy_other' && !(Array.isArray(c.alt_actions) && c.alt_actions.length > 0) && bs && bs[side] && !_costDestroyPayable(c, carrier, bs, side)) return true;
     if (c.action === 'unlink') {
       const linked = Array.isArray(carrier.linkedCards) ? carrier.linkedCards : [];
       const conds = [];
@@ -31873,6 +31948,8 @@ function executeRecipeStep(step, ctx, store, callback) {
       if (step.condition) action.condition = step.condition;
       // 「自分のトークンか〜」（≪オーバークロック≫）: トークンは条件に関係なく候補にする
       if (step.or_token) action.or_token = true;
+      // 「育成エリアの〜を消滅させることで」（options の breed_only / include_breed）
+      if (step.action === 'cost_destroy_other' && Array.isArray(step.options)) action.options = step.options;
       // ターン終了時メモリー復元フラグを引き継ぐ（memory_plus の revert_at_turn_end）
       if (step.revert_at_turn_end) action.revert_at_turn_end = true;
       // 演出タイプ・枠色の明示指定（レシピエディタで指定）。未指定なら自動推測にフォールバック
@@ -32790,6 +32867,8 @@ function _summonCostItemPayable(item, card, bs, side) {
     }
     return true;
   }
+  // 「（育成エリアの）自分のデジモン1体を消滅させることで」（プロトギズモン BT13-080・ギズモン：AT BT13-083）
+  if (code === 'cost_destroy_other' && !(Array.isArray(item.alt_actions) && item.alt_actions.length > 0)) return _costDestroyPayable(item, card, bs, side);
   // 手札/トラッシュから破棄等（取得元ゾーンがあれば、このカード以外の候補が必要数あるか）
   const zones = Array.isArray(item.from) ? item.from : (item.from ? [item.from] : []);
   if (zones.length > 0 && zones.every(z => z === 'hand' || z === 'trash')) {
@@ -32854,6 +32933,8 @@ export function checkCostedSummonDiscount(card, bs, side, context, callback, opt
       const runItem = () => {
         if (k >= items.length) {
           total += value;
+          // コストで消滅したデジモンの【消滅時】等が待っていれば、登場（使用）が終わった後に発揮する（battle-combat.js _afterPlayReactions）
+          if (Array.isArray(bs._pendingReactions) && bs._pendingReactions.length > 0) bs._drainAfterPlay = true;
           ctx.addLog && ctx.addLog('💠 「' + card.name + '」の支払うコスト-' + value);
           next();
           return;

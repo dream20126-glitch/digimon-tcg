@@ -1839,7 +1839,7 @@ function CostListEditor({
         && Array.isArray(next.altCosts) && next.altCosts.length > 0 && !samePlaceCard(old, next)) {
       next = { ...next, altCosts: next.altCosts.map((ac) => (UNDER_PLACE_ACTIONS.has(ac.action || '') && samePlaceCard(ac, old) ? withPlaceCardOf(ac, next) : ac)) };
     }
-    // 登場先（育成エリア／エリア）は「登場させる」だけの設定。アクションを変えたら持ち越さない
+    // 登場先・消滅させるデジモンの場所（育成エリア／エリア）はそのアクションだけの設定。アクションを変えたら持ち越さない
     if (old && old.action !== next.action && (next.options || []).some((o) => o === 'breed_only' || o === 'include_breed')) {
       next = { ...next, options: (next.options || []).filter((o) => o !== 'breed_only' && o !== 'include_breed') };
     }
@@ -3163,6 +3163,18 @@ function CostListEditor({
                   {(c.options || []).includes('include_breed') && (
                     <div style={{ fontSize: 10, color: '#666', marginTop: 2 }}>育成エリアが空いていれば、どちらに登場させるかをプレイヤーが選びます（埋まっていればバトルエリア）</div>
                   )}
+                </div>
+              )}
+              {/* 📍どこのデジモンか:「育成エリアのLv.2の自分のデジモン1体を消滅させることで」（BT13-080）。保存先は登場先と同じ c.options */}
+              {c.action === 'cost_destroy_other' && cCurTgt.l1 !== 'self' && (
+                <div style={{ marginTop: 4 }}>
+                  <div style={{ fontSize: 10, color: '#555', marginBottom: 2 }}>📍 どこのデジモンか（消滅させるデジモンのエリア）</div>
+                  <ButtonGroup
+                    options={[{ code: '', label: 'バトルエリア' }, { code: 'breed_only', label: '育成エリア' }, { code: 'include_breed', label: 'エリア（両方）' }]}
+                    value={(c.options || []).includes('breed_only') ? 'breed_only' : (c.options || []).includes('include_breed') ? 'include_breed' : ''}
+                    onChange={(v) => updateCost(i, { ...c, options: [...(c.options || []).filter((o) => o !== 'breed_only' && o !== 'include_breed'), ...(v ? [v] : [])] })}
+                    accentColor="#1a4f8a"
+                  />
                 </div>
               )}
               {/* 🂠裏表: 辞書の hasFaceOption=true なアクション選択時のみ表示。

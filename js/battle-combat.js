@@ -2439,7 +2439,7 @@ export function doPlay(card, handIdx, slotIdx) {
         if (window._tutorialInterruptAfter) await window._tutorialInterruptAfter('play');
         if (window._tutorialInterruptAfter) await window._tutorialInterruptAfter('use_effect');
         if (window._tutorialBattleDone) window._tutorialBattleDone();
-        checkPlayerPendingTurnEnd();
+        _afterPlayReactions(checkPlayerPendingTurnEnd);
       }, 'player');
     });
     return;
@@ -2471,7 +2471,7 @@ export function doPlay(card, handIdx, slotIdx) {
             addLog('✦ 「' + card.name + '」をトラッシュへ');
             renderAll();
           }
-          _endBusy(() => { try { _hooks.applyPermanentEffects('player'); } catch (_) {} renderAll(); checkPlayerPendingTurnEnd(); });
+          _endBusy(() => { try { _hooks.applyPermanentEffects('player'); } catch (_) {} renderAll(); _afterPlayReactions(checkPlayerPendingTurnEnd); });
         }));
       }, 'player');
     });
@@ -2504,7 +2504,7 @@ export function doPlay(card, handIdx, slotIdx) {
       const finishTamer = async () => {
         // 割り込み2: 効果完了後
         if (window._tutorialInterruptAfter) await window._tutorialInterruptAfter('play');
-        checkPlayerPendingTurnEnd();
+        _afterPlayReactions(checkPlayerPendingTurnEnd);
       };
       // 登場時効果は常にスキャンする（このカード自身に【登場時】が無くても、
       // 他カードの「他のデジモンが登場したとき」誘発を拾うため。
@@ -2544,7 +2544,7 @@ export function doPlay(card, handIdx, slotIdx) {
       if (window._tutorialInterruptAfter) await window._tutorialInterruptAfter('play');
       // 全工程 (登場演出 + コスト + 割り込み + 効果) 完了 → 次ステップ表示を解放
       if (window._tutorialBattleDone) window._tutorialBattleDone();
-      checkPlayerPendingTurnEnd();
+      _afterPlayReactions(checkPlayerPendingTurnEnd);
     };
     // 登場時効果は常にスキャン（他カードの「他のデジモンが登場したとき」誘発も拾う。
     // ダルクモン「黄Lv.3の自分のデジモンが登場したとき」等）
@@ -2553,6 +2553,20 @@ export function doPlay(card, handIdx, slotIdx) {
       renderAll(true);
       finishPlay();
     });
+  });
+}
+
+// 「〜を消滅させることで、支払うコスト-N」（ギズモン：AT BT13-083 等の summon_cost のコスト）で消滅したデジモンの【消滅時】や
+// 「デジモンが消滅したとき」を、登場（使用）が終わった後に発揮する。登場したカードに【登場時】があればその処理の中で発揮されるが、
+// 無いと待ったまま残り、発揮されず「処理中」が続いていた
+function _afterPlayReactions(cb) {
+  if (!bs._drainAfterPlay) { cb(); return; }
+  bs._drainAfterPlay = false;
+  if (typeof window._drainPendingReactions !== 'function') { cb(); return; }
+  if (window._effectBusy) window._effectBusy(1);
+  window._drainPendingReactions(() => {
+    renderAll(true);
+    if (window._effectBusyEnd) window._effectBusyEnd(cb); else cb();
   });
 }
 
@@ -7364,6 +7378,8 @@ function _aiPlayCost(c) {
 }
 
 function aiPlayCard(c, handIdx, onDone) {
+  const _onDone0 = onDone;
+  onDone = (te) => _afterPlayReactions(() => _onDone0(te));
   // アセンブリ／デジクロス（プレイヤーの offerAssemblyThenPlay と同じく、登場の前に素材を下に置いて登場コストを下げる）
   if (c && c.type === 'デジモン') {
     delete c._digicrossed;
